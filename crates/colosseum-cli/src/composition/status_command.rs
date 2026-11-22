@@ -198,7 +198,7 @@ mod tests {
             },
             progress: None,
             results: None,
-            host: crate::HostSummary::current(),
+            host: crate::run_record::HostSummary::current(),
             workflow,
             anomalies: Vec::new(),
         }

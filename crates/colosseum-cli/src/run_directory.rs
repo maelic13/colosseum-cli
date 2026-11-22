@@ -159,6 +159,7 @@ impl RunDirectory {
     }
 
     /// Append bytes durably. Existing logs are never truncated on resume.
+    #[cfg(test)]
     pub fn append_log(&self, bytes: &[u8]) -> Result<(), RunDirectoryError> {
         let mut file = OpenOptions::new()
             .create(true)

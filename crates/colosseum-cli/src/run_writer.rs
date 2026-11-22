@@ -139,12 +139,6 @@ impl RunWriter {
         self
     }
 
-    /// The run's clock.
-    #[must_use]
-    pub fn clock(&self) -> RunClock {
-        self.clock
-    }
-
     /// The run directory this writer writes.
     #[must_use]
     pub fn root(&self) -> &Path {

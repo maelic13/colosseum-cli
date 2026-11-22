@@ -62,14 +62,6 @@ impl Participants {
             .map_or_else(|| key.to_owned(), |(_, name)| name.clone())
     }
 
-    #[must_use]
-    pub fn key_of(&self, name: &str) -> Option<&str> {
-        self.order
-            .iter()
-            .find(|(_, candidate)| candidate == name)
-            .map(|(key, _)| key.as_str())
-    }
-
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.order.iter().map(|(_, name)| name.as_str())
     }

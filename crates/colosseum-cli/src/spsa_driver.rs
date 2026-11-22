@@ -1,9 +1,10 @@
 //! Long-lived, pair-atomic SPSA execution adapter.
 //!
 //! The CLI process and parsed opening set remain alive across the complete
-//! tune. Engine processes still retain the per-game isolation required by the
-//! shared runner. Only a complete, fault-free mini-match advances the floating
-//! centre vector and becomes a durable iteration.
+//! tune, and each slot keeps its engines between games unless the run asks
+//! for fresh processes (`--engine-processes per-game`). Only a complete,
+//! fault-free mini-match advances the floating centre vector and becomes a
+//! durable iteration.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

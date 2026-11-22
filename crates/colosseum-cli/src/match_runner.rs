@@ -1,8 +1,10 @@
-//! Fixed-length direct-engine match orchestration for the CLI.
+//! Fixed-length direct-engine match orchestration for the CLI, and the game
+//! machinery every driver shares: the slot pool, the engines each slot keeps,
+//! one game or one colour-reversed pair played on a slot, the execution plan,
+//! openings and the fault policy.
 //!
-//! This deliberately runs a finite number of games without sequential
-//! statistics or stopping logic. Pair-atomic scheduling, configurable clocks,
-//! openings, persistence and fault policy are later phase responsibilities.
+//! `run_fixed_match` plays a finite number of games without sequential
+//! statistics or stopping logic; persistence is its observer's.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};

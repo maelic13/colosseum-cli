@@ -2075,6 +2075,19 @@ Facts from those phases that still govern new work:
     ways, move-limit draws), and the match keeps the fault path. Stable over
     repeated full-suite runs under parallel load; `docs/DEVELOPMENT.md`
     *Tests* names the bless switch. Suite: 612 passed.
+  - Slice 2, 2026-11-22: every module of `colosseum-cli`'s library is
+    private; public are only `run` and `command_spec` (the binary and
+    `tools/docs`) and the six names the integration tests use
+    (`ResolvedConfig`, `built_in_defaults`, `resolve_config`,
+    `RunDirectory`, `RunRecorder`, `RunStatus`), so the compiler reports
+    dead code from now on. Removed: `master_seed.rs` (superseded by the
+    shared seed resolution; its three unit tests with it), `config.rs`'s
+    seed helpers and the error only they built, `Participants::key_of`,
+    `RunRecorder::record`, `RunWriter::clock` and 25 re-exports; test-only
+    accessors (`canonical_json`, `resolve_path`, `append_log`,
+    `add_anomaly`) compiled for tests only. The module comments of
+    `spsa_driver.rs` and `match_runner.rs` say what the modules do now.
+    `src/` 27,788 → 27,576 lines; goldens unchanged; suite 609 passed.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
