@@ -2148,6 +2148,26 @@ Facts from those phases that still govern new work:
     commit path with its documentation is about 110 lines, the observers
     lose about 80; the gain is one commit order instead of four. Goldens
     unchanged; suite 611 passed.
+  - Slice 7, 2026-11-22: `match_runner::run_on_slots` is the slot loop of
+    all four drivers, after the hook shape cutechess's `Tournament` and
+    fastchess's `BaseTournament` share: `next` is asked for a unit only
+    when a slot is free (`None`: stopping, spent, or the driver's rule —
+    the SPRT boundary, a tournament's infrastructure fault), `launch` turns
+    it into work on the lowest free slot, and `done` handles each finished
+    unit on the loop task in join order, after its slot is given back. It
+    ends drained, or abandoned when the run's cancellation abandons the
+    units in flight; `spsa` passes no cancellation and keeps playing its
+    mini-match out, as before (the defect found above stays open). The loop
+    returns on an empty task set before it looks at the abandon signal, as
+    the four loops did. The drivers keep their units (games, pairs, a
+    mini-match's games, a tournament's games), their commit order and their
+    status rules; only the three panic texts of an impossible slot
+    exhaustion became one. Stack need unchanged (898 KB). CLI `src/`
+    27,343 → 27,429: the shared loop and its documentation outweigh the
+    four scaffolds; its value is one place for the slot and abandon rules.
+    Oracle replay (the suite's statistics fixtures) and goldens unchanged;
+    suite 611 passed. The parity matrix, a reference-host run, is owed on
+    the final state of this step.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).

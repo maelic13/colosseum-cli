@@ -157,6 +157,88 @@ impl SlotPool {
     }
 }
 
+/// How a slot loop ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SlotsEnded {
+    /// Nothing was left to launch, and every launched unit was handled.
+    Drained,
+    /// The cancellation's grace ran out and the units in flight were aborted.
+    Abandoned,
+}
+
+/// Where a slot loop runs its units.
+pub(crate) struct Slots<'a> {
+    pub(crate) pool: SlotPool,
+    pub(crate) concurrency: usize,
+    /// Abandon the units in flight when this cancellation says to; `None`
+    /// lets them finish.
+    pub(crate) abandon: Option<&'a Cancellation>,
+}
+
+/// Run units on slots: the one loop every driver shares.
+///
+/// `next` is asked for a unit only when a slot is free; `None` means nothing
+/// is to be launched now (the run is stopping, its schedule is spent, or its
+/// own rule says so). `launch` turns the unit into its work on the slot it
+/// holds, the lowest-numbered free one. A finished unit gives its slot back
+/// — its engines have exited, or are kept ready for the slot's next unit —
+/// and is handed to `done` on the loop task, in the order units are joined.
+/// The loop ends when nothing is in flight and nothing is to be launched,
+/// or, with `abandon`, when the cancellation abandons the units in flight:
+/// one cancellation path, which stops launching, then gives the units in
+/// flight their bounded grace before aborting them.
+pub(crate) async fn run_on_slots<S, U, O, E, F>(
+    state: &mut S,
+    slots: Slots<'_>,
+    mut next: impl FnMut(&mut S) -> Result<Option<U>, E>,
+    mut launch: impl FnMut(&mut S, U, usize) -> F,
+    mut done: impl FnMut(&mut S, O) -> Result<(), E>,
+    worker_failed: impl Fn(tokio::task::JoinError) -> E,
+) -> Result<SlotsEnded, E>
+where
+    F: std::future::Future<Output = O> + Send + 'static,
+    O: Send + 'static,
+{
+    let Slots {
+        mut pool,
+        concurrency,
+        abandon,
+    } = slots;
+    let mut workers = tokio::task::JoinSet::new();
+    loop {
+        while workers.len() < concurrency {
+            let Some(unit) = next(state)? else {
+                break;
+            };
+            let position = pool
+                .take()
+                .expect("a run keeps no more units live than it has slots");
+            debug_assert_eq!(pool.held(), workers.len() + 1);
+            let work = launch(state, unit, position);
+            workers.spawn(async move { (position, work.await) });
+        }
+        if workers.is_empty() {
+            return Ok(SlotsEnded::Drained);
+        }
+        let joined = match abandon {
+            Some(cancellation) => tokio::select! {
+                joined = workers.join_next() => joined,
+                () = cancellation.abandon() => {
+                    workers.abort_all();
+                    return Ok(SlotsEnded::Abandoned);
+                }
+            },
+            None => workers.join_next().await,
+        };
+        let Some(joined) = joined else {
+            return Ok(SlotsEnded::Drained);
+        };
+        let (position, output) = joined.map_err(&worker_failed)?;
+        pool.give_back(position);
+        done(state, output)?;
+    }
+}
+
 /// Microseconds since the Unix epoch, anchored once per process to the wall
 /// clock and advanced by the monotonic clock. The journal's slot spans read
 /// as a timeline, and a wall-clock step during a run (a time sync) cannot
@@ -1222,7 +1304,6 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
         games: completed_games,
     };
 
-    let mut workers = tokio::task::JoinSet::new();
     let completed_numbers = report
         .games
         .iter()
@@ -1234,24 +1315,29 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
     for game in &report.games {
         progress.record(game);
     }
-    let mut pool = execution.slot_pool()?;
-    while (!pending.is_empty() && !cancellation.stopping()) || !workers.is_empty() {
-        while !pending.is_empty()
-            && !cancellation.stopping()
-            && workers.len() < execution.concurrency
-        {
-            let number = pending.pop_front().expect("pending is not empty");
-            let position = pool
-                .take()
-                .expect("a run keeps no more units live than it has slots");
-            debug_assert_eq!(pool.held(), workers.len() + 1);
+    let slots = Slots {
+        pool: execution.slot_pool()?,
+        concurrency: execution.concurrency,
+        abandon: Some(&cancellation),
+    };
+    run_on_slots(
+        &mut report,
+        slots,
+        |_| {
+            Ok(if cancellation.stopping() {
+                None
+            } else {
+                pending.pop_front()
+            })
+        },
+        |_, number, position| {
             let slot = &execution.slots[position];
             let mut engine_a = engine_a.clone();
             let mut engine_b = engine_b.clone();
             engine_a.allocated_cpus = slot.engine_a.allocation.clone();
             engine_b.allocated_cpus = slot.engine_b.allocation.clone();
             let (opening, opening_assignment) = openings.assignment(number);
-            let game = play_game(GameRequest {
+            play_game(GameRequest {
                 number,
                 slot: slot.slot_index,
                 engines: kept_engines.clone(),
@@ -1264,35 +1350,24 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
                 ponder,
                 opening,
                 opening_assignment,
-            });
-            workers.spawn(async move { (position, game.await) });
-        }
-        // One cancellation path: stop launching, then give the games in flight
-        // their bounded grace before abandoning them.
-        let joined = tokio::select! {
-            joined = workers.join_next() => joined,
-            () = cancellation.abandon() => {
-                workers.abort_all();
-                break;
+            })
+        },
+        |report, mut game: MatchGame| {
+            if let Some(observer) = &observer {
+                observer.game_completed(&game).map_err(MatchError::Output)?;
+                // The observer committed the moves; the report keeps the
+                // summary. A match with no observer is a tournament's one-game
+                // match, whose caller commits the moves itself.
+                game.strip_moves();
             }
-        };
-        let Some(joined) = joined else {
-            break;
-        };
-        let (position, mut game) = joined.map_err(|error| MatchError::Worker(error.to_string()))?;
-        // The game's engines have exited: `play_game` returns only then.
-        pool.give_back(position);
-        if let Some(observer) = &observer {
-            observer.game_completed(&game).map_err(MatchError::Output)?;
-            // The observer committed the moves; the report keeps the summary.
-            // A match with no observer is a tournament's one-game match, whose
-            // caller commits the moves itself.
-            game.strip_moves();
-        }
-        progress.record(&game);
-        report.games.push(game);
-        cancellation.record_committed_unit();
-    }
+            progress.record(&game);
+            report.games.push(game);
+            cancellation.record_committed_unit();
+            Ok(())
+        },
+        |error| MatchError::Worker(error.to_string()),
+    )
+    .await?;
     if owns_engines && let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }

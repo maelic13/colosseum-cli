@@ -21,7 +21,7 @@ use thiserror::Error;
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
     FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, PairGameSettings,
-    pair_game_numbers, play_pair_game, record_fault,
+    Slots, pair_game_numbers, play_pair_game, record_fault, run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -523,52 +523,53 @@ async fn play_mini_match(
     // slots. The pairs are reassembled by identity before anything is scored.
     let (first_game, _) = pair_game_numbers(first_pair)?;
     let (_, last_game) = pair_game_numbers(last_pair)?;
-    let mut workers = tokio::task::JoinSet::new();
     let mut next_game = first_game;
     let mut halves = std::collections::BTreeMap::<u32, MatchGame>::new();
     let mut pairs = Vec::with_capacity(pairs_per_iteration as usize);
-    let mut pool = execution.slot_pool()?;
-    while next_game <= last_game || !workers.is_empty() {
-        while next_game <= last_game && workers.len() < execution.concurrency {
+    // A mini-match is never abandoned part-way: its games finish.
+    let slots = Slots {
+        pool: execution.slot_pool()?,
+        concurrency: execution.concurrency,
+        abandon: None,
+    };
+    run_on_slots(
+        &mut pairs,
+        slots,
+        |_| {
+            if next_game > last_game {
+                return Ok(None);
+            }
             let number = next_game;
             next_game += 1;
-            let position = pool
-                .take()
-                .expect("a mini-match keeps no more games live than it has slots");
-            debug_assert_eq!(pool.held(), workers.len() + 1);
+            Ok(Some(number))
+        },
+        |_, number, position| {
             let slot = execution.slots[position].clone();
             let game_settings = game_settings.clone();
-            workers.spawn(async move {
-                (
-                    position,
-                    play_pair_game(number, &slot, &game_settings).await,
-                )
-            });
-        }
-        let Some(joined) = workers.join_next().await else {
-            break;
-        };
-        let (position, game) =
-            joined.map_err(|error| SpsaDriverError::Worker(error.to_string()))?;
-        // The game's engines have exited: `play_pair_game` returns only then.
-        pool.give_back(position);
-        let pair_id = game.number.div_ceil(2);
-        let Some(other) = halves.remove(&pair_id) else {
-            halves.insert(pair_id, game);
-            continue;
-        };
-        let (first, second) = if other.number < game.number {
-            (other, game)
-        } else {
-            (game, other)
-        };
-        progress.completed_pairs.fetch_add(1, Ordering::Relaxed);
-        pairs.extend(queue.complete(CompletePair {
-            pair_id,
-            first,
-            second,
-        })?);
-    }
+            async move { play_pair_game(number, &slot, &game_settings).await }
+        },
+        |pairs, game: MatchGame| {
+            let pair_id = game.number.div_ceil(2);
+            let Some(other) = halves.remove(&pair_id) else {
+                halves.insert(pair_id, game);
+                return Ok(());
+            };
+            let (first, second) = if other.number < game.number {
+                (other, game)
+            } else {
+                (game, other)
+            };
+            progress.completed_pairs.fetch_add(1, Ordering::Relaxed);
+            pairs.extend(queue.complete(CompletePair {
+                pair_id,
+                first,
+                second,
+            })?);
+            Ok(())
+        },
+        |error| SpsaDriverError::Worker(error.to_string()),
+    )
+    .await?;
     if pairs.len() != pairs_per_iteration as usize {
         return Err(SpsaDriverError::IncompleteMiniMatch {
             iteration,
