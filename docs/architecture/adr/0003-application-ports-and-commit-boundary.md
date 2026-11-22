@@ -1,6 +1,7 @@
 # ADR-0003: Inject runtime-neutral ports and commit before publication
 
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-11-22, see *Amendment* below: ten of
+  the ports were never implemented and are removed
 - **Date:** 2026-07-31
 - **Relates to:** PLAN §S4 and §5.11; findings CS-01 and CS-04 through CS-10
 
@@ -180,3 +181,17 @@ contract and make CLI/GUI/test composition diverge.
 
 Rejected. It permits displayed/statistical results that resume and replay cannot
 reproduce—the exact silent-wrong-result failure the durable contract prevents.
+
+## Amendment, 2026-11-22
+
+The CLI grew as the one composition root, and its drivers reach the engine
+runner, the run directory, the clock, the seed and cancellation through
+concrete adapters of their own. Ten of the ports above were never implemented
+or called anywhere: `GameExecutor`, `ExecutionPool`, `ArtifactSink`,
+`OpeningSource`, `CpuPlacement`, `Clock`, `IdGenerator`, `MasterSeedSource`,
+`Cancellation` and `EngineExecutableResolver`. The requests plan's step 2,
+the refactor of the CLI, removed them. `EngineSession`,
+`EngineSessionFactory`, `RunRepository` and `ProgressSink` remain, the last
+two for the commit-unit use case and its tests. The decision itself — ports
+the application owns, with failures mapped once at the adapter — stands; a
+port is added again when an adapter implements it.
