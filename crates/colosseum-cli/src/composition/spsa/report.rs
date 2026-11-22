@@ -1,6 +1,16 @@
 //! A finished tune's report: its result, the knobs at a rail, the warnings.
 
-use super::*;
+use std::path::Path;
+
+use colosseum_application::{
+    EngineLaunchSpec, SpsaBoundTune, SpsaEstimator, SpsaTuneAudit, SpsaTuneResult, SpsaTuneWarning,
+};
+use colosseum_core::{AdjudicationConfig, SpsaScheduleArtifact, round_half_away_from_zero};
+use serde::Serialize;
+
+use crate::composition::shared::{fault_allowance_text, fault_counts_text};
+use crate::composition::spsa::SpsaRailWarning;
+use crate::{match_runner, spsa_driver};
 
 pub(crate) fn print_spsa_rail_warning(warning: &SpsaRailWarning) {
     let ends = match (warning.clamped_at_min, warning.clamped_at_max) {

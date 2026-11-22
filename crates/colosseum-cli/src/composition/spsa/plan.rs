@@ -1,6 +1,12 @@
 //! `spsa plan`: a tune's cost and timing, offline.
 
-use super::*;
+use std::process::ExitCode;
+
+use colosseum_application::{SpsaPlanReport, SpsaRunSettings, SpsaTimingInput, plan_spsa};
+
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::spsa::{SpsaPlanCommand, spsa_iterations};
+use crate::load_spsa_tune;
 
 pub(crate) fn run_spsa_plan(command: SpsaPlanCommand, machine: bool) -> ExitCode {
     let tune = match load_spsa_tune(&command.tune) {

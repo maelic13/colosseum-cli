@@ -1,6 +1,39 @@
 //! The `tournament` command and its `gauntlet` alias.
 
-use super::*;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use clap::{Args, Subcommand, ValueEnum};
+use colosseum_application::{
+    EngineLaunchSpec, PlanTournament, RateTournament, RuntimeParticipant, TournamentCompletedGame,
+    TournamentDesign, TournamentFixedRating, TournamentParticipant, TournamentPlan,
+};
+use colosseum_core::{AdjudicationConfig, ParticipantId};
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, shared_flags};
+use crate::composition::durable::{
+    DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
+    log_stop, open_run, publish_final, record_run_results, settle, with_progress,
+};
+use crate::composition::shared::{
+    BookOrderArg, MachineOutput, configure_ponder, forfeit_allowance, parse_indexed_values,
+    print_json, print_output, publish_progress, resolve_time_control, validate_ponder,
+    with_header_tags,
+};
+use crate::composition::stats::print_results_file;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::{OFFICIAL_SAMPLE, UNSCORABLE_SAMPLE};
+use crate::{
+    EngineArgs, OfficialSample, RunStatus, built_in_defaults, match_runner, progress,
+    resolve_config, tournament_driver,
+};
 
 #[derive(Debug, Args)]
 pub(crate) struct TournamentCommand {
@@ -1070,10 +1103,17 @@ impl tournament_driver::TournamentObserver for DurableTournamentOutput {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     use std::time::Instant;
 
-    use super::*;
-    use colosseum_core::GameResult;
+    use colosseum_application::{
+        EngineLaunchSpec, PlanTournament, RuntimeParticipant, TournamentCompletedGame,
+        TournamentDesign, TournamentParticipant,
+    };
+    use colosseum_core::{GameResult, ParticipantId, Termination};
+
+    use crate::progress::ProgressSchedule;
 
     #[test]
     fn a_tournament_block_names_the_standings_header() {

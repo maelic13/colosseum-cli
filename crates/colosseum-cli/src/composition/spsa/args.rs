@@ -1,6 +1,16 @@
 //! The `spsa` command's arguments and its subcommands'.
 
-use super::*;
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use clap::{Args, Subcommand};
+use colosseum_application::DEFAULT_SPSA_GAMES_PER_ITERATION;
+use colosseum_application::EngineLaunchSpec;
+
+use crate::composition::shared::BookOrderArg;
+use crate::composition::shared::parse_positive_seconds;
+use crate::composition::spsa::SpsaReadCommand;
+use crate::{EngineArgs, match_runner};
 
 #[derive(Debug, Args)]
 #[command(subcommand_precedence_over_arg = true, subcommand_negates_reqs = true)]

@@ -1,8 +1,11 @@
 //! Arms clamped at a range end, and knobs whose first arms leave the range.
 
-use super::*;
-
+use crate::spsa_driver;
 /// How many completed iterations clamped one knob's arms at each range end.
+use colosseum_application::{SpsaTune, SpsaTuneWarning};
+use colosseum_core::{SpsaDerivedKnob, SpsaScheduleArtifact};
+use serde::Serialize;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct SpsaClampCount {
     pub(crate) at_min: u32,

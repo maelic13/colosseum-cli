@@ -1,13 +1,18 @@
 //! What a running tune's progress blocks show: the centres' movement and each iteration.
 
-use super::*;
-
+use crate::composition::shared::{fault_allowance_text, fault_counts_text};
+use crate::composition::spsa::DurableSpsaOutput;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::{match_runner, progress, spsa_driver};
 /// Which centres a tune has moved, measured in the fraction of each knob's own
 /// range that it travelled.
 ///
 /// A raw centre change is not comparable between knobs: ten units of a
 /// thousand-wide knob and ten units of a twenty-wide one are different facts.
 /// Range units make the three largest moves the three that matter.
+use colosseum_application::SpsaRunSettings;
+use colosseum_core::{SpsaDerivedKnob, SpsaIteration, round_half_away_from_zero};
+
 pub(crate) struct SpsaCentreTracker {
     /// Knob name, the width of its range and its rails, in schedule order.
     knobs: Vec<SpsaKnobRange>,

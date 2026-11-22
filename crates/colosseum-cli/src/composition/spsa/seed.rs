@@ -1,8 +1,20 @@
 //! `spsa --seed-from`: a new tune started from a finished one's centres.
 
-use super::*;
-
+use crate::composition::shared::executable_sha256;
+use crate::composition::spsa::StoredSpsaWorkflow;
+use crate::versioned_artifact::require_schema_version;
+use crate::{RunRecord, RunStatus};
 /// The tune a new one was seeded from: where it is, and which result.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use colosseum_application::{
+    SPSA_TUNE_RESULT_SCHEMA_VERSION, SpsaTune, SpsaTuneParameter, SpsaTuneResult,
+    SpsaTuneResultError,
+};
+use serde::Serialize;
+use serde_json::Value;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SpsaSeedSource {
     pub(crate) run_directory: PathBuf,

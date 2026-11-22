@@ -2185,7 +2185,49 @@ Facts from those phases that still govern new work:
     reference and goldens unchanged; suite 611 passed. CLI `src/` 27,429 →
     27,512 (module headers and the phase structs).
 
-  *Sizes after:* recorded here as the slices land.
+  - Slice 9, 2026-11-22, in four commits. `colosseum-application`'s ten
+    ports with no implementation or caller (`GameExecutor`,
+    `ExecutionPool`, `ArtifactSink`, `OpeningSource`, `CpuPlacement`,
+    `Clock`, `IdGenerator`, `MasterSeedSource`, `Cancellation`,
+    `EngineExecutableResolver`) removed, with an amendment to ADR-0003; the
+    desktop repository keeps its own copy of the crate and is untouched. The
+    three cycles between composition modules broken: `finish_calibration`
+    moved to `calibrate.rs`, `spsa read` became `spsa/read.rs`, and
+    `RESULTS_FILE` moved to `stats.rs`. `match_runner.rs` (2,092 lines)
+    split into `match_runner/` — `time_control` 45, `slots` 230, `game` 456,
+    `faults` 150, `openings` 187, `execution` 197, `fixed` 359, with its
+    tests (508) in the parent — and `stats_replay.rs` (1,799) into
+    `stats_replay/` — `report` 275, `results` 238, `phases` 102, `replay`
+    374, `sources` 312, `pgn` 180, tests 341 — behind re-exports, so no
+    caller changed. Every composition module's `use super::*;` replaced by
+    named imports from where each name is defined, grouped `std`, external,
+    `crate`; `composition.rs` keeps only what it uses itself (its 65 lines of
+    pass-through imports gone, 455 → 415). No module of `composition` is
+    reached by a glob any more but for `spsa.rs`'s re-exports of its own
+    children. The import lists cost about 400 lines. String literals,
+    goldens and the command reference unchanged; suite 611 passed.
+
+  *Sizes after* (lines in `src/`, inline unit tests included; before in
+  brackets): `colosseum-cli` 28,001 (27,788), `colosseum-application`
+  6,538 (6,603), `colosseum-core` 6,681 (6,641), `colosseum-engine` 8,951
+  and `colosseum-uci` 2,708 (unchanged); `colosseum-cli`'s integration
+  tests 11,024 (10,169), the golden tests. The CLI crate is about the
+  size it was: some 470 lines of dead and duplicated code left it, and the
+  shared machinery with its documentation, the module headers of the
+  splits and the explicit imports came in. What changed is its shape. The
+  largest file is 1,196 lines (`composition/tournament.rs`; was 3,108,
+  `composition/spsa.rs`), and no file is over 1,500 (three were). The
+  longest functions: `run_spsa_command` 443 (738), `run_sprt` 271 (525),
+  `run_calibration` 270 (300), `run_tournament_command` 259 (557),
+  `run_match` 230 (421). Conditions resolve in one module, durable runs
+  start, commit and report progress through one session, one commit path
+  and one progress loop, and every driver runs its units through one slot
+  loop.
+
+  *Left for the exit:* the parity matrix on the final state, a run on the
+  reference host (`GUIDE.md`, recurring procedures). The oracle replay is
+  the suite's statistics fixtures, which pass; the goldens show no run
+  directory, configuration or output byte moved.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
   Per side, N moves in T, repeating, with an optional increment: `go`
   carries `movestogo` with the moves left in the period, the clock is

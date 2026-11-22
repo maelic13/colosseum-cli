@@ -1,6 +1,45 @@
 //! The `sprt` command: a finite pair-atomic sequential test, and `--apply`.
 
-use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use clap::{Args, ValueEnum};
+use colosseum_application::{
+    CompletePair, EngineLaunchSpec, SPSA_TUNE_RESULT_SCHEMA_VERSION, SprtDesign, SprtParameters,
+    SpsaGateHashStatus, SpsaTuneResult, SpsaTuneResultError, UciOptionValue,
+};
+use colosseum_core::{
+    AdjudicationConfig, EloModel, PentanomialSprtResult, SprtDecision, pentanomial_sprt,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, paired_path_pointers};
+use crate::composition::durable::{
+    DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
+    log_stop, open_run, pairs_from_journal, publish_final, record_run_results, settle,
+    with_progress,
+};
+use crate::composition::shared::{
+    MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
+    fault_allowance_text, fault_counts_text, match_engine_overrides_requested, paired_game_entry,
+    print_json, print_output, publish_progress, with_header_tags,
+};
+use crate::composition::stats::print_results_file;
+use crate::match_runner::FaultPolicy;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::{OFFICIAL_SAMPLE, POST_TERMINAL_SAMPLE};
+use crate::versioned_artifact::require_schema_version;
+use crate::{
+    OfficialSample, RunStatus, built_in_defaults, match_runner, progress, resolve_config,
+    sprt_runner,
+};
 
 #[derive(Debug, Args)]
 pub(crate) struct SprtCommand {
@@ -949,6 +988,8 @@ pub(crate) fn print_sprt(
 mod remaining_tests {
     use super::*;
 
+    use colosseum_core::{PairGameResult, PentanomialVector};
+
     #[test]
     fn a_test_whose_llr_has_crossed_its_bound_has_nothing_left_to_run() {
         // 241 pairs of a clear gain, as the qualification verdict had when
@@ -972,9 +1013,11 @@ mod remaining_tests {
 
 #[cfg(test)]
 mod progress_block_tests {
+    use super::*;
+
     use std::time::Instant;
 
-    use super::*;
+    use colosseum_core::PairGameResult;
 
     /// Ten drawn pairs and ten won pairs: a sample with variance that stays
     /// inside the Wald bounds of a [0, 10] normalized test.

@@ -1,6 +1,38 @@
 //! Resolvers and output shared by more than one command.
 
-use super::*;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::{Args, ValueEnum};
+use colosseum_application::{
+    CompletePair, ComplianceReport, EngineInspection, EngineLaunchSpec, FixedPlanReport,
+    NpsExperimentReport, NpsReport, NpsScalingReport, SprtLengthPlanReport, SpsaPlanReport,
+    SpsaWaveShape, TournamentPlan, UciOptionValue,
+};
+use colosseum_core::{PairGameResult, PentanomialVector, TimeControl, pentanomial_statistics};
+use colosseum_engine::{CpuPlacementPolicy, SlotAllocation};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::Digest;
+use sha2::Sha256;
+
+use crate::composition::book::{BookHashReport, BookSliceReport, BookStatsReport};
+use crate::composition::calibrate::CalibrationReport;
+use crate::composition::durable::ResumeFacts;
+use crate::composition::spsa::{
+    SpsaHistoryReport, SpsaRailWarning, SpsaReadReport, SpsaReport, SpsaStatusOutput,
+};
+use crate::match_runner::{FaultPolicy, MatchFaultCounts, record_fault};
+use crate::progress::ProgressBlock;
+use crate::run_writer::RunWriter;
+use crate::stats_replay::UNSCORABLE_SAMPLE;
+use crate::{
+    EngineArgs, RunRecord, RunRecorder, built_in_defaults, capabilities, match_runner,
+    parse_cpu_list, progress, resolve_config, self_test, sprt_runner, tournament_driver,
+};
 
 #[derive(Debug, Args)]
 pub(crate) struct MatchConditions {

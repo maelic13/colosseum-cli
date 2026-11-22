@@ -1,6 +1,41 @@
 //! A live tune: resolve it, open or resume its run directory, play it, report it.
 
-use super::*;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use colosseum_application::{
+    DEFAULT_SPSA_GAMES_PER_ITERATION, EngineLaunchSpec, InspectEngine, RuntimeParticipant,
+    SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, spsa_wave_shape,
+};
+use colosseum_core::{AdjudicationConfig, ParticipantId, SpsaEndSpec, SpsaScheduleArtifact};
+use colosseum_uci::UciSessionFactory;
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, shared_flags};
+use crate::composition::durable::{
+    OpenedJournal, ResumeFacts, announce_resume, open_journal, publish_final, settle, with_progress,
+};
+use crate::composition::shared::{
+    MachineOutput, configure_ponder, executable_sha256, print_json, print_output,
+    resolve_time_control, validate_ponder,
+};
+use crate::composition::spsa::{
+    DurableSpsaOutput, SPSA_RESULT_SCHEMA_VERSION, SpsaCentreTracker, SpsaCommand, SpsaReport,
+    SpsaSeedSource, describe_spsa_estimator, print_spsa, print_spsa_rail_warning,
+    print_spsa_tune_warning, read_stored_spsa_inputs, replay_journal, seed_spsa_tune,
+    spsa_clamp_counts, spsa_clamp_warnings, spsa_estimator_policy, spsa_iterations,
+    spsa_progress_block, spsa_rail_warnings,
+};
+use crate::progress::{ProgressSchedule, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::INVALID_SAMPLE;
+use crate::{
+    RunDirectory, RunRecord, RunRecorder, built_in_defaults, load_spsa_tune, match_runner,
+    persist_and_verify_spsa_schedule, progress, resolve_config, spsa_driver,
+};
 
 pub(crate) async fn run_spsa_command(
     command: SpsaCommand,

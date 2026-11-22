@@ -4,9 +4,19 @@
 //! their help texts differ — and lends these resolvers a view of the flags
 //! they share, under the same names.
 
-use super::*;
-
+use crate::composition::shared::{
+    BookOrderArg, MatchConditions, configure_ponder, read_stored_seed, resolve_master_seed,
+    resolve_placement, resolve_slot_allocation, resolve_time_control, validate_ponder,
+};
+use crate::{EngineArgs, match_runner};
 /// The flags `match`, `sprt`, `calibrate`, `spsa` and `tournament run` share.
+use std::path::{Path, PathBuf};
+
+use colosseum_application::EngineLaunchSpec;
+use colosseum_core::{
+    AdjudicationConfig, DrawAdjudication, OpeningBook, OpeningOrder, ResignAdjudication,
+};
+
 pub(crate) struct SharedFlags<'a> {
     pub(crate) book: Option<&'a Path>,
     pub(crate) book_order: BookOrderArg,
@@ -36,7 +46,7 @@ pub(crate) struct SharedFlags<'a> {
 /// The [`SharedFlags`] view of a command's arguments, which name them alike.
 macro_rules! shared_flags {
     ($flags:expr) => {
-        SharedFlags {
+        $crate::composition::conditions::SharedFlags {
             book: $flags.book.as_deref(),
             book_order: $flags.book_order,
             book_start: $flags.book_start,

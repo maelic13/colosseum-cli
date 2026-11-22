@@ -1,8 +1,14 @@
 //! `spsa history`: a tune's trajectory as rows, CSV or a table.
 
-use super::*;
-
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::spsa::{SpsaHistoryCommand, inspect_spsa_run, spsa_clamp_counts};
 /// A tune's centre vector after each completed iteration.
+use std::process::ExitCode;
+
+use serde::Serialize;
+
+use crate::{RunStatus, spsa_driver};
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct SpsaHistoryReport {
     pub(crate) run_status: RunStatus,

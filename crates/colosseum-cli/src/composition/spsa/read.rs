@@ -2,12 +2,23 @@
 //! read from the run directory without changing it
 //! (`docs/architecture/spsa-read-definitions.md`). It states no verdict.
 
-use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
+use clap::Args;
+use colosseum_core::SpsaDerivedKnob;
 use colosseum_core::spsa_read::{
     MOVE_TOLERANCE, SpsaRead, SpsaReadError, SpsaReadOptions, SpsaReadRun, read,
     worst_move_deviation,
 };
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::spsa::inspect_spsa_run;
+use crate::match_runner::MatchFaultCounts;
+use crate::{RunDirectory, RunStatus};
 
 #[derive(Debug, Args)]
 pub(crate) struct SpsaReadCommand {

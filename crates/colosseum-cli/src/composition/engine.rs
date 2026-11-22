@@ -1,6 +1,17 @@
 //! The `engine inspect` and `engine check` commands.
 
-use super::*;
+use std::process::ExitCode;
+
+use clap::{Args, Subcommand};
+use colosseum_application::{
+    CheckEngine, ComplianceReport, ComplianceStatus, EngineInspection, InspectEngine,
+    RuntimeParticipant, UciOptionSchema,
+};
+use colosseum_core::ParticipantId;
+use colosseum_uci::UciSessionFactory;
+
+use crate::EngineArgs;
+use crate::composition::shared::{MachineOutput, print_json, print_output, resolve_invocation};
 
 #[derive(Debug, Args)]
 pub(crate) struct EngineCommand {

@@ -1,6 +1,18 @@
 //! `spsa status`: where a tune stands, in figures.
 
-use super::*;
+use std::path::Path;
+use std::process::ExitCode;
+
+use colosseum_application::{SpsaCenterSample, SpsaStatusReport, SpsaTuneResult, diagnose_spsa};
+use serde::Serialize;
+
+use crate::RunStatus;
+use crate::composition::durable::recorded_run_elapsed;
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::spsa::{
+    InspectedSpsaRun, SpsaCentreTracker, clamped_text, inspect_spsa_run, spsa_clamp_counts,
+    spsa_estimator_policy, spsa_iteration_detail,
+};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct SpsaStatusOutput {

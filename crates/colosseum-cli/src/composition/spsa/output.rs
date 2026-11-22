@@ -1,11 +1,25 @@
 //! What a running tune writes: its iterations' games, checkpoints, run record and tuned options.
 
-use super::*;
-
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::durable::{DurableOutput, RunAggregate, log_stop};
+use crate::composition::shared::{paired_game_entry, show_progress, with_header_tags};
+use crate::composition::spsa::{SpsaReport, spsa_official_sample};
+use crate::match_runner::{MatchFaultCounts, record_fault};
+use crate::progress::{ProgressBlock, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::{INVALID_SAMPLE, OFFICIAL_SAMPLE};
+use crate::{RunRecorder, RunStatus, match_runner, spsa_driver};
 /// What a tune writes while it runs: each finished iteration's games as
 /// journal lines and appended PGN games, and a checkpoint of the iteration it
 /// reached and the centres it stands on. It keeps only the last iteration,
 /// for the progress block, and the fault count.
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use colosseum_application::{CompletePair, SpsaRunSettings};
+use serde::Serialize;
+use serde_json::{Value, json};
+
 pub(crate) struct DurableSpsaOutput {
     output: DurableOutput<SpsaAggregate>,
     pub(crate) recorder: Mutex<Option<RunRecorder>>,

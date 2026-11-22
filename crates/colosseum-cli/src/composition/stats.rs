@@ -1,6 +1,17 @@
 //! The `stats` command: replay, and the offline experiment planners.
 
-use super::*;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, Subcommand, ValueEnum};
+use colosseum_application::{
+    FixedPlanObjective, FixedPlanRequest, SprtLengthPlanRequest, plan_fixed, plan_sprt_length,
+};
+
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::sprt::SprtModelArg;
+use crate::progress;
 
 #[derive(Debug, Args)]
 pub(crate) struct StatsCommand {
@@ -726,6 +737,8 @@ pub(crate) fn parse_u32_five(value: &str) -> Result<[u32; 5], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::path::PathBuf;
 
     #[test]
     fn counts_are_grouped_in_thousands() {

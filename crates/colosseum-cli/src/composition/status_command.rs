@@ -1,7 +1,14 @@
 //! The `status` command: the official state of any run, unmodified.
 
-use super::*;
+use std::path::Path;
+use std::process::ExitCode;
+
+use serde_json::{Value, json};
+
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::composition::stats::standing_lines;
 use crate::journal::{self, JOURNAL_FILE, LoadMode};
+use crate::{RunDirectory, RunRecord, progress};
 
 pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
     let record = match RunRecord::read(run_directory) {
@@ -181,6 +188,10 @@ pub(crate) fn first_block_due(record: &RunRecord) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use serde_json::{Value, json};
+
+    use crate::{OfficialSample, RunRecord, RunStatus};
 
     fn record(workflow: Value, committed_units: u64) -> RunRecord {
         RunRecord {

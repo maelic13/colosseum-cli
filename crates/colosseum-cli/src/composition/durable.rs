@@ -3,12 +3,25 @@
 
 use std::time::Instant;
 
-use super::*;
+use crate::composition::shared::{PROGRESS_POLL, log_event};
+use crate::composition::stats::{RESULTS_FILE, run_results_lines};
 use crate::journal::{self, GameRecord, JournalAnchor, JournalResume, LoadMode, LoadedJournal};
 use crate::progress::RunClock;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
 use crate::run_writer::{RUN_ELAPSED_FIELD, RunWriter};
-
+use crate::stats_replay::OFFICIAL_SAMPLE;
+use crate::{RunDirectory, RunRecorder, match_runner};
 /// Units committed between two checkpoints at most.
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use colosseum_application::CompletePair;
+use serde::Serialize;
+use serde_json::{Value, json};
+
 pub(crate) const CHECKPOINT_EVERY_UNITS: u64 = 50;
 /// Time between two checkpoints at most, while units are being committed.
 pub(crate) const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(5);
@@ -633,6 +646,12 @@ pub(crate) async fn record_run_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use serde_json::json;
+
     use crate::match_runner::SlotOccupancy;
     use crate::run_writer::tests::{directory, record};
 

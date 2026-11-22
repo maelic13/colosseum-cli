@@ -1,6 +1,40 @@
 //! The `calibrate` command: identical-binary symmetry on this machine.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use clap::Args;
+use colosseum_application::{
+    CalibrationBinaries, CalibrationDesign, CalibrationInterval, CalibrationStatus,
+    EngineLaunchSpec, classify_calibration,
+};
+use colosseum_application::{
+    DEFAULT_CALIBRATION_CONFIDENCE, DEFAULT_CALIBRATION_GAMES, DEFAULT_CALIBRATION_TOLERANCE_NELO,
+};
+use colosseum_core::{
+    AdjudicationConfig, EloModel, PentanomialVector, fixed_n_achieved_resolution,
+};
+use serde::Serialize;
+use serde_json::json;
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, paired_path_pointers};
+use crate::composition::durable::{
+    DurableSession, ResultsFailure, ResumeFacts, announce_resume, log_stop, open_run,
+    publish_final, record_run_results, settle, with_progress,
+};
+use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
+use crate::composition::shared::{
+    MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
+    fault_allowance_text, fault_counts_text, forfeit_allowance, print_json, print_output,
+    publish_progress,
+};
+use crate::composition::stats::print_results_file;
+use crate::match_runner::FaultPolicy;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::{OfficialSample, RunStatus, built_in_defaults, match_runner, progress, resolve_config};
 
 #[derive(Debug, Args)]
 pub(crate) struct CalibrationCommand {
@@ -540,9 +574,16 @@ pub(crate) fn print_calibration(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    use std::time::Duration;
     use std::time::Instant;
 
-    use super::*;
+    use colosseum_core::PairGameResult;
+
+    use crate::composition::shared::{PairedProgress, Players};
+    use crate::match_runner::FaultPolicy;
+    use crate::progress::ProgressSchedule;
 
     #[test]
     fn a_calibration_block_reports_its_paired_sample() {

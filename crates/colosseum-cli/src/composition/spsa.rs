@@ -1,7 +1,5 @@
 //! The `spsa` command, its `plan` and `status` actions and its artifacts.
 
-use super::*;
-
 mod args;
 mod arms;
 mod history;
@@ -33,7 +31,19 @@ pub(crate) use trajectory::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::path::PathBuf;
+
+    use colosseum_application::{
+        DEFAULT_SPSA_ITERATIONS, SpsaRunSettings, SpsaTimingInput, plan_spsa,
+    };
     use colosseum_application::{SpsaIterationTransition, SpsaTuningState, VerifiedSpsaSchedule};
+    use colosseum_core::{SpsaEndSpec, SpsaScheduleArtifact};
+    use serde_json::Value;
+
+    use crate::composition::durable::RunAggregate;
+    use crate::match_runner::MatchFaultCounts;
+    use crate::{RunStatus, spsa_driver};
 
     fn summary(iteration: u32, centers: &[f64]) -> spsa_driver::SpsaIterationSummary {
         spsa_driver::SpsaIterationSummary {
