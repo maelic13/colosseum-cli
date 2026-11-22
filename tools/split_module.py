@@ -16,7 +16,12 @@ The plan is a JSON object:
 
     {"directory": "spsa",
      "modules": {"args": {"doc": "The command-line arguments.",
-                          "items": ["SpsaCommand", "SpsaEngineArgs"]}}}
+                          "items": ["SpsaCommand", "SpsaEngineArgs"]}},
+     "shared_members": ["RawGame"]}
+
+`shared_members` names types whose private fields and methods the children
+share; they become `pub(super)` too. A tuple struct's fields are left to the
+reader.
 
 Children are written to `<directory>/<name>.rs` beside the file, in the
 order the plan lists them.
@@ -33,6 +38,14 @@ ITEM = re.compile(
 )
 ATTACHED = re.compile(r"^(///|//|#\[|#!\[)")
 PRIVATE = re.compile(r"^(?P<lead>(?:async )?(?:unsafe )?)(?P<kind>fn|struct|enum|const|static|type|trait|union)\b")
+
+
+MEMBER = re.compile(r"^(?P<indent>    )(?P<rest>(?:const )?(?:async )?fn |[a-z_][a-z0-9_]*: )")
+
+
+def widen_member(line: str) -> str:
+    """A private field or method of a type its siblings share, as `pub(super)`."""
+    return MEMBER.sub(r"\g<indent>pub(super) \g<rest>", line)
 
 
 def item_name(line: str) -> str:
@@ -84,9 +97,15 @@ def split(path: Path, plan: dict) -> None:
     if absent:
         raise SystemExit("planned but not found: " + ", ".join(absent))
 
+    shared = set(plan.get("shared_members", []))
     bodies = {module: [] for module in plan["modules"]}
+    public = {module: False for module in plan["modules"]}
     for name, chunk in chunks:
+        if any(ITEM.match(line) and line.startswith("pub") for line in chunk):
+            public[owner[name]] = True
         widened = [PRIVATE.sub(r"pub(super) \g<lead>\g<kind>", line) if PRIVATE.match(line) else line for line in chunk]
+        if name in shared:
+            widened = [widen_member(line) for line in widened]
         while widened and widened[-1] == "":
             widened.pop()
         bodies[owner[name]].append("\n".join(widened))
@@ -98,7 +117,12 @@ def split(path: Path, plan: dict) -> None:
         (directory / f"{module}.rs").write_text(text, encoding="utf-8", newline="\n")
 
     declarations = [f"mod {module};" for module in plan["modules"]]
-    exports = [f"pub(crate) use {module}::*;" for module in plan["modules"]]
+    # A module with nothing public is only for its siblings: a re-export
+    # would export nothing.
+    exports = [
+        f"pub(crate) use {module}::*;" if public[module] else f"use {module}::*;"
+        for module in plan["modules"]
+    ]
     parent = header + [""] + declarations + [""] + exports + [""] + lines[tests:]
     path.write_text("\n".join(parent), encoding="utf-8", newline="\n")
 
