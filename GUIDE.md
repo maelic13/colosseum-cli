@@ -16,7 +16,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 ## Requests
 
 - [x] **1** Keep the CLI general — DONE 2026-11-20
-- [ ] **2** Refactor and simplify `colosseum-cli` — **R2, then I2**
+- [ ] **2** Refactor and simplify `colosseum-cli` — **IN PROGRESS / R2, then I2**
 - [ ] **3** Moves-per-period time controls — **I2**
 - [ ] **4** SPSA without an iteration barrier — **R2, then I2**
 - [ ] **5** Placement for engines with more than one thread — **I2**
