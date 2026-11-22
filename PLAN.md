@@ -1735,10 +1735,9 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 2 | — |
-| 13 | step 2 |
-| 14 | step 2 |
-| 15 | step 2 |
+| 13 | step 2 on `master` |
+| 14 | step 2 on `master` |
+| 15 | step 2 on `master` |
 | 3 | — |
 | 4 | — |
 | 5 | — |
@@ -1889,8 +1888,8 @@ Facts from those phases that still govern new work:
   both boards current; `spsa read` on Basilisk's b54 run directory gives
   the same figures as before. Nothing changes how a game is played, so no
   oracle replay or parity check applies.
-- **2 Refactor and simplify `colosseum-cli` — `R2`, then `I2`, IN
-  PROGRESS.** The maintainer's request of 2026-11-20, taken while the CLI's
+- **2 Refactor and simplify `colosseum-cli` — `R2`, then `I2`, DONE
+  2026-11-22.** The maintainer's request of 2026-11-20, taken while the CLI's
   functions are simplified and generalised. The crate is about 28,000 of the
   workspace's 53,000 lines: `composition/spsa.rs` alone is 3,100,
   `match_runner.rs` 2,000 and `stats_replay.rs` 1,800, and `match`, `sprt`,
@@ -2220,10 +2219,20 @@ Facts from those phases that still govern new work:
   and one progress loop, and every driver runs its units through one slot
   loop.
 
-  *Left for the exit:* the parity matrix on the final state, a run on the
-  reference host (`GUIDE.md`, recurring procedures). The oracle replay is
-  the suite's statistics fixtures, which pass; the goldens show no run
-  directory, configuration or output byte moved.
+  Checks: the required suite (611 passed, 610 in `ci-release`), clippy,
+  `colosseum-docs --check` and both boards current; the oracle replay (the
+  suite's statistics fixtures) passes, and the goldens show no run
+  directory, configuration or output byte moved. The parity matrix was
+  repeated on the final state on the maintainer's development machine
+  (`docs/architecture/phase-8-parity.md`, 2026-11-22). That machine has
+  FastChess but not Cute Chess or the recorded Rarog build, so every arm
+  used Rarog 2.3.2. The FastChess transcript is the recorded one. The
+  Colosseum arm, built before the refactor (`56f14ea`) and after it, gives
+  the recorded observation both times, with run directories identical but
+  for timing. The recorded Colosseum command named `--preset gainer`, which
+  step 1 removed, so the record now gives a repeat command with the design
+  written out. The goldens have run on Windows only so far; the pull
+  request's Linux and macOS runs are their first there.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
   Per side, N moves in T, repeating, with an optional increment: `go`
   carries `movestogo` with the moves left in the period, the clock is

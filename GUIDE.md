@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 2** (`R2`, then `I2`): Refactor and simplify `colosseum-cli`.
+**Now: 13** (`I2`): `spsa` abandons its mini-match when asked. Waits for step 2 on `master`.
 
 ## History — CLOSED
 
@@ -16,7 +16,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 ## Requests
 
 - [x] **1** Keep the CLI general — DONE 2026-11-20
-- [ ] **2** Refactor and simplify `colosseum-cli` — **IN PROGRESS / R2, then I2**
+- [x] **2** Refactor and simplify `colosseum-cli` — DONE 2026-11-22
 - [ ] **3** Moves-per-period time controls — **I2**
 - [ ] **4** SPSA without an iteration barrier — **R2, then I2**
 - [ ] **5** Placement for engines with more than one thread — **I2**
@@ -148,9 +148,10 @@ in short:
 
 ## What to do now
 
-1. **Step 2, the refactor** — its `R2` part measures and proposes slices for
-   the maintainer to accept; then the accepted slices, one commit each, with
-   nothing observable changing.
+1. **Steps 13–15**, the fixes step 2's refactor found, once its pull request
+   has landed on `master`: `spsa` abandoning its mini-match when asked, a
+   tournament stopped on its last game, `spsa`'s fault totals. 15 may share
+   13's branch.
 2. **Steps 3–8**, Rarog's remaining requests, in the order of work. Small
    steps may share a branch and one pull request; 3, 4 and 6 have their own.
 3. **Step 9, CLI 0.6.0** — once every request is in: the release pull
