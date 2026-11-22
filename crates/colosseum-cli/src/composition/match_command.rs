@@ -322,9 +322,8 @@ pub(crate) fn match_progress_block(
 /// checkpoint holds that sample and the journal position it covers, so its
 /// size is the same at the first game and the thirty-thousandth.
 pub(crate) struct DurableMatchOutput {
-    pub(crate) writer: RunWriter,
+    output: DurableOutput<MatchAggregate>,
     kind: MatchOutputKind,
-    state: Mutex<MatchAggregate>,
 }
 
 /// Which command a [`DurableMatchOutput`] writes for.
@@ -339,15 +338,15 @@ pub(crate) enum MatchOutputKind {
 }
 
 struct MatchAggregate {
+    command: &'static str,
     sample: PairedProgress,
     attempted: u64,
-    cadence: CheckpointCadence,
 }
 
-impl MatchAggregate {
-    fn checkpoint(&self, command: &str) -> Value {
+impl RunAggregate for MatchAggregate {
+    fn checkpoint(&self) -> Value {
         json!({
-            "command": command,
+            "command": self.command,
             "games_attempted": self.attempted,
             "games_scored": self.sample.scored_games,
             "wins": self.sample.wins,
@@ -367,27 +366,24 @@ impl DurableMatchOutput {
         kind: MatchOutputKind,
         games: &[match_runner::MatchGame],
     ) -> Self {
-        Self {
-            writer,
-            kind,
-            state: Mutex::new(MatchAggregate {
-                sample: PairedProgress::from_games(games),
-                attempted: games.len() as u64,
-                cadence: CheckpointCadence::new(),
-            }),
-        }
-    }
-
-    fn command(&self) -> &'static str {
-        match self.kind {
+        let command = match kind {
             MatchOutputKind::Calibration => "calibrate",
             MatchOutputKind::Match => "match",
+        };
+        let aggregate = MatchAggregate {
+            command,
+            sample: PairedProgress::from_games(games),
+            attempted: games.len() as u64,
+        };
+        Self {
+            output: DurableOutput::new(writer, "match", aggregate),
+            kind,
         }
     }
 
     /// Games committed, cheaply, for deciding whether a block is due.
     pub(crate) fn units(&self) -> u64 {
-        self.state.lock().map_or(0, |state| match self.kind {
+        self.output.read(0, |state| match self.kind {
             MatchOutputKind::Calibration => state.sample.paired_games(),
             MatchOutputKind::Match => state.attempted,
         })
@@ -395,24 +391,16 @@ impl DurableMatchOutput {
 
     /// The running sample and the games attempted, for a progress block.
     pub(crate) fn sample(&self) -> (PairedProgress, u64) {
-        self.state.lock().map_or_else(
-            |_| (PairedProgress::default(), 0),
-            |state| (state.sample.clone(), state.attempted),
-        )
+        self.output.read((PairedProgress::default(), 0), |state| {
+            (state.sample.clone(), state.attempted)
+        })
     }
 
     fn final_writes(&self, result: Vec<u8>, event: &Value) -> Result<(), String> {
-        let state = self.state.lock().map_err(|_| "match state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint(self.command()))?;
-        drop(state);
-        self.writer
-            .replace(self.writer_root().join("result.json"), result)?;
-        log_event(&self.writer, event);
-        Ok(())
-    }
-
-    fn writer_root(&self) -> PathBuf {
-        self.writer.root().to_path_buf()
+        self.output.finish(
+            |writer| writer.replace(writer.root().join("result.json"), result),
+            event,
+        )
     }
 
     pub(crate) fn finish(&self, report: &match_runner::FixedMatchReport) -> Result<(), String> {
@@ -455,20 +443,17 @@ impl match_runner::MatchObserver for DurableMatchOutput {
                 &[("ColosseumSample", UNSCORABLE_SAMPLE)],
             )
         };
-        log_fault(&self.writer, &record);
-        self.writer.game(record, moves)?;
-        let mut state = self.state.lock().map_err(|_| "match state lock poisoned")?;
-        let pairs_before = state.sample.pairs;
-        state.sample.add_game(game);
-        state.attempted += 1;
-        let units = match self.kind {
-            MatchOutputKind::Calibration => u64::from(state.sample.pairs - pairs_before),
-            MatchOutputKind::Match => 1,
-        };
-        if state.cadence.record(units) {
-            self.writer.checkpoint(state.checkpoint(self.command()))?;
-        }
-        Ok(())
+        self.output.append(record, moves)?;
+        self.output.advance(|state| {
+            let pairs_before = state.sample.pairs;
+            state.sample.add_game(game);
+            state.attempted += 1;
+            let units = match self.kind {
+                MatchOutputKind::Calibration => u64::from(state.sample.pairs - pairs_before),
+                MatchOutputKind::Match => 1,
+            };
+            (units, ())
+        })
     }
 }
 

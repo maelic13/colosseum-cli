@@ -328,6 +328,97 @@ pub(crate) fn iterations_from_journal(
         .collect()
 }
 
+/// What a durable run's observer has committed, as its checkpoint records it.
+pub(crate) trait RunAggregate {
+    /// The checkpoint payload. It is constant in size, so its cost does not
+    /// grow with the run.
+    fn checkpoint(&self) -> Value;
+}
+
+/// What every durable command's observer writes while it runs: each
+/// committed game as its fault (if any) in `run.log`, then its journal line
+/// and its PGN game; a checkpoint of the aggregate whenever the cadence
+/// says one is due; and at the end a checkpoint, the run's result files and
+/// its last event. The aggregate, the unit and the PGN tags are the
+/// command's.
+pub(crate) struct DurableOutput<A> {
+    pub(crate) writer: RunWriter,
+    /// Names the command in the error of a poisoned lock.
+    name: &'static str,
+    state: Mutex<(A, CheckpointCadence)>,
+}
+
+impl<A: RunAggregate> DurableOutput<A> {
+    pub(crate) fn new(writer: RunWriter, name: &'static str, aggregate: A) -> Self {
+        Self {
+            writer,
+            name,
+            state: Mutex::new((aggregate, CheckpointCadence::new())),
+        }
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, (A, CheckpointCadence)>, String> {
+        self.state
+            .lock()
+            .map_err(|_| format!("{} state lock poisoned", self.name))
+    }
+
+    /// A figure of the aggregate, or `default` when its lock is poisoned.
+    pub(crate) fn read<T>(&self, default: T, read: impl FnOnce(&A) -> T) -> T {
+        self.state.lock().map_or(default, |state| read(&state.0))
+    }
+
+    /// Change the aggregate without committing anything.
+    pub(crate) fn update<T>(&self, update: impl FnOnce(&mut A) -> T) -> Result<T, String> {
+        Ok(update(&mut self.lock()?.0))
+    }
+
+    /// One committed game: its fault, if any, in `run.log`, then its journal
+    /// line and PGN game.
+    pub(crate) fn append(&self, record: GameRecord, moves: String) -> Result<(), String> {
+        log_fault(&self.writer, &record);
+        self.writer.game(record, moves)
+    }
+
+    /// Fold what was just committed into the aggregate, `update` giving the
+    /// units it adds, and write a checkpoint when one is due.
+    pub(crate) fn advance<T>(&self, update: impl FnOnce(&mut A) -> (u64, T)) -> Result<T, String> {
+        let mut state = self.lock()?;
+        let (units, value) = update(&mut state.0);
+        if state.1.record(units) {
+            self.writer.checkpoint(state.0.checkpoint())?;
+        }
+        Ok(value)
+    }
+
+    /// Fold what was just committed into the aggregate and write a
+    /// checkpoint at once, whatever the cadence.
+    pub(crate) fn advance_and_checkpoint<T>(
+        &self,
+        update: impl FnOnce(&mut A) -> T,
+    ) -> Result<T, String> {
+        let mut state = self.lock()?;
+        let value = update(&mut state.0);
+        self.writer.checkpoint(state.0.checkpoint())?;
+        Ok(value)
+    }
+
+    /// The final writes: a checkpoint, then the run's result files, which
+    /// `write` replaces through the writer, then `event` in `run.log`.
+    pub(crate) fn finish(
+        &self,
+        write: impl FnOnce(&RunWriter) -> Result<(), String>,
+        event: &Value,
+    ) -> Result<(), String> {
+        let state = self.lock()?;
+        self.writer.checkpoint(state.0.checkpoint())?;
+        drop(state);
+        write(&self.writer)?;
+        log_event(&self.writer, event);
+        Ok(())
+    }
+}
+
 /// Why a durable run could not start, as the line it prints and its exit code.
 pub(crate) struct StartFailure {
     message: String,

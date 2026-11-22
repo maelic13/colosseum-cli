@@ -949,8 +949,7 @@ pub(crate) fn tournament_progress_block(
 /// output keeps only each game's scoring evidence, which is what the live
 /// standings header is recomputed from.
 pub(crate) struct DurableTournamentOutput {
-    pub(crate) writer: RunWriter,
-    state: Mutex<TournamentAggregate>,
+    output: DurableOutput<TournamentAggregate>,
 }
 
 struct TournamentAggregate {
@@ -959,10 +958,9 @@ struct TournamentAggregate {
     scored: u64,
     faults: u64,
     engine_faults: u64,
-    cadence: CheckpointCadence,
 }
 
-impl TournamentAggregate {
+impl RunAggregate for TournamentAggregate {
     fn checkpoint(&self) -> Value {
         json!({
             "command": "tournament",
@@ -977,40 +975,34 @@ impl TournamentAggregate {
 impl DurableTournamentOutput {
     /// Start from the games a resume found in the journal.
     pub(crate) fn new(writer: RunWriter, games: &[tournament_driver::TournamentGame]) -> Self {
+        let aggregate = TournamentAggregate {
+            evidence: games
+                .iter()
+                .map(tournament_driver::TournamentGame::evidence)
+                .collect(),
+            numbers: games.iter().map(|game| game.number).collect(),
+            scored: games.iter().filter(|game| game.scorable).count() as u64,
+            faults: games.iter().filter(|game| game.fault.is_some()).count() as u64,
+            engine_faults: games.iter().filter(|game| is_engine_fault(game)).count() as u64,
+        };
         Self {
-            writer,
-            state: Mutex::new(TournamentAggregate {
-                evidence: games
-                    .iter()
-                    .map(tournament_driver::TournamentGame::evidence)
-                    .collect(),
-                numbers: games.iter().map(|game| game.number).collect(),
-                scored: games.iter().filter(|game| game.scorable).count() as u64,
-                faults: games.iter().filter(|game| game.fault.is_some()).count() as u64,
-                engine_faults: games.iter().filter(|game| is_engine_fault(game)).count() as u64,
-                cadence: CheckpointCadence::new(),
-            }),
+            output: DurableOutput::new(writer, "tournament", aggregate),
         }
     }
 
     /// Games committed, cheaply, for deciding whether a block is due.
     pub(crate) fn units(&self) -> u64 {
-        self.state
-            .lock()
-            .map_or(0, |state| state.evidence.len() as u64)
+        self.output.read(0, |state| state.evidence.len() as u64)
     }
 
     /// Engine faults committed so far, for the progress block.
     pub(crate) fn engine_faults(&self) -> u64 {
-        self.state.lock().map_or(0, |state| state.engine_faults)
+        self.output.read(0, |state| state.engine_faults)
     }
 
     /// Every committed game's scoring evidence, for the standings header.
     pub(crate) fn evidence(&self) -> Vec<TournamentCompletedGame> {
-        self.state
-            .lock()
-            .map(|state| state.evidence.clone())
-            .unwrap_or_default()
+        self.output.read(Vec::new(), |state| state.evidence.clone())
     }
 
     /// The final checkpoint and the artifacts, through the writer.
@@ -1018,45 +1010,38 @@ impl DurableTournamentOutput {
         &self,
         report: &tournament_driver::TournamentReport,
     ) -> Result<(), String> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| "tournament state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint())?;
-        drop(state);
-        let root = self.writer.root();
-        self.writer.replace(
-            root.join("standings.csv"),
-            report.results.standings_csv.clone().into_bytes(),
-        )?;
-        self.writer.replace(
-            root.join("crosstable.csv"),
-            report.results.crosstable_csv.clone().into_bytes(),
-        )?;
-        self.writer.replace(
-            root.join("result.json"),
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-        )?;
-        log_event(
-            &self.writer,
+        self.output.finish(
+            |writer| {
+                let root = writer.root();
+                writer.replace(
+                    root.join("standings.csv"),
+                    report.results.standings_csv.clone().into_bytes(),
+                )?;
+                writer.replace(
+                    root.join("crosstable.csv"),
+                    report.results.crosstable_csv.clone().into_bytes(),
+                )?;
+                writer.replace(
+                    root.join("result.json"),
+                    serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+                )
+            },
             &json!({
                 "event": "tournament-finished",
                 "status": report.status,
                 "attempted": report.results.games_attempted,
                 "scored": report.results.games_scored,
             }),
-        );
-        Ok(())
+        )
     }
 }
 
 impl tournament_driver::TournamentObserver for DurableTournamentOutput {
     fn game_completed(&self, game: &tournament_driver::TournamentGame) -> Result<(), String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "tournament state lock poisoned")?;
-        if !state.numbers.insert(game.number) {
+        if !self
+            .output
+            .update(|state| state.numbers.insert(game.number))?
+        {
             return Err(format!("duplicate tournament game {}", game.number));
         }
         // The journal files an unscorable game under the class it was played
@@ -1072,16 +1057,14 @@ impl tournament_driver::TournamentObserver for DurableTournamentOutput {
                 &[("ColosseumSample", UNSCORABLE_SAMPLE)],
             )
         };
-        log_fault(&self.writer, &record);
-        self.writer.game(record, moves)?;
-        state.evidence.push(game.evidence());
-        state.scored += u64::from(game.scorable);
-        state.faults += u64::from(game.fault.is_some());
-        state.engine_faults += u64::from(is_engine_fault(game));
-        if state.cadence.record(1) {
-            self.writer.checkpoint(state.checkpoint())?;
-        }
-        Ok(())
+        self.output.append(record, moves)?;
+        self.output.advance(|state| {
+            state.evidence.push(game.evidence());
+            state.scored += u64::from(game.scorable);
+            state.faults += u64::from(game.fault.is_some());
+            state.engine_faults += u64::from(is_engine_fault(game));
+            (1, ())
+        })
     }
 }
 

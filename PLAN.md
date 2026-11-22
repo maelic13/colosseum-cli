@@ -2133,6 +2133,21 @@ Facts from those phases that still govern new work:
     about 160 with their documentation, so CLI `src/` 27,266 → 27,311 — less
     than proposed; the gain is one start-up order instead of four. Goldens
     unchanged; suite 611 passed.
+  - Slice 6, 2026-11-22: `DurableOutput<A>` in `durable.rs` is the commit
+    path of all four observers (`match` and `calibrate`, `sprt`,
+    `tournament`, `spsa`): `append` (the fault in `run.log`, then the
+    journal line and the PGN game), `advance` (the aggregate, then a
+    checkpoint when the cadence says so), `advance_and_checkpoint` (an
+    invalid SPSA iteration, recorded at once), `finish` (the checkpoint, the
+    command's own result files through a closure that keeps their order,
+    then the last event), and reads of the aggregate for progress. Each
+    command keeps its aggregate and checkpoint payload (`RunAggregate`), its
+    unit, its PGN tags and its final files; the tournament checks for a
+    duplicate game before writing, as it did; SPSA keeps its run record.
+    The lock errors read as they did. CLI `src/` 27,311 → 27,343: the
+    commit path with its documentation is about 110 lines, the observers
+    lose about 80; the gain is one commit order instead of four. Goldens
+    unchanged; suite 611 passed.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).

@@ -724,17 +724,15 @@ fn pairs_to_bound(result: &PentanomialSprtResult) -> Option<u64> {
 /// journal lines and two appended PGN games, and a checkpoint of the official
 /// sample it has reached. The pairs themselves are the driver's to keep.
 pub(crate) struct DurableSprtOutput {
-    pub(crate) writer: RunWriter,
-    state: Mutex<SprtAggregate>,
+    output: DurableOutput<SprtAggregate>,
 }
 
 struct SprtAggregate {
     sample: PairedProgress,
     post_terminal: usize,
-    cadence: CheckpointCadence,
 }
 
-impl SprtAggregate {
+impl RunAggregate for SprtAggregate {
     fn checkpoint(&self) -> Value {
         json!({
             "command": "sprt",
@@ -755,29 +753,25 @@ impl DurableSprtOutput {
         writer: RunWriter,
         official_pairs: &[CompletePair<match_runner::MatchGame>],
     ) -> Self {
+        let aggregate = SprtAggregate {
+            sample: PairedProgress::from_pairs(official_pairs),
+            post_terminal: 0,
+        };
         Self {
-            writer,
-            state: Mutex::new(SprtAggregate {
-                sample: PairedProgress::from_pairs(official_pairs),
-                post_terminal: 0,
-                cadence: CheckpointCadence::new(),
-            }),
+            output: DurableOutput::new(writer, "SPRT", aggregate),
         }
     }
 
     /// Official games, cheaply, for deciding whether a block is due.
     pub(crate) fn units(&self) -> u64 {
-        self.state
-            .lock()
-            .map_or(0, |state| state.sample.paired_games())
+        self.output.read(0, |state| state.sample.paired_games())
     }
 
     /// The official sample and the post-terminal count, for a progress block.
     pub(crate) fn sample(&self) -> (PairedProgress, usize) {
-        self.state.lock().map_or_else(
-            |_| (PairedProgress::default(), 0),
-            |state| (state.sample.clone(), state.post_terminal),
-        )
+        self.output.read((PairedProgress::default(), 0), |state| {
+            (state.sample.clone(), state.post_terminal)
+        })
     }
 
     fn commit_pair(
@@ -787,40 +781,34 @@ impl DurableSprtOutput {
     ) -> Result<(), String> {
         for game in [&pair.first, &pair.second] {
             let (record, sample) = paired_game_entry(game, class, None);
-            log_fault(&self.writer, &record);
             let moves = with_header_tags(game.pgn.trim_end(), &[("ColosseumSample", sample)]);
-            self.writer.game(record, moves)?;
+            self.output.append(record, moves)?;
         }
-        let mut state = self.state.lock().map_err(|_| "SPRT state lock poisoned")?;
-        if class == OFFICIAL_SAMPLE {
-            state.sample.add_pair(pair);
-        } else {
-            state.post_terminal += 1;
-        }
-        if state.cadence.record(1) {
-            self.writer.checkpoint(state.checkpoint())?;
-        }
-        Ok(())
+        self.output.advance(|state| {
+            if class == OFFICIAL_SAMPLE {
+                state.sample.add_pair(pair);
+            } else {
+                state.post_terminal += 1;
+            }
+            (1, ())
+        })
     }
 
     pub(crate) fn finish(&self, report: &sprt_runner::SprtReport) -> Result<(), String> {
-        let state = self.state.lock().map_err(|_| "SPRT state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint())?;
-        drop(state);
-        self.writer.replace(
-            self.writer.root().join("result.json"),
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-        )?;
-        log_event(
-            &self.writer,
+        self.output.finish(
+            |writer| {
+                writer.replace(
+                    writer.root().join("result.json"),
+                    serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+                )
+            },
             &json!({
                 "event": "sprt-finished",
                 "status": report.status,
                 "official_pairs": report.schedule.official_pairs.len(),
                 "post_terminal_pairs": report.schedule.post_terminal_pairs.len(),
             }),
-        );
-        Ok(())
+        )
     }
 }
 

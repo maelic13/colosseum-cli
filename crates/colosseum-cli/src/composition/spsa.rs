@@ -2189,10 +2189,9 @@ fn coefficient_summary(prepared: &SpsaIteration) -> String {
 /// reached and the centres it stands on. It keeps only the last iteration,
 /// for the progress block, and the fault count.
 pub(crate) struct DurableSpsaOutput {
-    pub(crate) writer: RunWriter,
+    output: DurableOutput<SpsaAggregate>,
     pub(crate) recorder: Mutex<Option<RunRecorder>>,
     pub(crate) settings: SpsaRunSettings,
-    state: Mutex<SpsaAggregate>,
 }
 
 struct SpsaAggregate {
@@ -2200,10 +2199,9 @@ struct SpsaAggregate {
     last: Option<spsa_driver::SpsaCommittedIteration>,
     faults: MatchFaultCounts,
     invalid: Option<u32>,
-    cadence: CheckpointCadence,
 }
 
-impl SpsaAggregate {
+impl RunAggregate for SpsaAggregate {
     fn checkpoint(&self) -> Value {
         json!({
             "command": "spsa",
@@ -2237,37 +2235,33 @@ impl DurableSpsaOutput {
         recorder
             .update_sample(spsa_official_sample(completed.len() as u64, settings))
             .map_err(|error| error.to_string())?;
+        let aggregate = SpsaAggregate {
+            completed: completed.len() as u64,
+            last,
+            faults: spsa_driver::tune_faults(completed, None),
+            invalid: None,
+        };
         Ok(Self {
-            writer,
+            output: DurableOutput::new(writer, "SPSA", aggregate),
             recorder: Mutex::new(Some(recorder)),
             settings,
-            state: Mutex::new(SpsaAggregate {
-                completed: completed.len() as u64,
-                last,
-                faults: spsa_driver::tune_faults(completed, None),
-                invalid: None,
-                cadence: CheckpointCadence::new(),
-            }),
         })
     }
 
     /// Committed iterations this run holds.
     pub(crate) fn committed_iterations(&self) -> u64 {
-        self.state.lock().map_or(0, |state| state.completed)
+        self.output.read(0, |state| state.completed)
     }
 
     /// The centre vector the tune currently stands on.
     pub(crate) fn current_centers(&self) -> Vec<f64> {
-        self.state
-            .lock()
-            .ok()
-            .and_then(|state| {
-                state
-                    .last
-                    .as_ref()
-                    .map(|iteration| iteration.centers_after.clone())
-            })
-            .unwrap_or_default()
+        self.output.read(Vec::new(), |state| {
+            state
+                .last
+                .as_ref()
+                .map(|iteration| iteration.centers_after.clone())
+                .unwrap_or_default()
+        })
     }
 
     /// Iterations, the last one, and the faults, for a progress block.
@@ -2278,23 +2272,23 @@ impl DurableSpsaOutput {
         Option<spsa_driver::SpsaCommittedIteration>,
         MatchFaultCounts,
     ) {
-        self.state.lock().map_or_else(
-            |_| (0, None, MatchFaultCounts::default()),
-            |state| (state.completed, state.last.clone(), state.faults),
-        )
+        self.output
+            .read((0, None, MatchFaultCounts::default()), |state| {
+                (state.completed, state.last.clone(), state.faults)
+            })
     }
 
     /// Iterations whose games are in the fault count: the committed ones and
     /// an invalid one.
     pub(crate) fn iterations_played(&self) -> u64 {
-        self.state.lock().map_or(0, |state| {
+        self.output.read(0, |state| {
             state.completed + u64::from(state.invalid.is_some())
         })
     }
 
     /// Publish a block through the run recorder this observer owns.
     pub(crate) fn publish_progress(&self, block: &ProgressBlock) {
-        show_progress(block, &self.writer);
+        show_progress(block, &self.output.writer);
         let Ok(mut recorder) = self.recorder.lock() else {
             eprintln!("run record failed: SPSA run-record lock poisoned");
             return;
@@ -2318,7 +2312,6 @@ impl DurableSpsaOutput {
             for game in [&pair.first, &pair.second] {
                 let (record, sample) = paired_game_entry(game, class, Some(iteration));
                 record_fault(&mut faults, game.white, game.fault.as_ref());
-                log_fault(&self.writer, &record);
                 let moves = with_header_tags(
                     game.pgn.trim_end(),
                     &[
@@ -2326,7 +2319,7 @@ impl DurableSpsaOutput {
                         ("ColosseumSpsaIteration", &number),
                     ],
                 );
-                self.writer.game(record, moves)?;
+                self.output.append(record, moves)?;
             }
         }
         Ok(faults)
@@ -2345,44 +2338,41 @@ impl DurableSpsaOutput {
     }
 
     pub(crate) fn finish(&self, report: &SpsaReport) -> Result<(), String> {
-        let state = self.state.lock().map_err(|_| "SPSA state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint())?;
-        drop(state);
-        let root = self.writer.root();
-        if let Some(result) = &report.tuned_result {
-            let json = serde_json::to_vec_pretty(result).map_err(|error| error.to_string())?;
-            self.writer.replace(root.join("tuned-options.json"), json)?;
-            let mut setoptions = String::new();
-            let mut options = BTreeMap::new();
-            for parameter in &result.parameters {
-                setoptions.push_str(&format!(
-                    "setoption name {} value {}\n",
-                    parameter.name, parameter.tuned
-                ));
-                options.insert(parameter.name.clone(), parameter.tuned);
-            }
-            self.writer
-                .replace(root.join("tuned-options.txt"), setoptions.into_bytes())?;
-            let fragment = toml::to_string_pretty(&SpsaRunFileFragment {
-                engine: SpsaRunFileEngine { options },
-            })
-            .map_err(|error| error.to_string())?;
-            self.writer
-                .replace(root.join("tuned-options.toml"), fragment.into_bytes())?;
-        }
-        self.writer.replace(
-            root.join("result.json"),
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-        )?;
-        log_event(
-            &self.writer,
+        self.output.finish(
+            |writer| {
+                let root = writer.root();
+                if let Some(result) = &report.tuned_result {
+                    let json =
+                        serde_json::to_vec_pretty(result).map_err(|error| error.to_string())?;
+                    writer.replace(root.join("tuned-options.json"), json)?;
+                    let mut setoptions = String::new();
+                    let mut options = BTreeMap::new();
+                    for parameter in &result.parameters {
+                        setoptions.push_str(&format!(
+                            "setoption name {} value {}\n",
+                            parameter.name, parameter.tuned
+                        ));
+                        options.insert(parameter.name.clone(), parameter.tuned);
+                    }
+                    writer.replace(root.join("tuned-options.txt"), setoptions.into_bytes())?;
+                    let fragment = toml::to_string_pretty(&SpsaRunFileFragment {
+                        engine: SpsaRunFileEngine { options },
+                    })
+                    .map_err(|error| error.to_string())?;
+                    writer.replace(root.join("tuned-options.toml"), fragment.into_bytes())?;
+                }
+                writer.replace(
+                    root.join("result.json"),
+                    serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+                )
+            },
             &json!({
                 "event": "spsa-finished",
                 "status": report.driver.status,
                 "completed_iterations": report.driver.completed_iterations.len(),
                 "invalid_iteration": report.driver.invalid_iteration.as_ref().map(|value| value.iteration),
             }),
-        );
+        )?;
         let status = match report.driver.status {
             spsa_driver::SpsaStatus::Completed => RunStatus::Completed,
             spsa_driver::SpsaStatus::Cancelled => RunStatus::Cancelled,
@@ -2390,7 +2380,7 @@ impl DurableSpsaOutput {
         };
         if status == RunStatus::Cancelled {
             log_stop(
-                &self.writer,
+                &self.output.writer,
                 ProgressUnit::Iterations,
                 report.driver.completed_iterations.len() as u64,
                 CANCELLED_EXIT_CODE,
@@ -2413,20 +2403,17 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         pairs: &[CompletePair<match_runner::MatchGame>],
     ) -> Result<(), String> {
         let faults = self.commit_games(iteration.iteration, pairs, OFFICIAL_SAMPLE)?;
-        let mut state = self.state.lock().map_err(|_| "SPSA state lock poisoned")?;
-        state.completed += 1;
-        state.faults.engine_a += faults.engine_a;
-        state.faults.engine_b += faults.engine_b;
-        state.faults.time_losses_a += faults.time_losses_a;
-        state.faults.time_losses_b += faults.time_losses_b;
-        // The last iteration's summary: the block needs its score and
-        // coefficients, not its games.
-        state.last = Some(iteration.clone());
-        let completed = state.completed;
-        if state.cadence.record(1) {
-            self.writer.checkpoint(state.checkpoint())?;
-        }
-        drop(state);
+        let completed = self.output.advance(|state| {
+            state.completed += 1;
+            state.faults.engine_a += faults.engine_a;
+            state.faults.engine_b += faults.engine_b;
+            state.faults.time_losses_a += faults.time_losses_a;
+            state.faults.time_losses_b += faults.time_losses_b;
+            // The last iteration's summary: the block needs its score and
+            // coefficients, not its games.
+            state.last = Some(iteration.clone());
+            (1, state.completed)
+        })?;
         self.update_sample(completed)
     }
 
@@ -2436,16 +2423,15 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         pairs: &[CompletePair<match_runner::MatchGame>],
     ) -> Result<(), String> {
         let faults = self.commit_games(iteration.iteration, pairs, INVALID_SAMPLE)?;
-        let mut state = self.state.lock().map_err(|_| "SPSA state lock poisoned")?;
-        state.faults.engine_a += faults.engine_a;
-        state.faults.engine_b += faults.engine_b;
-        state.faults.time_losses_a += faults.time_losses_a;
-        state.faults.time_losses_b += faults.time_losses_b;
-        state.invalid = Some(iteration.iteration);
         // An invalidated iteration ends the tune: record it at once.
-        self.writer.checkpoint(state.checkpoint())?;
-        let completed = state.completed;
-        drop(state);
+        let completed = self.output.advance_and_checkpoint(|state| {
+            state.faults.engine_a += faults.engine_a;
+            state.faults.engine_b += faults.engine_b;
+            state.faults.time_losses_a += faults.time_losses_a;
+            state.faults.time_losses_b += faults.time_losses_b;
+            state.invalid = Some(iteration.iteration);
+            state.completed
+        })?;
         self.update_sample(completed)
     }
 }
@@ -2969,7 +2955,6 @@ mod tests {
             }),
             faults: MatchFaultCounts::default(),
             invalid: None,
-            cadence: CheckpointCadence::new(),
         }
     }
 
