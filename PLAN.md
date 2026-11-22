@@ -2097,6 +2097,23 @@ Facts from those phases that still govern new work:
     in place of four copies (CLI and application). The two names that keep
     an empty file stem (`sprt.rs`, `spsa_driver.rs`) keep their behaviour.
     CLI `src/` 27,576 → 27,484; goldens unchanged; suite 611 passed.
+  - Slice 4, 2026-11-22: `composition/conditions.rs` resolves what the
+    game-playing commands share — the book guard, the master seed,
+    adjudication, placement with the execution plan, the openings, the
+    current directory and the paired path pointers — from a borrowed view
+    of each command's own arguments (`SharedFlags`, built by one macro, as
+    the five argument structs name the flags alike and keep their own help);
+    `MatchConditions` resolves both clocks with pondering, one side's
+    engine, and both engines with pondering. `match`, `sprt` and
+    `tournament run` resolve in a `prepare_*` returning `Result<_, String>`,
+    printed once as `configuration error: …` with exit 2, as `calibrate`
+    already did; `spsa` uses the resolvers in place, its phase functions
+    waiting for slice 8. Each command keeps its order of checks, notices and
+    texts; `resolve_adjudication`, `resolve_match_engine` (and its lint
+    allowance) are gone. CLI `src/` 27,484 → 27,266; `match_command.rs`
+    828 → 736, `sprt.rs` 1,292 → 1,180, `calibrate.rs` 708 → 604,
+    `tournament.rs` 1,288 → 1,200; goldens and the command reference
+    unchanged; suite 611 passed.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).

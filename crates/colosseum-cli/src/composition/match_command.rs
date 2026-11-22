@@ -39,192 +39,27 @@ pub(crate) async fn run_match(
         progress_min_secs,
         conditions: command,
     } = command;
-    if command.book.is_none()
-        && (command.book_start != 0
-            || command.book_plies.is_some()
-            || command.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
-        return ExitCode::from(2);
-    }
-    let resumed_seed = command
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !command.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if command.seed.is_none() => seed,
-        _ => match resolve_master_seed(command.seed) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
-    };
-    let adjudication = resolve_adjudication(&command);
-    let fault_policy = command.fault_policy(forfeit_allowance(u64::from(games)));
-    let engine_a_time_control = match resolve_time_control(
-        "engine A",
-        command.a_movetime_ms,
-        command.a_base_ms,
-        command.a_increment_ms,
-        command.a_nodes,
-        command.a_depth,
-        command.a_margin_ms,
-    ) {
-        Ok(control) => control,
+    let prepared = match prepare_match(games, engine_a_path, engine_b_path, &command) {
+        Ok(prepared) => prepared,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
         }
     };
-    let engine_b_time_control = match resolve_time_control(
-        "engine B",
-        command.b_movetime_ms,
-        command.b_base_ms,
-        command.b_increment_ms,
-        command.b_nodes,
-        command.b_depth,
-        command.b_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = validate_ponder(
-        command.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    ) {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let mut engine_a = match resolve_match_engine(
-        engine_a_path,
-        command.a_label,
-        command.a_arguments,
-        command.a_cwd,
-        command.a_environment,
-        command.a_options,
-        command.a_buttons,
-        command.a_cores,
-    ) {
-        Ok(engine) => engine,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut engine_b = match resolve_match_engine(
-        engine_b_path,
-        command.b_label,
-        command.b_arguments,
-        command.b_cwd,
-        command.b_environment,
-        command.b_options,
-        command.b_buttons,
-        command.b_cores,
-    ) {
-        Ok(engine) => engine,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = configure_ponder(&mut engine_a, command.ponder)
-        .and_then(|()| configure_ponder(&mut engine_b, command.ponder))
-    {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let placement_policy = match resolve_placement(&command.placement, command.headroom_cores) {
-        Ok(policy) => policy,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let execution = match match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        command.concurrency as usize,
-        resolve_slot_allocation(command.cores_per_game, command.cores_per_engine),
-        placement_policy,
-        command.memory_budget_mb,
-    ) {
-        Ok(execution) => execution,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let book = command.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match command.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = command.book_plies.unwrap_or(8);
-        book
-    });
-    let openings = match match_runner::resolve_openings(
-        book,
-        command.book_start,
-        games.div_ceil(2),
-        command.book_wrap,
+    let PreparedMatch {
+        engine_a,
+        engine_b,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
         master_seed,
-    ) {
-        Ok(openings) => openings,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let current_directory = match std::env::current_dir() {
-        Ok(directory) => directory,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let resolved = match resolve_config(
-        built_in_defaults(),
-        None,
-        json!({
-            "command": "match",
-            "games": games,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        &[],
-        &current_directory,
-        &match command.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
-    ) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    } = prepared;
     if dry_run {
         Players::new(&engine_a, &engine_b).note_shared_name();
         let output = MachineOutput::DryRun {
@@ -732,6 +567,78 @@ pub(crate) fn abnormal_games(games: &[match_runner::MatchGame]) -> String {
         .map(|(kind, count)| format!("{kind} {count}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// What `match` resolves before it opens a run directory.
+struct PreparedMatch {
+    engine_a: EngineLaunchSpec,
+    engine_b: EngineLaunchSpec,
+    engine_a_time_control: match_runner::ConfiguredTimeControl,
+    engine_b_time_control: match_runner::ConfiguredTimeControl,
+    adjudication: AdjudicationConfig,
+    fault_policy: match_runner::FaultPolicy,
+    execution: match_runner::MatchExecutionPlan,
+    master_seed: u64,
+    master_seed_generated: bool,
+    openings: match_runner::MatchOpenings,
+    current_directory: PathBuf,
+    resolved: crate::ResolvedConfig,
+}
+
+fn prepare_match(
+    games: u32,
+    engine_a_path: PathBuf,
+    engine_b_path: PathBuf,
+    command: &MatchConditions,
+) -> Result<PreparedMatch, String> {
+    let shared = command.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
+    let fault_policy = command.fault_policy(forfeit_allowance(u64::from(games)));
+    let (engine_a_time_control, engine_b_time_control) = command.time_controls()?;
+    let (engine_a, engine_b) = command.engines(engine_a_path, engine_b_path)?;
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let openings = shared.openings(games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
+    let resolved = resolve_config(
+        built_in_defaults(),
+        None,
+        json!({
+            "command": "match",
+            "games": games,
+            "engine_a": &engine_a,
+            "engine_b": &engine_b,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        &[],
+        &current_directory,
+        &paired_path_pointers(command.book.is_some()),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(PreparedMatch {
+        engine_a,
+        engine_b,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
+        master_seed,
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    })
 }
 
 #[cfg(test)]

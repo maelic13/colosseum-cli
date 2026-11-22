@@ -370,103 +370,22 @@ pub(crate) fn prepare_calibration(
     let design = CalibrationDesign::new(command.games, command.confidence, command.tolerance_nelo)
         .map_err(|error| error.to_string())?;
     let conditions = &command.conditions;
-    if conditions.book.is_none()
-        && (conditions.book_start != 0
-            || conditions.book_plies.is_some()
-            || conditions.book_order != BookOrderArg::Sequential)
-    {
-        return Err("book order/start/plies require --book".into());
-    }
-    let resumed_seed = conditions
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !conditions.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if conditions.seed.is_none() => seed,
-        _ => resolve_master_seed(conditions.seed)?,
-    };
-    let adjudication = resolve_adjudication(conditions);
+    let shared = conditions.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
     let fault_policy = conditions.fault_policy(forfeit_allowance(u64::from(design.games)));
-    let engine_a_time_control = resolve_time_control(
-        "engine A",
-        conditions.a_movetime_ms,
-        conditions.a_base_ms,
-        conditions.a_increment_ms,
-        conditions.a_nodes,
-        conditions.a_depth,
-        conditions.a_margin_ms,
-    )?;
-    let engine_b_time_control = resolve_time_control(
-        "engine B",
-        conditions.b_movetime_ms,
-        conditions.b_base_ms,
-        conditions.b_increment_ms,
-        conditions.b_nodes,
-        conditions.b_depth,
-        conditions.b_margin_ms,
-    )?;
-    validate_ponder(
-        conditions.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    )?;
-    let mut engine_a = resolve_match_engine(
-        command.engine_a.clone(),
-        conditions.a_label.clone(),
-        conditions.a_arguments.clone(),
-        conditions.a_cwd.clone(),
-        conditions.a_environment.clone(),
-        conditions.a_options.clone(),
-        conditions.a_buttons.clone(),
-        conditions.a_cores.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    let mut engine_b = resolve_match_engine(
-        command.engine_b.clone(),
-        conditions.b_label.clone(),
-        conditions.b_arguments.clone(),
-        conditions.b_cwd.clone(),
-        conditions.b_environment.clone(),
-        conditions.b_options.clone(),
-        conditions.b_buttons.clone(),
-        conditions.b_cores.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    configure_ponder(&mut engine_a, conditions.ponder)?;
-    configure_ponder(&mut engine_b, conditions.ponder)?;
+    let (engine_a_time_control, engine_b_time_control) = conditions.time_controls()?;
+    let (engine_a, engine_b) =
+        conditions.engines(command.engine_a.clone(), command.engine_b.clone())?;
     let binaries = CalibrationBinaries::new(
         executable_sha256(&engine_a.executable)?,
         executable_sha256(&engine_b.executable)?,
     )
     .map_err(|error| error.to_string())?;
-    let placement = resolve_placement(&conditions.placement, conditions.headroom_cores)?;
-    let execution = match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        conditions.concurrency as usize,
-        resolve_slot_allocation(conditions.cores_per_game, conditions.cores_per_engine),
-        placement,
-        conditions.memory_budget_mb,
-    )
-    .map_err(|error| error.to_string())?;
-    let book = conditions.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match conditions.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = conditions.book_plies.unwrap_or(8);
-        book
-    });
-    let openings = match_runner::resolve_openings(
-        book,
-        conditions.book_start,
-        design.games.div_ceil(2),
-        conditions.book_wrap,
-        master_seed,
-    )
-    .map_err(|error| error.to_string())?;
-    let current_directory = std::env::current_dir().map_err(|error| error.to_string())?;
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let openings = shared.openings(design.games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
     let resolved = resolve_config(
         built_in_defaults(),
         None,
@@ -489,14 +408,7 @@ pub(crate) fn prepare_calibration(
         }),
         &[],
         &current_directory,
-        &match conditions.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
+        &paired_path_pointers(conditions.book.is_some()),
     )
     .map_err(|error| error.to_string())?;
     Ok(PreparedCalibration {

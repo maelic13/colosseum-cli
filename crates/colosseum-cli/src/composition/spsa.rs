@@ -1213,12 +1213,9 @@ pub(crate) async fn run_spsa_command(
             return ExitCode::from(2);
         }
     };
-    if conditions.book.is_none()
-        && (conditions.book_start != 0
-            || conditions.book_plies.is_some()
-            || conditions.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
+    let shared = shared_flags!(conditions);
+    if let Err(error) = shared.require_book_for_book_flags() {
+        eprintln!("configuration error: {error}");
         return ExitCode::from(2);
     }
     let requested_tune = match command.tune.as_deref().map(load_spsa_tune).transpose() {
@@ -1246,20 +1243,12 @@ pub(crate) async fn run_spsa_command(
         eprintln!("configuration error: {error}");
         return ExitCode::from(2);
     }
-    let resumed_seed = conditions
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !conditions.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if conditions.seed.is_none() => seed,
-        _ => match resolve_master_seed(conditions.seed) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
+    let (master_seed, master_seed_generated) = match shared.master_seed() {
+        Ok(seed) => seed,
+        Err(error) => {
+            eprintln!("configuration error: {error}");
+            return ExitCode::from(2);
+        }
     };
     let engine = match command.engine.resolve() {
         Ok(engine) => engine,
@@ -1301,28 +1290,7 @@ pub(crate) async fn run_spsa_command(
         eprintln!("configuration error: {error}");
         return ExitCode::from(2);
     }
-    let adjudication = AdjudicationConfig {
-        max_moves: conditions.max_moves,
-        draw: conditions.draw_adjudication.then_some(DrawAdjudication {
-            min_ply: conditions.draw_move.saturating_mul(2),
-            move_count: conditions.draw_moves,
-            score_cp: conditions.draw_score_cp,
-        }),
-        resign: conditions
-            .resign_adjudication
-            .then_some(ResignAdjudication {
-                move_count: conditions.resign_moves,
-                score_cp: conditions.resign_score_cp,
-                two_sided: !conditions.one_sided_resign_adjudication,
-            }),
-    };
-    let placement = match resolve_placement(&conditions.placement, conditions.headroom_cores) {
-        Ok(placement) => placement,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+    let adjudication = shared.adjudication();
     let mut planning_engine = engine.clone();
     for parameter in &tune.parameters {
         if colosseum_core::is_hash_option(&parameter.name) {
@@ -1332,14 +1300,7 @@ pub(crate) async fn run_spsa_command(
             );
         }
     }
-    let execution = match match_runner::plan_execution(
-        &planning_engine,
-        &planning_engine,
-        conditions.concurrency as usize,
-        resolve_slot_allocation(conditions.cores_per_game, conditions.cores_per_engine),
-        placement,
-        conditions.memory_budget_mb,
-    ) {
+    let execution = match shared.execution(&planning_engine, &planning_engine) {
         Ok(execution) => execution,
         Err(error) => {
             eprintln!("configuration error: {error}");
@@ -1356,24 +1317,9 @@ pub(crate) async fn run_spsa_command(
             return ExitCode::from(2);
         }
     };
-    let book = conditions.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match conditions.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = conditions.book_plies.unwrap_or(8);
-        book
-    });
     // This is the only book parse in one SPSA process session. The resolved
     // in-memory entries are reused by every iteration and game worker.
-    let openings = match match_runner::resolve_openings(
-        book,
-        conditions.book_start,
-        total_games.div_ceil(2),
-        conditions.book_wrap,
-        master_seed,
-    ) {
+    let openings = match shared.openings(total_games.div_ceil(2), master_seed) {
         Ok(openings) => openings,
         Err(error) => {
             eprintln!("configuration error: {error}");
@@ -1398,7 +1344,7 @@ pub(crate) async fn run_spsa_command(
                 return ExitCode::from(2);
             }
         };
-    let current_directory = match std::env::current_dir() {
+    let current_directory = match current_directory() {
         Ok(directory) => directory,
         Err(error) => {
             eprintln!("configuration error: {error}");

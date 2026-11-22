@@ -176,260 +176,32 @@ pub(crate) async fn run_sprt(
     dry_run: bool,
     cancellation: Cancellation,
 ) -> ExitCode {
-    let design = match resolve_sprt_design(&command) {
-        Ok(design) => design,
+    let prepared = match prepare_sprt(&command) {
+        Ok(prepared) => prepared,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
         }
     };
-    let engine_a_path = command.engine_a.clone();
-    let engine_b_path = command.engine_b.clone();
-    let apply_path = command.apply.clone();
-    let apply_executable = command.apply_executable.clone();
-    let allow_executable_mismatch = command.allow_executable_mismatch;
     let progress_every = command.progress_every;
     let progress_min_secs = command.progress_min_secs;
     let command = command.conditions;
-    if command.book.is_none()
-        && (command.book_start != 0
-            || command.book_plies.is_some()
-            || command.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
-        return ExitCode::from(2);
-    }
-    let resumed_seed = command
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !command.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if command.seed.is_none() => seed,
-        _ => match resolve_master_seed(command.seed) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
-    };
-    let adjudication = resolve_adjudication(&command);
-    // A forfeit is scored as the loss it is; the test is void only when the
-    // faults outrun 0.5% of the games played, and never fewer than three.
-    let fault_policy = command.sequential_fault_policy();
-    let engine_a_time_control = match resolve_time_control(
-        "engine A",
-        command.a_movetime_ms,
-        command.a_base_ms,
-        command.a_increment_ms,
-        command.a_nodes,
-        command.a_depth,
-        command.a_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let engine_b_time_control = match resolve_time_control(
-        "engine B",
-        command.b_movetime_ms,
-        command.b_base_ms,
-        command.b_increment_ms,
-        command.b_nodes,
-        command.b_depth,
-        command.b_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = validate_ponder(
-        command.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    ) {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let (mut engine_a, mut engine_b, apply_record) = if let Some(apply_path) = apply_path {
-        if engine_a_path.is_some() || engine_b_path.is_some() {
-            eprintln!(
-                "configuration error: positional engine paths must be omitted with --apply; use --apply-executable to relocate the recorded executable"
-            );
-            return ExitCode::from(2);
-        }
-        if match_engine_overrides_requested(&command) {
-            eprintln!(
-                "configuration error: per-side labels, process controls, UCI options and cores are not allowed with --apply; the gate arms come from the SPSA artifact"
-            );
-            return ExitCode::from(2);
-        }
-        match load_spsa_apply(
-            &apply_path,
-            apply_executable.as_deref(),
-            allow_executable_mismatch,
-        ) {
-            Ok(resolved) => resolved,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        }
-    } else {
-        let (Some(engine_a_path), Some(engine_b_path)) = (engine_a_path, engine_b_path) else {
-            eprintln!(
-                "configuration error: SPRT requires two engine paths or --apply <SPSA result.json>"
-            );
-            return ExitCode::from(2);
-        };
-        let engine_a = match resolve_match_engine(
-            engine_a_path,
-            command.a_label.clone(),
-            command.a_arguments.clone(),
-            command.a_cwd.clone(),
-            command.a_environment.clone(),
-            command.a_options.clone(),
-            command.a_buttons.clone(),
-            command.a_cores.clone(),
-        ) {
-            Ok(engine) => engine,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        };
-        let engine_b = match resolve_match_engine(
-            engine_b_path,
-            command.b_label.clone(),
-            command.b_arguments.clone(),
-            command.b_cwd.clone(),
-            command.b_environment.clone(),
-            command.b_options.clone(),
-            command.b_buttons.clone(),
-            command.b_cores.clone(),
-        ) {
-            Ok(engine) => engine,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        };
-        (engine_a, engine_b, None)
-    };
-    if let Err(error) = configure_ponder(&mut engine_a, command.ponder)
-        .and_then(|()| configure_ponder(&mut engine_b, command.ponder))
-    {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    if apply_record
-        .as_ref()
-        .is_some_and(|record| record.identity.status == SpsaGateHashStatus::MismatchOverridden)
-    {
-        let record = apply_record.as_ref().expect("record was just matched");
-        eprintln!(
-            "WARNING: SPSA apply executable SHA-256 mismatch explicitly overridden (expected {}, actual {})",
-            record.identity.expected_sha256, record.identity.actual_sha256
-        );
-    }
-    let placement_policy = match resolve_placement(&command.placement, command.headroom_cores) {
-        Ok(policy) => policy,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let execution = match match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        command.concurrency as usize,
-        resolve_slot_allocation(command.cores_per_game, command.cores_per_engine),
-        placement_policy,
-        command.memory_budget_mb,
-    ) {
-        Ok(execution) => execution,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let book = command.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match command.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = command.book_plies.unwrap_or(8);
-        book
-    });
-    let games = match design.max_pairs.checked_mul(2) {
-        Some(games) => games,
-        None => {
-            eprintln!("configuration error: max-pairs is too large to schedule");
-            return ExitCode::from(2);
-        }
-    };
-    let openings = match match_runner::resolve_openings(
-        book,
-        command.book_start,
-        games.div_ceil(2),
-        command.book_wrap,
+    let PreparedSprt {
+        design,
+        engine_a,
+        engine_b,
+        apply_record,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
         master_seed,
-    ) {
-        Ok(openings) => openings,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let current_directory = match std::env::current_dir() {
-        Ok(directory) => directory,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let resolved = match resolve_config(
-        built_in_defaults(),
-        None,
-        json!({
-            "command": "sprt",
-            "design": design,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "apply": &apply_record,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        &[],
-        &current_directory,
-        &match command.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
-    ) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    } = prepared;
     if dry_run {
         Players::new(&engine_a, &engine_b).note_shared_name();
         print_output(
@@ -704,6 +476,122 @@ pub(crate) fn sprt_exit_code(status: sprt_runner::SprtStatus) -> u8 {
         sprt_runner::SprtStatus::Invalid => 5,
         sprt_runner::SprtStatus::Cancelled => CANCELLED_EXIT_CODE,
     }
+}
+/// What `sprt` resolves before it opens a run directory.
+struct PreparedSprt {
+    design: SprtDesign,
+    engine_a: EngineLaunchSpec,
+    engine_b: EngineLaunchSpec,
+    apply_record: Option<sprt_runner::SprtApplyRecord>,
+    engine_a_time_control: match_runner::ConfiguredTimeControl,
+    engine_b_time_control: match_runner::ConfiguredTimeControl,
+    adjudication: AdjudicationConfig,
+    fault_policy: match_runner::FaultPolicy,
+    execution: match_runner::MatchExecutionPlan,
+    master_seed: u64,
+    master_seed_generated: bool,
+    openings: match_runner::MatchOpenings,
+    current_directory: PathBuf,
+    resolved: crate::ResolvedConfig,
+}
+
+fn prepare_sprt(command: &SprtCommand) -> Result<PreparedSprt, String> {
+    let design = resolve_sprt_design(command)?;
+    let conditions = &command.conditions;
+    let shared = conditions.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
+    // A forfeit is scored as the loss it is; the test is void only when the
+    // faults outrun 0.5% of the games played, and never fewer than three.
+    let fault_policy = conditions.sequential_fault_policy();
+    let (engine_a_time_control, engine_b_time_control) = conditions.time_controls()?;
+    let (mut engine_a, mut engine_b, apply_record) = if let Some(apply_path) = &command.apply {
+        if command.engine_a.is_some() || command.engine_b.is_some() {
+            return Err(
+                "positional engine paths must be omitted with --apply; use --apply-executable to relocate the recorded executable"
+                    .into(),
+            );
+        }
+        if match_engine_overrides_requested(conditions) {
+            return Err(
+                "per-side labels, process controls, UCI options and cores are not allowed with --apply; the gate arms come from the SPSA artifact"
+                    .into(),
+            );
+        }
+        load_spsa_apply(
+            apply_path,
+            command.apply_executable.as_deref(),
+            command.allow_executable_mismatch,
+        )?
+    } else {
+        let (Some(engine_a_path), Some(engine_b_path)) =
+            (command.engine_a.clone(), command.engine_b.clone())
+        else {
+            return Err("SPRT requires two engine paths or --apply <SPSA result.json>".into());
+        };
+        let engine_a = conditions.engine(match_runner::MatchSide::A, engine_a_path)?;
+        let engine_b = conditions.engine(match_runner::MatchSide::B, engine_b_path)?;
+        (engine_a, engine_b, None)
+    };
+    conditions.configure_ponder(&mut engine_a, &mut engine_b)?;
+    if let Some(record) = apply_record
+        .as_ref()
+        .filter(|record| record.identity.status == SpsaGateHashStatus::MismatchOverridden)
+    {
+        eprintln!(
+            "WARNING: SPSA apply executable SHA-256 mismatch explicitly overridden (expected {}, actual {})",
+            record.identity.expected_sha256, record.identity.actual_sha256
+        );
+    }
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let games = design
+        .max_pairs
+        .checked_mul(2)
+        .ok_or("max-pairs is too large to schedule")?;
+    let openings = shared.openings(games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
+    let resolved = resolve_config(
+        built_in_defaults(),
+        None,
+        json!({
+            "command": "sprt",
+            "design": design,
+            "engine_a": &engine_a,
+            "engine_b": &engine_b,
+            "apply": &apply_record,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": conditions.ponder,
+            "engine_processes": conditions.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        &[],
+        &current_directory,
+        &paired_path_pointers(conditions.book.is_some()),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(PreparedSprt {
+        design,
+        engine_a,
+        engine_b,
+        apply_record,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
+        master_seed,
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    })
 }
 
 /// The test as the command line or run file states it: every one of the

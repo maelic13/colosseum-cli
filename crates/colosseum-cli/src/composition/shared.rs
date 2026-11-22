@@ -550,22 +550,6 @@ pub(crate) fn resolve_placement(
     }
 }
 
-pub(crate) fn resolve_adjudication(command: &MatchConditions) -> AdjudicationConfig {
-    AdjudicationConfig {
-        max_moves: command.max_moves,
-        draw: command.draw_adjudication.then_some(DrawAdjudication {
-            min_ply: command.draw_move.saturating_mul(2),
-            move_count: command.draw_moves,
-            score_cp: command.draw_score_cp,
-        }),
-        resign: command.resign_adjudication.then_some(ResignAdjudication {
-            move_count: command.resign_moves,
-            score_cp: command.resign_score_cp,
-            two_sided: !command.one_sided_resign_adjudication,
-        }),
-    }
-}
-
 pub(crate) fn resolve_time_control(
     side: &str,
     movetime_ms: Option<u64>,
@@ -902,30 +886,6 @@ pub(crate) fn resolve_slot_allocation(
             cores_per_game: cores_per_game.unwrap_or(1) as usize,
         },
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_match_engine(
-    executable: PathBuf,
-    label: Option<String>,
-    arguments: Vec<OsString>,
-    cwd: Option<PathBuf>,
-    environment: Vec<String>,
-    options: Vec<String>,
-    buttons: Vec<String>,
-    cores: Option<String>,
-) -> Result<EngineLaunchSpec, crate::EngineArgsError> {
-    EngineArgs {
-        executable,
-        label,
-        arguments,
-        cwd,
-        environment,
-        options,
-        buttons,
-        cores,
-    }
-    .resolve()
 }
 
 pub(crate) fn print_output(output: &MachineOutput<'_>, machine: bool) {

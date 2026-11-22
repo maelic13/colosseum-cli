@@ -16,7 +16,7 @@ pub(crate) enum TournamentAction {
     Run(Box<TournamentRunCommand>),
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub(crate) struct TournamentPlanCommand {
     /// UCI executable in selection/seed order; repeat at least twice.
     #[arg(long = "engine", required = true)]
@@ -303,295 +303,24 @@ pub(crate) async fn run_tournament_command(
     dry_run: bool,
     cancellation: Cancellation,
 ) -> ExitCode {
-    if !command.labels.is_empty() && command.labels.len() != command.plan.engines.len() {
-        eprintln!(
-            "configuration error: --label must be omitted or repeated once for every --engine"
-        );
-        return ExitCode::from(2);
-    }
-    if command.book.is_none()
-        && (command.book_start != 0
-            || command.book_plies.is_some()
-            || command.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
-        return ExitCode::from(2);
-    }
-    let engine_count = command.plan.engines.len();
-    let indexed_arguments =
-        match parse_indexed_values(&command.indexed_arguments, engine_count, "--engine-arg-at") {
-            Ok(values) => values,
-            Err(error) => return tournament_configuration_error(&error),
-        };
-    let indexed_cwds =
-        match parse_indexed_values(&command.indexed_cwds, engine_count, "--engine-cwd") {
-            Ok(values) => values,
-            Err(error) => return tournament_configuration_error(&error),
-        };
-    if indexed_cwds.iter().any(|values| values.len() > 1) {
-        return tournament_configuration_error("--engine-cwd may occur only once per engine");
-    }
-    let indexed_environment =
-        match parse_indexed_values(&command.indexed_environment, engine_count, "--engine-env") {
-            Ok(values) => values,
-            Err(error) => return tournament_configuration_error(&error),
-        };
-    let indexed_options =
-        match parse_indexed_values(&command.indexed_options, engine_count, "--engine-option") {
-            Ok(values) => values,
-            Err(error) => return tournament_configuration_error(&error),
-        };
-    let indexed_buttons =
-        match parse_indexed_values(&command.indexed_buttons, engine_count, "--engine-button") {
-            Ok(values) => values,
-            Err(error) => return tournament_configuration_error(&error),
-        };
-    let launches = command
-        .plan
-        .engines
-        .iter()
-        .cloned()
-        .enumerate()
-        .map(|(index, executable)| {
-            let mut arguments = command.arguments.clone();
-            arguments.extend(indexed_arguments[index].iter().map(OsString::from));
-            let mut environment = command.environment.clone();
-            environment.extend(indexed_environment[index].iter().cloned());
-            let mut options = command.options.clone();
-            options.extend(indexed_options[index].iter().cloned());
-            let mut buttons = command.buttons.clone();
-            buttons.extend(indexed_buttons[index].iter().cloned());
-            resolve_match_engine(
-                executable,
-                command.labels.get(index).cloned(),
-                arguments,
-                indexed_cwds[index]
-                    .first()
-                    .map(PathBuf::from)
-                    .or_else(|| command.cwd.clone()),
-                environment,
-                options,
-                buttons,
-                None,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>();
-    let mut launches = match launches {
-        Ok(launches) => launches,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+    let prepared = match prepare_tournament(&command) {
+        Ok(prepared) => prepared,
+        Err(error) => return tournament_configuration_error(&error),
     };
-    if let Err(error) = launches
-        .iter_mut()
-        .try_for_each(|launch| configure_ponder(launch, command.ponder))
-    {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let plan = match build_tournament_plan(command.plan, None, launches) {
-        Ok(plan) => plan,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let anchor = match command.anchor {
-        Some(index) if (1..=plan.participants.len()).contains(&index) => {
-            Some(ParticipantId::from_u128(index as u128))
-        }
-        Some(_) => {
-            eprintln!("configuration error: --anchor is outside the --engine list");
-            return ExitCode::from(2);
-        }
-        None => None,
-    };
-    let fixed_ratings = match parse_fixed_ratings(&command.fixed_ratings, plan.participants.len()) {
-        Ok(fixed) => fixed,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    // --anchor pins a participant at its own --rating and --fixed pins one at
-    // a rating you supply. Naming the same participant through both says two
-    // different things about one rating, and resolving that silently would
-    // decide for the user which one the result means.
-    if let Some(anchor) = anchor
-        && let Some(conflict) = fixed_ratings
-            .iter()
-            .find(|fixed| fixed.participant == anchor)
-    {
-        eprintln!(
-            "configuration error: --anchor and --fixed both pin engine {}; --anchor uses its --rating while --fixed asks for {}, so name it once",
-            command.anchor.unwrap_or_default(),
-            conflict.rating
-        );
-        return ExitCode::from(2);
-    }
-    let time_control = match resolve_time_control(
-        "tournament",
-        command.movetime_ms,
-        command.base_ms,
-        command.increment_ms,
-        command.nodes,
-        command.depth,
-        command.margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = validate_ponder(command.ponder, &[time_control]) {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let adjudication = AdjudicationConfig {
-        max_moves: command.max_moves,
-        draw: command.draw_adjudication.then_some(DrawAdjudication {
-            min_ply: command.draw_move.saturating_mul(2),
-            move_count: command.draw_moves,
-            score_cp: command.draw_score_cp,
-        }),
-        resign: command.resign_adjudication.then_some(ResignAdjudication {
-            move_count: command.resign_moves,
-            score_cp: command.resign_score_cp,
-            two_sided: !command.one_sided_resign_adjudication,
-        }),
-    };
-    let placement = match resolve_placement(&command.placement, command.headroom_cores) {
-        Ok(placement) => placement,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let execution = match match_runner::plan_execution(
-        &plan.participants[0].participant.launch,
-        &plan.participants[1].participant.launch,
-        command.concurrency as usize,
-        resolve_slot_allocation(command.cores_per_game, command.cores_per_engine),
-        placement,
-        command.memory_budget_mb,
-    ) {
-        Ok(execution) => execution,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let resumed_seed = command
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !command.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match (command.seed, resumed_seed) {
-        (None, Some(stored)) => stored,
-        (configured, _) => match resolve_master_seed(configured) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
-    };
-    let book = command.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match command.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = command.book_plies.unwrap_or(8);
-        book
-    });
-    // A tournament plays every game of one encounter from the same opening, so
-    // the schedule consumes one book entry per encounter rather than per pair.
-    let encounters = plan
-        .schedule
-        .iter()
-        .map(|game| game.encounter)
-        .collect::<BTreeSet<_>>()
-        .len();
-    let encounters = match u32::try_from(encounters) {
-        Ok(encounters) => encounters,
-        Err(_) => {
-            eprintln!("configuration error: tournament schedule is too large");
-            return ExitCode::from(2);
-        }
-    };
-    let openings = match match_runner::resolve_openings(
-        book,
-        command.book_start,
-        encounters,
-        command.book_wrap,
+    let PreparedTournament {
+        plan,
+        anchor,
+        fixed_ratings,
+        time_control,
+        adjudication,
+        execution,
         master_seed,
-    ) {
-        Ok(openings) => openings,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let max_engine_faults = command
-        .max_engine_faults
-        .unwrap_or_else(|| forfeit_allowance(plan.schedule.len() as u64));
-    let current_directory = match std::env::current_dir() {
-        Ok(directory) => directory,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut path_pointers = plan
-        .participants
-        .iter()
-        .enumerate()
-        .flat_map(|(index, participant)| {
-            let mut paths = vec![format!(
-                "/plan/participants/{index}/participant/launch/executable"
-            )];
-            if participant.participant.launch.working_directory.is_some() {
-                paths.push(format!(
-                    "/plan/participants/{index}/participant/launch/working_directory"
-                ));
-            }
-            paths
-        })
-        .collect::<Vec<_>>();
-    if command.book.is_some() {
-        path_pointers.push("/openings/path".into());
-    }
-    let resolved = match resolve_config(
-        built_in_defaults(),
-        None,
-        json!({
-            "command": "tournament",
-            "plan": &plan,
-            "anchor": anchor,
-            "fixed_ratings": &fixed_ratings,
-            "time_control": time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-            "engine_processes": command.engine_processes,
-            "execution": &execution,
-            "max_engine_faults": max_engine_faults,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        &[],
-        &current_directory,
-        &path_pointers,
-    ) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+        master_seed_generated,
+        openings,
+        max_engine_faults,
+        current_directory,
+        resolved,
+    } = prepared;
     if dry_run {
         let invocations = plan
             .participants
@@ -901,6 +630,188 @@ pub(crate) fn parse_fixed_ratings(
         );
     }
     Ok(fixed)
+}
+/// What `tournament run` resolves before it opens a run directory.
+struct PreparedTournament {
+    plan: TournamentPlan,
+    anchor: Option<ParticipantId>,
+    fixed_ratings: Vec<TournamentFixedRating>,
+    time_control: match_runner::ConfiguredTimeControl,
+    adjudication: AdjudicationConfig,
+    execution: match_runner::MatchExecutionPlan,
+    master_seed: u64,
+    master_seed_generated: bool,
+    openings: match_runner::MatchOpenings,
+    max_engine_faults: u32,
+    current_directory: PathBuf,
+    resolved: crate::ResolvedConfig,
+}
+
+fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTournament, String> {
+    if !command.labels.is_empty() && command.labels.len() != command.plan.engines.len() {
+        return Err("--label must be omitted or repeated once for every --engine".into());
+    }
+    let shared = shared_flags!(command);
+    shared.require_book_for_book_flags()?;
+    let engine_count = command.plan.engines.len();
+    let indexed_arguments =
+        parse_indexed_values(&command.indexed_arguments, engine_count, "--engine-arg-at")?;
+    let indexed_cwds = parse_indexed_values(&command.indexed_cwds, engine_count, "--engine-cwd")?;
+    if indexed_cwds.iter().any(|values| values.len() > 1) {
+        return Err("--engine-cwd may occur only once per engine".into());
+    }
+    let indexed_environment =
+        parse_indexed_values(&command.indexed_environment, engine_count, "--engine-env")?;
+    let indexed_options =
+        parse_indexed_values(&command.indexed_options, engine_count, "--engine-option")?;
+    let indexed_buttons =
+        parse_indexed_values(&command.indexed_buttons, engine_count, "--engine-button")?;
+    let mut launches = command
+        .plan
+        .engines
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(index, executable)| {
+            let mut arguments = command.arguments.clone();
+            arguments.extend(indexed_arguments[index].iter().map(OsString::from));
+            let mut environment = command.environment.clone();
+            environment.extend(indexed_environment[index].iter().cloned());
+            let mut options = command.options.clone();
+            options.extend(indexed_options[index].iter().cloned());
+            let mut buttons = command.buttons.clone();
+            buttons.extend(indexed_buttons[index].iter().cloned());
+            EngineArgs {
+                executable,
+                label: command.labels.get(index).cloned(),
+                arguments,
+                cwd: indexed_cwds[index]
+                    .first()
+                    .map(PathBuf::from)
+                    .or_else(|| command.cwd.clone()),
+                environment,
+                options,
+                buttons,
+                cores: None,
+            }
+            .resolve()
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    launches
+        .iter_mut()
+        .try_for_each(|launch| configure_ponder(launch, command.ponder))?;
+    let plan = build_tournament_plan(command.plan.clone(), None, launches)?;
+    let anchor = match command.anchor {
+        Some(index) if (1..=plan.participants.len()).contains(&index) => {
+            Some(ParticipantId::from_u128(index as u128))
+        }
+        Some(_) => return Err("--anchor is outside the --engine list".into()),
+        None => None,
+    };
+    let fixed_ratings = parse_fixed_ratings(&command.fixed_ratings, plan.participants.len())?;
+    // --anchor pins a participant at its own --rating and --fixed pins one at
+    // a rating you supply. Naming the same participant through both says two
+    // different things about one rating, and resolving that silently would
+    // decide for the user which one the result means.
+    if let Some(anchor) = anchor
+        && let Some(conflict) = fixed_ratings
+            .iter()
+            .find(|fixed| fixed.participant == anchor)
+    {
+        return Err(format!(
+            "--anchor and --fixed both pin engine {}; --anchor uses its --rating while --fixed asks for {}, so name it once",
+            command.anchor.unwrap_or_default(),
+            conflict.rating
+        ));
+    }
+    let time_control = resolve_time_control(
+        "tournament",
+        command.movetime_ms,
+        command.base_ms,
+        command.increment_ms,
+        command.nodes,
+        command.depth,
+        command.margin_ms,
+    )?;
+    validate_ponder(command.ponder, &[time_control])?;
+    let adjudication = shared.adjudication();
+    let execution = shared.execution(
+        &plan.participants[0].participant.launch,
+        &plan.participants[1].participant.launch,
+    )?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    // A tournament plays every game of one encounter from the same opening, so
+    // the schedule consumes one book entry per encounter rather than per pair.
+    let encounters = plan
+        .schedule
+        .iter()
+        .map(|game| game.encounter)
+        .collect::<BTreeSet<_>>()
+        .len();
+    let encounters =
+        u32::try_from(encounters).map_err(|_| "tournament schedule is too large".to_owned())?;
+    let openings = shared.openings(encounters, master_seed)?;
+    let max_engine_faults = command
+        .max_engine_faults
+        .unwrap_or_else(|| forfeit_allowance(plan.schedule.len() as u64));
+    let current_directory = current_directory()?;
+    let mut path_pointers = plan
+        .participants
+        .iter()
+        .enumerate()
+        .flat_map(|(index, participant)| {
+            let mut paths = vec![format!(
+                "/plan/participants/{index}/participant/launch/executable"
+            )];
+            if participant.participant.launch.working_directory.is_some() {
+                paths.push(format!(
+                    "/plan/participants/{index}/participant/launch/working_directory"
+                ));
+            }
+            paths
+        })
+        .collect::<Vec<_>>();
+    if command.book.is_some() {
+        path_pointers.push("/openings/path".into());
+    }
+    let resolved = resolve_config(
+        built_in_defaults(),
+        None,
+        json!({
+            "command": "tournament",
+            "plan": &plan,
+            "anchor": anchor,
+            "fixed_ratings": &fixed_ratings,
+            "time_control": time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "execution": &execution,
+            "max_engine_faults": max_engine_faults,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        &[],
+        &current_directory,
+        &path_pointers,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(PreparedTournament {
+        plan,
+        anchor,
+        fixed_ratings,
+        time_control,
+        adjudication,
+        execution,
+        master_seed,
+        master_seed_generated,
+        openings,
+        max_engine_faults,
+        current_directory,
+        resolved,
+    })
 }
 
 pub(crate) fn tournament_configuration_error(error: &str) -> ExitCode {

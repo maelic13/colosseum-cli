@@ -34,7 +34,7 @@ pub use run_record::{RunRecorder, RunStatus};
 
 pub(crate) use cancellation::Cancellation;
 pub(crate) use config::{ConfigError, ValueOrigin};
-pub(crate) use engine_args::{EngineArgs, EngineArgsError, parse_cpu_list};
+pub(crate) use engine_args::{EngineArgs, parse_cpu_list};
 pub(crate) use run_record::{OfficialSample, RunRecord};
 pub(crate) use spsa_schedule::{persist_and_verify_spsa_schedule, read_and_verify_spsa_schedule};
 pub(crate) use spsa_tune::load_spsa_tune;
