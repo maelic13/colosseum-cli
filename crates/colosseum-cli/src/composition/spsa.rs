@@ -1683,8 +1683,6 @@ pub(crate) async fn run_spsa_command(
         cancellation: cancellation.clone(),
         observer: Some(observer.clone()),
     };
-    let driver_future = spsa_driver::run_spsa(driver_request);
-    tokio::pin!(driver_future);
     let mut schedule = ProgressSchedule::new(
         conditions.progress_every,
         conditions.progress_min_secs,
@@ -1692,27 +1690,26 @@ pub(crate) async fn run_spsa_command(
     )
     .on_clock(clock);
     let mut centres = SpsaCentreTracker::new(&knobs, &initial_centers);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut driver_future => break result,
-            _ = poll.tick() => {
-                if schedule.due(observer.committed_iterations()) {
-                    let block = spsa_progress_block(
-                        &observer,
-                        &schedule,
-                        settings,
-                        command.stop_after_iteration,
-                        &centres,
-                        fault_policy,
-                    );
-                    observer.publish_progress(&block);
-                    centres.remember(&observer.current_centers());
-                }
-            }
-        }
-    };
+    let running = spsa_driver::run_spsa(driver_request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut schedule,
+        || observer.committed_iterations(),
+        |schedule| {
+            let block = spsa_progress_block(
+                &observer,
+                schedule,
+                settings,
+                command.stop_after_iteration,
+                &centres,
+                fault_policy,
+            );
+            observer.publish_progress(&block);
+            centres.remember(&observer.current_centers());
+        },
+    )
+    .await;
     if let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }
@@ -1724,10 +1721,9 @@ pub(crate) async fn run_spsa_command(
         &centres,
         fault_policy,
     );
-    if schedule.needs_final(final_block.done) {
-        schedule.mark(final_block.done);
-        observer.publish_progress(&final_block);
-    }
+    publish_final(&mut schedule, &final_block, |block| {
+        observer.publish_progress(block);
+    });
     let driver = match outcome {
         Ok(report) => report,
         Err(error) => {

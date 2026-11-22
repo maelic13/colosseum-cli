@@ -74,60 +74,25 @@ pub(crate) async fn run_match(
         return ExitCode::SUCCESS;
     }
 
-    let opened = match &command.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &resolved, command.restart),
-        None => RunDirectory::create_unique(&current_directory, "match", &resolved),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "match",
+        command.run_directory.as_deref(),
+        command.restart,
+        &resolved,
+        &current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let completed_games = journal
+    let completed_games = opened
+        .journal
         .records
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("match output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableMatchOutput::new(
-        writer.clone(),
-        MatchOutputKind::Match,
-        &completed_games,
-    ));
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "match")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let workflow = json!({
         "kind": "match",
         "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -141,14 +106,27 @@ pub(crate) async fn run_match(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("match", "match", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableMatchOutput::new(
+        writer.clone(),
+        MatchOutputKind::Match,
+        &completed_games,
+    ));
     let progress = match_runner::MatchProgress::default();
     let resumed_games = completed_games.len();
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games as u64,
         Some(u64::from(games)),
@@ -179,29 +157,25 @@ pub(crate) async fn run_match(
         eprintln!("match run directory: {}", directory.paths().root.display());
     }
     announce_resume(&writer, resume);
-    let match_future = match_runner::run_fixed_match(request);
-    tokio::pin!(match_future);
     let mut schedule =
         ProgressSchedule::new(progress_every, progress_min_secs, resumed_games as u64)
             .on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut match_future => break result,
-            _ = poll.tick() => {
-                if schedule.due(observer.units()) {
-                    let block = match_progress_block(&observer, &schedule, &players, games, fault_policy);
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = match_runner::run_fixed_match(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut schedule,
+        || observer.units(),
+        |schedule| {
+            let block = match_progress_block(&observer, schedule, &players, games, fault_policy);
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     let final_block = match_progress_block(&observer, &schedule, &players, games, fault_policy);
-    if schedule.needs_final(final_block.done) {
-        schedule.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut schedule, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     match outcome {
         Ok(report) => {
             if let Err(error) = observer.finish(&report) {

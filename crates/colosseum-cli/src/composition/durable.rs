@@ -328,6 +328,164 @@ pub(crate) fn iterations_from_journal(
         .collect()
 }
 
+/// Why a durable run could not start, as the line it prints and its exit code.
+pub(crate) struct StartFailure {
+    message: String,
+    code: u8,
+}
+
+impl StartFailure {
+    /// A run directory that cannot hold this configuration: exit 2.
+    pub(crate) fn configuration(error: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("configuration error: {error}"),
+            code: 2,
+        }
+    }
+
+    /// A run directory that cannot be resumed, with the command's exit code.
+    pub(crate) fn resume(error: impl std::fmt::Display, code: u8) -> Self {
+        Self {
+            message: format!("resume failed: {error}"),
+            code,
+        }
+    }
+
+    /// Print the line and give the exit code.
+    pub(crate) fn exit(self) -> ExitCode {
+        eprintln!("{}", self.message);
+        ExitCode::from(self.code)
+    }
+}
+
+/// A run directory opened for a durable command, its journal read.
+pub(crate) struct OpenedRun {
+    pub(crate) directory: Arc<RunDirectory>,
+    pub(crate) resumed: bool,
+    pub(crate) journal: OpenedJournal,
+}
+
+/// The run directory a durable command writes, its writer on the run's clock
+/// and its run record, begun or resumed.
+pub(crate) struct DurableSession {
+    pub(crate) directory: Arc<RunDirectory>,
+    pub(crate) resumed: bool,
+    pub(crate) clock: RunClock,
+    pub(crate) writer: RunWriter,
+    pub(crate) recorder: RunRecorder,
+}
+
+/// Open `--dir`, or a fresh directory named after `command`, archiving an
+/// earlier run on `--restart` and saying so, then read a resumed run's
+/// journal.
+pub(crate) async fn open_run(
+    command: &str,
+    run_directory: Option<&Path>,
+    restart: bool,
+    resolved: &crate::ResolvedConfig,
+    current_directory: &Path,
+) -> Result<OpenedRun, StartFailure> {
+    let opened = match run_directory {
+        Some(path) => RunDirectory::open_explicit(path, resolved, restart),
+        None => RunDirectory::create_unique(current_directory, command, resolved),
+    }
+    .map_err(StartFailure::configuration)?;
+    if let Some(archived) = &opened.archived {
+        eprintln!("archived previous run at {}", archived.display());
+    }
+    let directory = Arc::new(opened.directory);
+    let journal = open_journal(&directory, opened.resumed)
+        .await
+        .map_err(|error| StartFailure::resume(error, 3))?;
+    Ok(OpenedRun {
+        directory,
+        resumed: opened.resumed,
+        journal,
+    })
+}
+
+impl OpenedRun {
+    /// Start the run's writer where its journal ends, send failed-game
+    /// incidents into the directory, begin or resume the run record through
+    /// the writer, and record `workflow`. A writer that cannot start is
+    /// `<output> output failed`, a record that refuses is `run record
+    /// failed`; both exit 3.
+    pub(crate) async fn start(
+        self,
+        command: &str,
+        output: &str,
+        workflow: Value,
+    ) -> Result<DurableSession, StartFailure> {
+        let clock = self.journal.clock();
+        let writer = RunWriter::start(Arc::clone(&self.directory), self.journal.resume)
+            .await
+            .map_err(|error| StartFailure {
+                message: format!("{output} output failed: {error}"),
+                code: 3,
+            })?
+            .on_clock(clock);
+        colosseum_engine::incidents::set_dir(self.directory.paths().root.join("failed-games"));
+        let record_failed = |error: crate::run_record::RunRecordError| StartFailure {
+            message: format!("run record failed: {error}"),
+            code: 3,
+        };
+        let mut recorder = if self.resumed {
+            RunRecorder::resume(&self.directory)
+        } else {
+            RunRecorder::begin(&self.directory, command)
+        }
+        .map_err(record_failed)?;
+        recorder.write_through(writer.clone());
+        recorder.set_workflow(workflow).map_err(record_failed)?;
+        Ok(DurableSession {
+            directory: self.directory,
+            resumed: self.resumed,
+            clock,
+            writer,
+            recorder,
+        })
+    }
+}
+
+/// Drive `run` to its end, calling `publish` whenever `schedule` says a
+/// progress block is due for the units `units` reports.
+///
+/// `run` is pinned where the caller keeps it: a command's run is a large
+/// future, and moving it into this one would hold it twice on the stack the
+/// whole command runs on.
+pub(crate) async fn with_progress<F: std::future::Future>(
+    mut run: std::pin::Pin<&mut F>,
+    schedule: &mut ProgressSchedule,
+    units: impl Fn() -> u64,
+    mut publish: impl FnMut(&ProgressSchedule),
+) -> F::Output {
+    let mut poll =
+        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
+    loop {
+        tokio::select! {
+            result = run.as_mut() => return result,
+            _ = poll.tick() => {
+                if schedule.due(units()) {
+                    publish(schedule);
+                }
+            }
+        }
+    }
+}
+
+/// Publish the final block unless the last one already showed where the
+/// run ended.
+pub(crate) fn publish_final(
+    schedule: &mut ProgressSchedule,
+    block: &ProgressBlock,
+    publish: impl FnOnce(&ProgressBlock),
+) {
+    if schedule.needs_final(block.done) {
+        schedule.mark(block.done);
+        publish(block);
+    }
+}
+
 /// Wait for every write the run has made, and say so if one failed.
 pub(crate) async fn settle(writer: &RunWriter) -> Result<(), String> {
     writer.barrier().await.map(|_| ())

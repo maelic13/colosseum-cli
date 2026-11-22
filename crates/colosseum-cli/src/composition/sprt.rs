@@ -218,29 +218,20 @@ pub(crate) async fn run_sprt(
         return ExitCode::SUCCESS;
     }
 
-    let opened = match &command.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &resolved, command.restart),
-        None => RunDirectory::create_unique(&current_directory, "sprt", &resolved),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "sprt",
+        command.run_directory.as_deref(),
+        command.restart,
+        &resolved,
+        &current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    if journal
+    if opened
+        .journal
         .records
         .iter()
         .any(|record| record.sample == POST_TERMINAL_SAMPLE)
@@ -251,30 +242,8 @@ pub(crate) async fn run_sprt(
     // The official prefix is whatever the journal's pairs replay to. The
     // schedule admits them in pair order and refuses a prefix that crossed a
     // boundary it did not record, so nothing about it is taken on trust.
-    let official_pairs = pairs_from_journal(&journal.records, OFFICIAL_SAMPLE);
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("SPRT output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableSprtOutput::new(writer.clone(), &official_pairs));
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "sprt")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let official_pairs = pairs_from_journal(&opened.journal.records, OFFICIAL_SAMPLE);
+    let workflow = json!({
         "kind": "sprt",
         "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -290,10 +259,19 @@ pub(crate) async fn run_sprt(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("sprt", "SPRT", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableSprtOutput::new(writer.clone(), &official_pairs));
     if !machine {
         eprintln!("SPRT run directory: {}", directory.paths().root.display());
         eprintln!("SPRT test: {}", sprt_test_line(design));
@@ -302,7 +280,7 @@ pub(crate) async fn run_sprt(
     // Every count an operator reads is in games; a pair is two of them.
     let resumed_games = official_pairs.len() as u64 * 2;
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games,
         Some(u64::from(design.max_pairs) * 2),
@@ -330,32 +308,29 @@ pub(crate) async fn run_sprt(
         cancellation: cancellation.clone(),
         observer: Some(observer.clone()),
     };
-    let schedule_future = sprt_runner::run_pair_schedule(request);
-    tokio::pin!(schedule_future);
     let mut progress =
         ProgressSchedule::new(progress_every, progress_min_secs, resumed_games).on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut schedule_future => break result,
-            _ = poll.tick() => {
-                if progress.due(observer.units()) {
-                    let (sample, post_terminal) = observer.sample();
-                    let block = sprt_progress_block(
-                        &sample,
-                        post_terminal,
-                        &progress,
-                        design,
-                        &players,
-                        false,
-                        fault_policy,
-                    );
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = sprt_runner::run_pair_schedule(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut progress,
+        || observer.units(),
+        |progress| {
+            let (sample, post_terminal) = observer.sample();
+            let block = sprt_progress_block(
+                &sample,
+                post_terminal,
+                progress,
+                design,
+                &players,
+                false,
+                fault_policy,
+            );
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     if let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }
@@ -369,10 +344,9 @@ pub(crate) async fn run_sprt(
         true,
         fault_policy,
     );
-    if progress.needs_final(final_block.done) {
-        progress.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut progress, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     match outcome {
         Ok(schedule) => {
             let status = schedule.status();

@@ -340,30 +340,20 @@ pub(crate) async fn run_tournament_command(
         );
         return ExitCode::SUCCESS;
     }
-    let opened = match &command.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &resolved, command.restart),
-        None => RunDirectory::create_unique(&current_directory, "tournament", &resolved),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "tournament",
+        command.run_directory.as_deref(),
+        command.restart,
+        &resolved,
+        &current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let mut completed_games = Vec::with_capacity(journal.records.len());
-    for record in &journal.records {
+    let mut completed_games = Vec::with_capacity(opened.journal.records.len());
+    for record in &opened.journal.records {
         match tournament_driver::TournamentGame::from_journal(record) {
             Some(game) => completed_games.push(game),
             None => {
@@ -375,34 +365,7 @@ pub(crate) async fn run_tournament_command(
             }
         }
     }
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("tournament output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableTournamentOutput::new(
-        writer.clone(),
-        &completed_games,
-    ));
-    let progress_observer = Arc::clone(&observer);
-    let resumed_games = completed_games.len() as u64;
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "tournament")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let workflow = json!({
         "kind": "tournament",
         "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -417,13 +380,27 @@ pub(crate) async fn run_tournament_command(
             "max_engine_faults": max_engine_faults,
         },
         "artifacts": ["checkpoint.json", "games.pgn", "standings.csv", "crosstable.csv", "result.json", "results.txt"],
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("tournament", "tournament", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableTournamentOutput::new(
+        writer.clone(),
+        &completed_games,
+    ));
+    let progress_observer = Arc::clone(&observer);
+    let resumed_games = completed_games.len() as u64;
     let scheduled_games = plan.schedule.len() as u64;
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games,
         Some(scheduled_games),
@@ -451,34 +428,31 @@ pub(crate) async fn run_tournament_command(
         completed_games,
         observer: Some(Arc::clone(&observer) as Arc<dyn tournament_driver::TournamentObserver>),
     };
-    let run_future = tournament_driver::run_tournament(request);
-    tokio::pin!(run_future);
     let mut schedule = ProgressSchedule::new(
         command.progress_every,
         command.progress_min_secs,
         resumed_games,
     )
     .on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut run_future => break result,
-            _ = poll.tick() => {
-                if schedule.due(progress_observer.units()) {
-                    let block = tournament_progress_block(
-                        &progress_observer.evidence(),
-                        progress_observer.engine_faults(),
-                        &schedule,
-                        &rating_inputs,
-                        scheduled_games,
-                        max_engine_faults,
-                    );
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = tournament_driver::run_tournament(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut schedule,
+        || progress_observer.units(),
+        |schedule| {
+            let block = tournament_progress_block(
+                &progress_observer.evidence(),
+                progress_observer.engine_faults(),
+                schedule,
+                &rating_inputs,
+                scheduled_games,
+                max_engine_faults,
+            );
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     let final_block = tournament_progress_block(
         &progress_observer.evidence(),
         progress_observer.engine_faults(),
@@ -487,10 +461,9 @@ pub(crate) async fn run_tournament_command(
         scheduled_games,
         max_engine_faults,
     );
-    if schedule.needs_final(final_block.done) {
-        schedule.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut schedule, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     match outcome {
         Ok(mut report) => {
             // Every game is on disk before the summary is read back from the

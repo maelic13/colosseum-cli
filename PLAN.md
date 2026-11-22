@@ -2114,6 +2114,25 @@ Facts from those phases that still govern new work:
     828 → 736, `sprt.rs` 1,292 → 1,180, `calibrate.rs` 708 → 604,
     `tournament.rs` 1,288 → 1,200; goldens and the command reference
     unchanged; suite 611 passed.
+  - Slice 5, 2026-11-22: `durable.rs` opens a durable run once
+    (`open_run`: the directory, the archive notice, the journal) and starts
+    it once (`OpenedRun::start`: the writer on the run's clock, failed-game
+    incidents, the run record begun or resumed through the writer, the
+    workflow), for `match`, `calibrate`, `sprt` and `tournament run`; each
+    keeps its own journal step between the two, and builds its observer
+    after them (building one writes nothing). `spsa` keeps its own
+    prologue, as proposed. One progress loop (`with_progress`) and one
+    final-block step (`publish_final`) for all five. Every message and exit
+    code is the one it was (string literals compared before and after).
+    `with_progress` borrows the run future its caller pinned: taken by
+    value, it overflowed the debug build's main-thread stack on Windows.
+    Measured: every command needs 898 KB of stack in a Windows debug build,
+    before this slice and after, so headroom on the 1 MB main thread is
+    about 126 KB; a command's future is 15–19 KB, about 1 KB more after this
+    slice. Lines: the commands lose about 115, the session and loop add
+    about 160 with their documentation, so CLI `src/` 27,266 → 27,311 — less
+    than proposed; the gain is one start-up order instead of four. Goldens
+    unchanged; suite 611 passed.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
