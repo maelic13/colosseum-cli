@@ -1727,13 +1727,6 @@ reporting the next step, name its class and recommend the mapped model and
 mode (`Claude: <model> — <mode>`) with a brief reason; the recommendation
 never changes the active model by itself.
 
-If an `I1`, `M` or `V` step exposes a material design choice not resolved by
-this plan, stop that step and continue it as `R2` rather than improvising the
-missing contract; a recorded class is never silently downgraded. When
-reporting the next step, name its class and recommend the mapped model and
-mode (`Claude: <model> — <mode>`) with a brief reason; the recommendation
-never changes the active model by itself.
-
 ### Order of work
 
 The open steps in the order they are taken, which is not always their
@@ -1743,13 +1736,16 @@ row; a finished step leaves the table in the commit that finishes it.
 | Step | Waits for |
 |---|---|
 | 2 | — |
+| 13 | step 2 |
+| 14 | step 2 |
+| 15 | step 2 |
 | 3 | — |
 | 4 | — |
 | 5 | — |
 | 6 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 2–8, and the maintainer's release |
+| 9 | steps 2–8 and 13–15, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -1916,7 +1912,7 @@ Facts from those phases that still govern new work:
   **The `R2` part, 2026-11-22: measured, and slices proposed; the
   maintainer accepted all nine the same day**, with fastchess and cutechess,
   which solve the same problems, to be read for reference. The three
-  findings below wait for the maintainer's decision.
+  findings below the maintainer took as steps 13–15 the same day.
 
   *Sizes before* (lines in `src/`, inline unit tests included): the
   workspace 52,691 — `colosseum-cli` 27,788, `colosseum-engine` 8,951,
@@ -2048,8 +2044,8 @@ Facts from those phases that still govern new work:
   wording and Windows write-through (their mechanism could be shared later,
   their words kept).
 
-  *Found, and outside a behaviour-preserving refactor* — each the
-  maintainer's decision, and a fix of its own if taken:
+  *Found, and outside a behaviour-preserving refactor* — each a fix of its
+  own, taken as steps 13–15 (2026-11-22):
   - `spsa` never abandons its games in flight: `play_mini_match` waits on
     them without the abandon signal, so neither the grace period nor a
     second interrupt ends them, although the CLI prints that it is
@@ -2310,8 +2306,9 @@ Facts from those phases that still govern new work:
   smoked with `--version` and a short `match`; declaring them supported
   follows the recurring procedure.
 - **9 Release CLI 0.6.0 — `M`.** Every request on `master` since 0.5.0 —
-  record 12.5–12.11 and steps 1–8 — taken first, as the maintainer decided
-  (2026-11-20), then released through pull-request delivery for the first
+  record 12.5–12.11 and steps 1–8, and the fixes 13–15 step 2 found — taken
+  first, as the maintainer decided (2026-11-20), then released through
+  pull-request delivery for the first
   time: the release pull request "Release 0.6.0" from a branch off `master`
   (version, `Cargo.lock`, the changelog dated), `cargo xtask release-check
   v0.6.0` there, the candidate green, squash-merged, and the annotated
@@ -2319,6 +2316,39 @@ Facts from those phases that still govern new work:
   The changelog names what refuses a resume: an interrupted EPD-book run
   started by an earlier version, and an SPRT run started with a preset.
   **Exit:** the release published from `master`, its archives smoked.
+- **13 `spsa` abandons its mini-match when asked — `I2`.** Found in step 2,
+  taken by the maintainer on 2026-11-22. A stopped tune plays its
+  mini-match to the end: `play_mini_match` runs its games through the slot
+  loop without the run's cancellation, so neither the end of
+  `--stop-grace-secs` nor a second interrupt ends them, although the CLI
+  prints that it is abandoning them and `docs/cli/run-directories.md` says
+  every command stops the same way. The mini-match takes the cancellation
+  the other drivers pass to the slot loop; an abandoned one commits nothing,
+  the run records itself `cancelled` and exits 6, and a resume plays that
+  iteration again from its start, as `docs/cli/spsa.md` already says. Tests,
+  on the driver with a slow fixture engine: the grace period ending, and a
+  second interrupt, each end the run within the grace with none of the
+  mini-match's games in the journal; the resumed run ends at the centres of
+  an uninterrupted run with the same seed.
+- **14 A tournament stopped on its last game is `completed` — `I1`.** Found
+  in step 2, taken by the maintainer on 2026-11-22. An interrupt that
+  arrives while a tournament's last game is being joined reports it
+  `cancelled`, with exit 6, although every game was played; `match` and
+  `sprt` report `completed` then (`match_status`: a stop is a stop only
+  when it left work undone). The tournament takes the same rule: `cancelled`
+  only when games were abandoned or the stop left games of the schedule
+  unplayed. Tests: the status rule on its own, every game played under a
+  stop giving `completed` and one game short giving `cancelled`.
+- **15 `spsa` totals every fault class — `I1`.** Found in step 2, taken by
+  the maintainer on 2026-11-22. The SPSA observer adds an iteration's
+  faults to the run's field by field and leaves out `infrastructure`, which
+  `MatchFaultCounts::absorb` includes. Nothing shows it today, because a
+  mini-match with an infrastructure fault ends the run before it is
+  committed, so the count left out is always zero; the observer uses
+  `absorb`, so a fault class added later is not dropped. No output changes,
+  so no changelog entry. Test: the observer's totals after a committed and
+  an invalid iteration equal `absorb`'s. Small enough to share step 13's
+  branch.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file

@@ -24,6 +24,9 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 - [ ] **7** The clock left on every move — **I1**
 - [ ] **8** Release builds for Linux ARM64 and Intel macOS — **M**
 - [ ] **9** Release CLI 0.6.0 — **M**
+- [ ] **13** `spsa` abandons its mini-match when asked — **I2**
+- [ ] **14** A tournament stopped on its last game is `completed` — **I1**
+- [ ] **15** `spsa` totals every fault class — **I1**
 
 ## Refused
 
