@@ -2168,6 +2168,22 @@ Facts from those phases that still govern new work:
     Oracle replay (the suite's statistics fixtures) and goldens unchanged;
     suite 611 passed. The parity matrix, a reference-host run, is owed on
     the final state of this step.
+  - Slice 8, 2026-11-22: `composition/spsa.rs` (3,050 lines) is split by
+    concern into `composition/spsa/` — `args` 283, `plan` 149, `inspect`
+    104, `status` 224, `seed` 105, `arms` 107, `history` 192, `horizon` 117,
+    `trajectory` 280, `output` 255, `report` 349, `run_command` 705 — with
+    `spsa.rs` keeping the declarations, the re-exports and the unit tests
+    (248). Items moved verbatim by `tools/split_module.py`, which refuses an
+    item its plan does not place; a moved private item became
+    `pub(super)`, and the four fields the tests build were widened the same
+    way. `run_spsa_command` then resolves through two phase functions like
+    the other commands: `spsa_horizon` (the stored horizon of a resumed run,
+    said so, or a new one; it prints its own refusals) and `prepare_spsa`
+    (`Result<_, String>`, printed once as `configuration error: …` with
+    exit 2), so it is 738 → about 470 lines. String literals unchanged but
+    for three that lost the prefix they now get at the one print; command
+    reference and goldens unchanged; suite 611 passed. CLI `src/` 27,429 →
+    27,512 (module headers and the phase structs).
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
