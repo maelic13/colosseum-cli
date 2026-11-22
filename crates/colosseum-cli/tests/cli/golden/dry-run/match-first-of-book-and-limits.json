@@ -1,0 +1,22 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "4",
+    "--book-plies",
+    "4",
+    "--a-movetime-ms",
+    "10",
+    "--a-depth",
+    "3",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: book order/start/plies require --book"
+  ],
+  "stdout": ""
+}

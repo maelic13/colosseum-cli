@@ -1,0 +1,181 @@
+{
+  "args": [
+    "tournament",
+    "plan",
+    "--engine",
+    "a",
+    "--engine",
+    "b",
+    "--engine",
+    "c",
+    "--cycles",
+    "2",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "report": {
+      "design": {
+        "format": {
+          "RoundRobin": {
+            "cycles": 2
+          }
+        },
+        "games_per_pair": 2
+      },
+      "participants": [
+        {
+          "initial_rating": 1500.0,
+          "participant": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "launch": {
+              "allocated_cpus": {
+                "mode": "unrestricted"
+              },
+              "arguments": [],
+              "environment": {},
+              "executable": "a",
+              "label": null,
+              "options": {},
+              "working_directory": null
+            }
+          }
+        },
+        {
+          "initial_rating": 1500.0,
+          "participant": {
+            "id": "00000000-0000-0000-0000-000000000002",
+            "launch": {
+              "allocated_cpus": {
+                "mode": "unrestricted"
+              },
+              "arguments": [],
+              "environment": {},
+              "executable": "b",
+              "label": null,
+              "options": {},
+              "working_directory": null
+            }
+          }
+        },
+        {
+          "initial_rating": 1500.0,
+          "participant": {
+            "id": "00000000-0000-0000-0000-000000000003",
+            "launch": {
+              "allocated_cpus": {
+                "mode": "unrestricted"
+              },
+              "arguments": [],
+              "environment": {},
+              "executable": "c",
+              "label": null,
+              "options": {},
+              "working_directory": null
+            }
+          }
+        }
+      ],
+      "schedule": [
+        {
+          "black": "00000000-0000-0000-0000-000000000003",
+          "encounter": 1,
+          "game_in_encounter": 1,
+          "number": 1,
+          "round": 1,
+          "white": "00000000-0000-0000-0000-000000000002"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000002",
+          "encounter": 1,
+          "game_in_encounter": 2,
+          "number": 2,
+          "round": 1,
+          "white": "00000000-0000-0000-0000-000000000003"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000003",
+          "encounter": 2,
+          "game_in_encounter": 1,
+          "number": 3,
+          "round": 2,
+          "white": "00000000-0000-0000-0000-000000000001"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000001",
+          "encounter": 2,
+          "game_in_encounter": 2,
+          "number": 4,
+          "round": 2,
+          "white": "00000000-0000-0000-0000-000000000003"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000002",
+          "encounter": 3,
+          "game_in_encounter": 1,
+          "number": 5,
+          "round": 3,
+          "white": "00000000-0000-0000-0000-000000000001"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000001",
+          "encounter": 3,
+          "game_in_encounter": 2,
+          "number": 6,
+          "round": 3,
+          "white": "00000000-0000-0000-0000-000000000002"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000003",
+          "encounter": 4,
+          "game_in_encounter": 1,
+          "number": 7,
+          "round": 4,
+          "white": "00000000-0000-0000-0000-000000000002"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000002",
+          "encounter": 4,
+          "game_in_encounter": 2,
+          "number": 8,
+          "round": 4,
+          "white": "00000000-0000-0000-0000-000000000003"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000003",
+          "encounter": 5,
+          "game_in_encounter": 1,
+          "number": 9,
+          "round": 5,
+          "white": "00000000-0000-0000-0000-000000000001"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000001",
+          "encounter": 5,
+          "game_in_encounter": 2,
+          "number": 10,
+          "round": 5,
+          "white": "00000000-0000-0000-0000-000000000003"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000002",
+          "encounter": 6,
+          "game_in_encounter": 1,
+          "number": 11,
+          "round": 6,
+          "white": "00000000-0000-0000-0000-000000000001"
+        },
+        {
+          "black": "00000000-0000-0000-0000-000000000001",
+          "encounter": 6,
+          "game_in_encounter": 2,
+          "number": 12,
+          "round": 6,
+          "white": "00000000-0000-0000-0000-000000000002"
+        }
+      ]
+    },
+    "type": "tournament-plan"
+  }
+}

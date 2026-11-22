@@ -1,0 +1,21 @@
+{
+  "args": [
+    "spsa",
+    "cand",
+    "--tune",
+    "tune.toml",
+    "--r-end",
+    "0.002",
+    "--movetime-ms",
+    "10",
+    "--depth",
+    "2",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: SPSA engine must select only one of movetime, base/increment, nodes or depth"
+  ],
+  "stdout": ""
+}

@@ -1,0 +1,218 @@
+{
+  "args": [
+    "calibrate",
+    "cand",
+    "twin",
+    "--games",
+    "40",
+    "--confidence",
+    "0.9",
+    "--tolerance-nelo",
+    "12",
+    "--seed",
+    "7",
+    "--book",
+    "book.epd",
+    "--book-wrap",
+    "--book-plies",
+    "2",
+    "--a-movetime-ms",
+    "30",
+    "--b-movetime-ms",
+    "30",
+    "--draw-adjudication",
+    "--max-moves",
+    "120",
+    "--a-label",
+    "One",
+    "--b-label",
+    "Two",
+    "--concurrency",
+    "2",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "calibrate",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "cand",
+        "label": "One",
+        "options": {},
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "twin",
+        "label": "Two",
+        "options": {},
+        "working_directory": null
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": {
+          "min_ply": 80,
+          "move_count": 8,
+          "score_cp": 10
+        },
+        "max_moves": 120,
+        "resign": null
+      },
+      "binaries": {
+        "engine_a_sha256": "f5ec7da1d647d4b82298286a87d0f30e79205b6fc48d1928c34c713acf271147",
+        "engine_b_sha256": "f5ec7da1d647d4b82298286a87d0f30e79205b6fc48d1928c34c713acf271147"
+      },
+      "command": "calibrate",
+      "design": {
+        "confidence": 0.9,
+        "games": 40,
+        "tolerance_nelo": 12.0
+      },
+      "engine_a": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/cand",
+        "label": "One",
+        "options": {},
+        "working_directory": null
+      },
+      "engine_a_time_control": {
+        "control": {
+          "PerMove": {
+            "ms": 30
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_b": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/twin",
+        "label": "Two",
+        "options": {},
+        "working_directory": null
+      },
+      "engine_b_time_control": {
+        "control": {
+          "PerMove": {
+            "ms": 30
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_processes": "per-slot",
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 2,
+        "hash_memory": {
+          "engine_a_hash_mb": null,
+          "engine_b_hash_mb": null,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": null,
+          "trusted_budget_mb": null
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          },
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 1
+          }
+        ]
+      },
+      "fault_policy": {
+        "max_engine_faults": 5,
+        "max_time_losses": 5
+      },
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "openings": {
+        "available_openings": 3,
+        "first_index": 0,
+        "format": "Epd",
+        "last_index": 1,
+        "mode": "book",
+        "move_counters": {
+          "default": 3,
+          "fields": 0,
+          "opcodes": 0
+        },
+        "order": "Sequential",
+        "path": "<root>/book.epd",
+        "plies": 2,
+        "reuse_fraction": 0.85,
+        "reused_openings": 17,
+        "scheduled_openings": 20,
+        "start_index": 0,
+        "wrap": true
+      },
+      "ponder": false,
+      "schema_version": 1,
+      "stats_version": 1
+    },
+    "type": "dry-run"
+  }
+}

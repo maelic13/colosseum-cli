@@ -1,0 +1,21 @@
+{
+  "args": [
+    "tournament",
+    "run",
+    "--engine",
+    "cand",
+    "--engine",
+    "base",
+    "--nodes",
+    "10",
+    "--depth",
+    "2",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: tournament must select only one of movetime, base/increment, nodes or depth"
+  ],
+  "stdout": ""
+}

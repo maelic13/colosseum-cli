@@ -1,0 +1,19 @@
+{
+  "args": [
+    "spsa",
+    "cand",
+    "--tune",
+    "tune.toml",
+    "--r-end",
+    "0.002",
+    "--cores",
+    "0",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: SPSA --cores cannot describe two disjoint arms; use --placement with --cores-per-engine"
+  ],
+  "stdout": ""
+}

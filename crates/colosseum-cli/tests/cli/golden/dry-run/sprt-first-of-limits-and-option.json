@@ -1,0 +1,32 @@
+{
+  "args": [
+    "sprt",
+    "cand",
+    "base",
+    "--model",
+    "normalized",
+    "--elo0",
+    "0",
+    "--elo1",
+    "5",
+    "--alpha",
+    "0.05",
+    "--beta",
+    "0.05",
+    "--max-pairs",
+    "10",
+    "--a-nodes",
+    "10",
+    "--a-depth",
+    "3",
+    "--b-option",
+    "Bad",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: engine A must select only one of movetime, base/increment, nodes or depth"
+  ],
+  "stdout": ""
+}

@@ -1,0 +1,22 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "4",
+    "--memory-budget-mb",
+    "100",
+    "--book",
+    "book.epd",
+    "--book-start",
+    "5",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: a trusted memory budget requires explicit numeric Hash options on both engines"
+  ],
+  "stdout": ""
+}

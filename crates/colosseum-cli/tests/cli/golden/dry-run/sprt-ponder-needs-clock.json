@@ -1,0 +1,31 @@
+{
+  "args": [
+    "sprt",
+    "cand",
+    "base",
+    "--model",
+    "normalized",
+    "--elo0",
+    "0",
+    "--elo1",
+    "5",
+    "--alpha",
+    "0.05",
+    "--beta",
+    "0.05",
+    "--max-pairs",
+    "10",
+    "--b-movetime-ms",
+    "40",
+    "--ponder",
+    "--cores-per-engine",
+    "1",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: --ponder requires a base/increment clock on every arm; fixed movetime, nodes and depth have no opponent-clock budget"
+  ],
+  "stdout": ""
+}

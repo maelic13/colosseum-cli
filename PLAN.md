@@ -2062,6 +2062,20 @@ Facts from those phases that still govern new work:
     with an infrastructure fault never commits, so it is probably never
     seen.
 
+  *Landed*, one commit each:
+  - Slice 1, 2026-11-22: `tests/cli/golden.rs` (854 lines) with 42 dry-run
+    and 6 run-directory golden files under `tests/cli/golden/`. A dry run
+    keeps its resolved configuration with the temporary paths replaced, and
+    its hash is checked to be the SHA-256 of the configuration's canonical
+    bytes, which pins it for any directory; the errors are pinned singly and
+    in pairs, so the order of checks is too. A run keeps every file of its
+    directory with times, durations, timing-derived figures (speed, harness
+    overhead, rates, forecasts), byte offsets and hashes over time-bearing
+    bytes removed; a scripted fixture plays legal games (checkmates both
+    ways, move-limit draws), and the match keeps the fault path. Stable over
+    repeated full-suite runs under parallel load; `docs/DEVELOPMENT.md`
+    *Tests* names the bless switch. Suite: 612 passed.
+
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
   Per side, N moves in T, repeating, with an optional increment: `go`

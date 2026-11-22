@@ -1,0 +1,265 @@
+{
+  "args": [
+    "sprt",
+    "cand",
+    "base",
+    "--model",
+    "logistic",
+    "--elo0",
+    "-1",
+    "--elo1",
+    "4",
+    "--alpha",
+    "0.1",
+    "--beta",
+    "0.2",
+    "--max-pairs",
+    "50",
+    "--seed",
+    "7",
+    "--book",
+    "book.epd",
+    "--book-wrap",
+    "--book-order",
+    "random",
+    "--a-base-ms",
+    "1000",
+    "--a-increment-ms",
+    "10",
+    "--b-base-ms",
+    "1500",
+    "--b-increment-ms",
+    "15",
+    "--a-option",
+    "Hash=8",
+    "--b-option",
+    "Hash=8",
+    "--memory-budget-mb",
+    "256",
+    "--draw-adjudication",
+    "--resign-adjudication",
+    "--max-moves",
+    "150",
+    "--max-engine-faults",
+    "4",
+    "--max-time-losses",
+    "1",
+    "--ponder",
+    "--cores-per-engine",
+    "1",
+    "--a-label",
+    "New",
+    "--b-label",
+    "Old",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "sprt",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "cand",
+        "label": "New",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          },
+          "Ponder": {
+            "kind": "check",
+            "value": true
+          }
+        },
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "base",
+        "label": "Old",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          },
+          "Ponder": {
+            "kind": "check",
+            "value": true
+          }
+        },
+        "working_directory": null
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": {
+          "min_ply": 80,
+          "move_count": 8,
+          "score_cp": 10
+        },
+        "max_moves": 150,
+        "resign": {
+          "move_count": 3,
+          "score_cp": 600,
+          "two_sided": true
+        }
+      },
+      "apply": null,
+      "command": "sprt",
+      "design": {
+        "bundle": null,
+        "lower_bound": -1.504077397,
+        "max_pairs": 50,
+        "parameters": {
+          "alpha": 0.1,
+          "beta": 0.2,
+          "elo0": -1.0,
+          "elo1": 4.0,
+          "model": "logistic"
+        },
+        "upper_bound": 2.079441542
+      },
+      "engine_a": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/cand",
+        "label": "New",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          },
+          "Ponder": {
+            "kind": "check",
+            "value": true
+          }
+        },
+        "working_directory": null
+      },
+      "engine_a_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 1000,
+            "inc_ms": 10
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_b": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/base",
+        "label": "Old",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          },
+          "Ponder": {
+            "kind": "check",
+            "value": true
+          }
+        },
+        "working_directory": null
+      },
+      "engine_b_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 1500,
+            "inc_ms": 15
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_processes": "per-slot",
+      "execution": {
+        "allocation": {
+          "cores_per_engine": 1,
+          "mode": "per-engine"
+        },
+        "concurrency": 1,
+        "hash_memory": {
+          "engine_a_hash_mb": 8,
+          "engine_b_hash_mb": 8,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": 16,
+          "trusted_budget_mb": 256
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          }
+        ]
+      },
+      "fault_policy": {
+        "max_engine_faults": 4,
+        "max_time_losses": 1
+      },
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "openings": {
+        "available_openings": 3,
+        "first_index": 0,
+        "format": "Epd",
+        "last_index": 1,
+        "mode": "book",
+        "move_counters": {
+          "default": 3,
+          "fields": 0,
+          "opcodes": 0
+        },
+        "order": "Random",
+        "path": "<root>/book.epd",
+        "plies": 8,
+        "reuse_fraction": 0.94,
+        "reused_openings": 47,
+        "scheduled_openings": 50,
+        "start_index": 0,
+        "wrap": true
+      },
+      "ponder": true,
+      "schema_version": 1,
+      "stats_version": 1
+    },
+    "type": "dry-run"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "args": [
+    "calibrate",
+    "cand",
+    "base",
+    "--seed",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: calibration requires byte-identical executables: A=f5ec7da1d647d4b82298286a87d0f30e79205b6fc48d1928c34c713acf271147, B=afd4362339317eaf9c902cead7d6383c21ef800b0a3895d353db7e3287c7fce5"
+  ],
+  "stdout": ""
+}

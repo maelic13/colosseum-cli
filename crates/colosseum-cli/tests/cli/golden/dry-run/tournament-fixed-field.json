@@ -1,0 +1,255 @@
+{
+  "args": [
+    "tournament",
+    "run",
+    "--engine",
+    "cand",
+    "--engine",
+    "base",
+    "--engine",
+    "twin",
+    "--fixed",
+    "2:2400",
+    "--fixed",
+    "3:2350",
+    "--seed",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "tournament",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "cand",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "base",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "twin",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": null,
+        "max_moves": null,
+        "resign": null
+      },
+      "anchor": null,
+      "command": "tournament",
+      "engine_processes": "per-slot",
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 1,
+        "hash_memory": {
+          "engine_a_hash_mb": null,
+          "engine_b_hash_mb": null,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": null,
+          "trusted_budget_mb": null
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          }
+        ]
+      },
+      "fixed_ratings": [
+        {
+          "participant": "00000000-0000-0000-0000-000000000002",
+          "rating": 2400.0
+        },
+        {
+          "participant": "00000000-0000-0000-0000-000000000003",
+          "rating": 2350.0
+        }
+      ],
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "max_engine_faults": 5,
+      "openings": {
+        "mode": "startpos",
+        "warning": "no opening book: every game starts from startpos; opening diversity is absent"
+      },
+      "plan": {
+        "design": {
+          "format": {
+            "RoundRobin": {
+              "cycles": 1
+            }
+          },
+          "games_per_pair": 2
+        },
+        "participants": [
+          {
+            "initial_rating": 1500.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000001",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [],
+                "environment": {},
+                "executable": "<root>/cand",
+                "label": null,
+                "options": {},
+                "working_directory": null
+              }
+            }
+          },
+          {
+            "initial_rating": 1500.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000002",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [],
+                "environment": {},
+                "executable": "<root>/base",
+                "label": null,
+                "options": {},
+                "working_directory": null
+              }
+            }
+          },
+          {
+            "initial_rating": 1500.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000003",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [],
+                "environment": {},
+                "executable": "<root>/twin",
+                "label": null,
+                "options": {},
+                "working_directory": null
+              }
+            }
+          }
+        ],
+        "schedule": [
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 1,
+            "game_in_encounter": 1,
+            "number": 1,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 1,
+            "game_in_encounter": 2,
+            "number": 2,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 2,
+            "game_in_encounter": 1,
+            "number": 3,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 2,
+            "game_in_encounter": 2,
+            "number": 4,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 3,
+            "game_in_encounter": 1,
+            "number": 5,
+            "round": 3,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 3,
+            "game_in_encounter": 2,
+            "number": 6,
+            "round": 3,
+            "white": "00000000-0000-0000-0000-000000000002"
+          }
+        ]
+      },
+      "ponder": false,
+      "schema_version": 1,
+      "stats_version": 1,
+      "time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 3000,
+            "inc_ms": 30
+          }
+        },
+        "margin_ms": 20
+      }
+    },
+    "type": "dry-run"
+  }
+}

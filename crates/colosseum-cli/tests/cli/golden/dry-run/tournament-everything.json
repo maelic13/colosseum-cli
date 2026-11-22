@@ -1,0 +1,455 @@
+{
+  "args": [
+    "tournament",
+    "run",
+    "--engine",
+    "cand",
+    "--engine",
+    "base",
+    "--engine",
+    "twin",
+    "--label",
+    "Alpha",
+    "--label",
+    "Beta",
+    "--label",
+    "Gamma",
+    "--rating",
+    "2400",
+    "--rating",
+    "2300",
+    "--rating",
+    "2200",
+    "--anchor",
+    "1",
+    "--format",
+    "gauntlet",
+    "--seeds",
+    "1",
+    "--cycles",
+    "2",
+    "--games-per-pair",
+    "4",
+    "--option",
+    "Hash=8",
+    "--engine-option",
+    "2:Threads=1",
+    "--engine-env",
+    "1:RUST_LOG=warn",
+    "--engine-arg-at=2:--uci",
+    "--engine-cwd",
+    "3:sub",
+    "--book",
+    "book.epd",
+    "--book-wrap",
+    "--book-order",
+    "random",
+    "--movetime-ms",
+    "25",
+    "--draw-adjudication",
+    "--max-moves",
+    "90",
+    "--max-engine-faults",
+    "2",
+    "--concurrency",
+    "2",
+    "--seed",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "tournament",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {
+          "RUST_LOG": "warn"
+        },
+        "executable": "cand",
+        "label": "Alpha",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          }
+        },
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [
+          "--uci"
+        ],
+        "environment": {},
+        "executable": "base",
+        "label": "Beta",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          },
+          "Threads": {
+            "kind": "string",
+            "value": "1"
+          }
+        },
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "twin",
+        "label": "Gamma",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "8"
+          }
+        },
+        "working_directory": "sub"
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": {
+          "min_ply": 80,
+          "move_count": 8,
+          "score_cp": 10
+        },
+        "max_moves": 90,
+        "resign": null
+      },
+      "anchor": "00000000-0000-0000-0000-000000000001",
+      "command": "tournament",
+      "engine_processes": "per-slot",
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 2,
+        "hash_memory": {
+          "engine_a_hash_mb": 8,
+          "engine_b_hash_mb": 8,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": 32,
+          "trusted_budget_mb": null
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          },
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 1
+          }
+        ]
+      },
+      "fixed_ratings": [],
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "max_engine_faults": 2,
+      "openings": {
+        "available_openings": 3,
+        "first_index": 0,
+        "format": "Epd",
+        "last_index": 0,
+        "mode": "book",
+        "move_counters": {
+          "default": 3,
+          "fields": 0,
+          "opcodes": 0
+        },
+        "order": "Random",
+        "path": "<root>/book.epd",
+        "plies": 8,
+        "reuse_fraction": 0.25,
+        "reused_openings": 1,
+        "scheduled_openings": 4,
+        "start_index": 0,
+        "wrap": true
+      },
+      "plan": {
+        "design": {
+          "format": {
+            "Gauntlet": {
+              "cycles": 2,
+              "seeds": 1
+            }
+          },
+          "games_per_pair": 4
+        },
+        "participants": [
+          {
+            "initial_rating": 2400.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000001",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [],
+                "environment": {
+                  "RUST_LOG": "warn"
+                },
+                "executable": "<root>/cand",
+                "label": "Alpha",
+                "options": {
+                  "Hash": {
+                    "kind": "string",
+                    "value": "8"
+                  }
+                },
+                "working_directory": null
+              }
+            }
+          },
+          {
+            "initial_rating": 2300.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000002",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [
+                  "--uci"
+                ],
+                "environment": {},
+                "executable": "<root>/base",
+                "label": "Beta",
+                "options": {
+                  "Hash": {
+                    "kind": "string",
+                    "value": "8"
+                  },
+                  "Threads": {
+                    "kind": "string",
+                    "value": "1"
+                  }
+                },
+                "working_directory": null
+              }
+            }
+          },
+          {
+            "initial_rating": 2200.0,
+            "participant": {
+              "id": "00000000-0000-0000-0000-000000000003",
+              "launch": {
+                "allocated_cpus": {
+                  "mode": "unrestricted"
+                },
+                "arguments": [],
+                "environment": {},
+                "executable": "<root>/twin",
+                "label": "Gamma",
+                "options": {
+                  "Hash": {
+                    "kind": "string",
+                    "value": "8"
+                  }
+                },
+                "working_directory": "<root>/sub"
+              }
+            }
+          }
+        ],
+        "schedule": [
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 1,
+            "game_in_encounter": 1,
+            "number": 1,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 1,
+            "game_in_encounter": 2,
+            "number": 2,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 1,
+            "game_in_encounter": 3,
+            "number": 3,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 1,
+            "game_in_encounter": 4,
+            "number": 4,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 2,
+            "game_in_encounter": 1,
+            "number": 5,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 2,
+            "game_in_encounter": 2,
+            "number": 6,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 2,
+            "game_in_encounter": 3,
+            "number": 7,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 2,
+            "game_in_encounter": 4,
+            "number": 8,
+            "round": 1,
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 3,
+            "game_in_encounter": 1,
+            "number": 9,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 3,
+            "game_in_encounter": 2,
+            "number": 10,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "encounter": 3,
+            "game_in_encounter": 3,
+            "number": 11,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 3,
+            "game_in_encounter": 4,
+            "number": 12,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 4,
+            "game_in_encounter": 1,
+            "number": 13,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 4,
+            "game_in_encounter": 2,
+            "number": 14,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "encounter": 4,
+            "game_in_encounter": 3,
+            "number": 15,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "encounter": 4,
+            "game_in_encounter": 4,
+            "number": 16,
+            "round": 2,
+            "white": "00000000-0000-0000-0000-000000000003"
+          }
+        ]
+      },
+      "ponder": false,
+      "schema_version": 1,
+      "stats_version": 1,
+      "time_control": {
+        "control": {
+          "PerMove": {
+            "ms": 25
+          }
+        },
+        "margin_ms": 20
+      }
+    },
+    "type": "dry-run"
+  }
+}

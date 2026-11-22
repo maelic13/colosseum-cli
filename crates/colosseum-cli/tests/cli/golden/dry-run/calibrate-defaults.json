@@ -1,0 +1,154 @@
+{
+  "args": [
+    "calibrate",
+    "cand",
+    "twin",
+    "--seed",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "calibrate",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "cand",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "twin",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": null,
+        "max_moves": null,
+        "resign": null
+      },
+      "binaries": {
+        "engine_a_sha256": "f5ec7da1d647d4b82298286a87d0f30e79205b6fc48d1928c34c713acf271147",
+        "engine_b_sha256": "f5ec7da1d647d4b82298286a87d0f30e79205b6fc48d1928c34c713acf271147"
+      },
+      "command": "calibrate",
+      "design": {
+        "confidence": 0.95,
+        "games": 30000,
+        "tolerance_nelo": 5.0
+      },
+      "engine_a": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/cand",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      "engine_a_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 3000,
+            "inc_ms": 30
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_b": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/twin",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      "engine_b_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 3000,
+            "inc_ms": 30
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_processes": "per-slot",
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 1,
+        "hash_memory": {
+          "engine_a_hash_mb": null,
+          "engine_b_hash_mb": null,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": null,
+          "trusted_budget_mb": null
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          }
+        ]
+      },
+      "fault_policy": {
+        "max_engine_faults": 300,
+        "max_time_losses": 300
+      },
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "openings": {
+        "mode": "startpos",
+        "warning": "no opening book: every game starts from startpos; opening diversity is absent"
+      },
+      "ponder": false,
+      "schema_version": 1,
+      "stats_version": 1
+    },
+    "type": "dry-run"
+  }
+}

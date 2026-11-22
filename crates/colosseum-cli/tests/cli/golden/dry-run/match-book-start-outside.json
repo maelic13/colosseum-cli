@@ -1,0 +1,20 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "4",
+    "--book",
+    "book.epd",
+    "--book-start",
+    "5",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: opening start index 5 is outside a book with 3 openings"
+  ],
+  "stdout": ""
+}

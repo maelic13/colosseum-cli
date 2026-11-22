@@ -1,0 +1,19 @@
+{
+  "args": [
+    "tournament",
+    "run",
+    "--engine",
+    "cand",
+    "--engine",
+    "base",
+    "--book-plies",
+    "3",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: book order/start/plies require --book"
+  ],
+  "stdout": ""
+}
