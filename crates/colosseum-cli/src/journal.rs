@@ -29,6 +29,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::digest::hex;
 use crate::match_runner::{OpeningAssignment, SlotOccupancy};
 
 pub const JOURNAL_FILE: &str = "games.jsonl";
@@ -493,17 +494,6 @@ fn truncate_to(path: &Path, length: u64, current: u64) -> Result<(), JournalErro
     file.set_len(length)
         .and_then(|()| file.sync_all())
         .map_err(|source| io("truncate", source))
-}
-
-/// Lower-case hexadecimal.
-#[must_use]
-pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }
 
 /// The records of a journal on its own, for a reader that has no checkpoint

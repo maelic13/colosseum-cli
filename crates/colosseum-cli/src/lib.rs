@@ -13,6 +13,7 @@ mod uci_stub;
 
 mod cancellation;
 mod config;
+mod digest;
 mod engine_args;
 mod journal;
 mod pgn_telemetry;

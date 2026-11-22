@@ -110,8 +110,11 @@ pub fn terminations(records: &[GameRecord], participants: &Participants) -> Term
         let kind = termination_name(record.termination);
         *report.overall.entry(kind.clone()).or_default() += 1;
         for (key, outcome) in [
-            (&record.white, white_outcome(record.result)),
-            (&record.black, invert(white_outcome(record.result))),
+            (&record.white, PairGameResult::for_white(record.result)),
+            (
+                &record.black,
+                PairGameResult::for_white(record.result).reversed(),
+            ),
         ] {
             let name = participants.name(key);
             let Some(engine) = report
@@ -290,7 +293,7 @@ impl TournamentInputs {
                 .map(|participant| {
                     (
                         participant.participant.id.to_string(),
-                        participant_name(&participant.participant.launch),
+                        participant.participant.launch.display_name(),
                     )
                 })
                 .collect(),
@@ -308,20 +311,6 @@ impl TournamentInputs {
         };
         names.names().take(seeds).map(str::to_owned).collect()
     }
-}
-
-/// The name a participant is reported under: its label, or its executable's
-/// file stem, as the rating step names it.
-fn participant_name(launch: &colosseum_application::EngineLaunchSpec) -> String {
-    launch.label.clone().unwrap_or_else(|| {
-        launch
-            .executable
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or("engine")
-            .to_owned()
-    })
 }
 
 /// An Elo estimate and its 95% interval.
@@ -494,11 +483,11 @@ pub fn tournament_analysis(
 
 /// `engine`'s outcome in `record`.
 fn outcome_for(record: &GameRecord, engine: &str) -> PairGameResult {
-    let white = white_outcome(record.result);
+    let white = PairGameResult::for_white(record.result);
     if record.white.eq_ignore_ascii_case(engine) {
         white
     } else {
-        invert(white)
+        white.reversed()
     }
 }
 
@@ -577,22 +566,6 @@ fn pair_report(
         pentanomial_elo,
         fault_scored_games,
         excluding_faults,
-    }
-}
-
-fn white_outcome(result: GameResult) -> PairGameResult {
-    match result {
-        GameResult::WhiteWin => PairGameResult::Win,
-        GameResult::BlackWin => PairGameResult::Loss,
-        GameResult::Draw => PairGameResult::Draw,
-    }
-}
-
-fn invert(result: PairGameResult) -> PairGameResult {
-    match result {
-        PairGameResult::Win => PairGameResult::Loss,
-        PairGameResult::Draw => PairGameResult::Draw,
-        PairGameResult::Loss => PairGameResult::Win,
     }
 }
 

@@ -2088,6 +2088,15 @@ Facts from those phases that still govern new work:
     `add_anomaly`) compiled for tests only. The module comments of
     `spsa_driver.rs` and `match_runner.rs` say what the modules do now.
     `src/` 27,788 → 27,576 lines; goldens unchanged; suite 609 passed.
+  - Slice 3, 2026-11-22: one hex encoder (`digest::hex`) in place of four
+    copies and three inline `{:x}` formats; core's `PairGameResult` reads a
+    result from White (`for_white`) and from the other side (`reversed`),
+    and `MatchGame::result_for_a` gives engine A's, in place of
+    `result_for_engine_a`, `result_for_a`, `result_for_plus` and two copies
+    each of `white_outcome` and `invert`; `EngineLaunchSpec::display_name`
+    in place of four copies (CLI and application). The two names that keep
+    an empty file stem (`sprt.rs`, `spsa_driver.rs`) keep their behaviour.
+    CLI `src/` 27,576 → 27,484; goldens unchanged; suite 611 passed.
 
   *Sizes after:* recorded here as the slices land.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).

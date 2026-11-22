@@ -7,8 +7,8 @@ use colosseum_application::{
     CompletePair, PairCommitQueue, SprtDesign, SpsaGateIdentity, SpsaResultParameter,
 };
 use colosseum_core::{
-    AdjudicationConfig, GameResult, PairGameResult, PentanomialSprtResult, PentanomialVector,
-    SprtDecision, StatisticsError, pentanomial_sprt,
+    AdjudicationConfig, PairGameResult, PentanomialSprtResult, PentanomialVector, SprtDecision,
+    StatisticsError, pentanomial_sprt,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -16,7 +16,7 @@ use thiserror::Error;
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
     ConfiguredTimeControl, FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts,
-    MatchGame, MatchSide, OpeningPolicyReport, PairGameSettings, play_pair, record_fault,
+    MatchGame, OpeningPolicyReport, PairGameSettings, play_pair, record_fault,
 };
 
 pub trait PairObserver: Send + Sync {
@@ -269,13 +269,13 @@ impl SprtAccumulator {
         if self.fault_policy.exceeded(self.faults, games) {
             self.invalid_pair = Some(pair.pair_id);
             self.sample
-                .record_pair(result_for_a(&pair.first), result_for_a(&pair.second));
+                .record_pair(pair.first.result_for_a(), pair.second.result_for_a());
             return Ok(PairDisposition::Official);
         }
         self.admit_results(
             pair.pair_id,
-            result_for_a(&pair.first),
-            result_for_a(&pair.second),
+            pair.first.result_for_a(),
+            pair.second.result_for_a(),
         )
     }
 
@@ -313,8 +313,10 @@ impl SprtAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_runner::MatchSide;
     use colosseum_application::{SprtDesign, SprtParameters};
     use colosseum_core::EloModel;
+    use colosseum_core::GameResult;
 
     /// A normalized design of nElo 0 against 5 at 5% error rates.
     fn gainer() -> SprtParameters {
@@ -662,18 +664,6 @@ mod tests {
         ));
         assert_eq!(accumulator.sample.pairs(), 0);
         assert_eq!(accumulator.invalid_pair, None);
-    }
-}
-
-fn result_for_a(game: &MatchGame) -> PairGameResult {
-    match (game.white, game.result) {
-        (MatchSide::A, GameResult::WhiteWin) | (MatchSide::B, GameResult::BlackWin) => {
-            PairGameResult::Win
-        }
-        (MatchSide::A, GameResult::BlackWin) | (MatchSide::B, GameResult::WhiteWin) => {
-            PairGameResult::Loss
-        }
-        (_, GameResult::Draw) => PairGameResult::Draw,
     }
 }
 

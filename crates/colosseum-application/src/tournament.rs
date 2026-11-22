@@ -337,7 +337,7 @@ impl RateTournament {
                 TournamentStanding {
                     rank: index + 1,
                     participant: participant_id,
-                    name: participant_name(&participant.participant.launch),
+                    name: participant.participant.launch.display_name(),
                     initial_rating: participant.initial_rating,
                     rating: ratings[id],
                     error_95: (!is_fixed)
@@ -373,7 +373,7 @@ impl RateTournament {
             .iter()
             .map(|id| {
                 let participant = by_id[&ParticipantId::from_uuid(id.as_uuid())];
-                (*id, participant_name(&participant.participant.launch))
+                (*id, participant.participant.launch.display_name())
             })
             .collect::<Vec<_>>();
         Ok(TournamentResults {
@@ -403,18 +403,6 @@ impl RateTournament {
 
 fn engine_id(participant: ParticipantId) -> EngineId {
     EngineId::from_uuid(participant.as_uuid())
-}
-
-fn participant_name(launch: &crate::EngineLaunchSpec) -> String {
-    launch.label.clone().unwrap_or_else(|| {
-        launch
-            .executable
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or("engine")
-            .to_owned()
-    })
 }
 
 fn validate(

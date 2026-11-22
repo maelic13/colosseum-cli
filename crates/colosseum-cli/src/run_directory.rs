@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::ResolvedConfig;
+use crate::digest::hex;
 
 static UNIQUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// Version 2 holds aggregates and the journal position they cover, where
@@ -474,15 +475,6 @@ fn sync_directory(path: &Path) -> Result<(), RunDirectoryError> {
     #[cfg(windows)]
     let _ = path;
     Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }
 
 #[cfg(test)]

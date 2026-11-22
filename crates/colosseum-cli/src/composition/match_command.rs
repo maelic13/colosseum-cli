@@ -739,6 +739,7 @@ mod tests {
     use colosseum_engine::{ClockAccountingReport, EngineFaultKind, GameFault, GameSide};
 
     use super::*;
+    use colosseum_core::GameResult;
 
     fn game(
         number: u32,

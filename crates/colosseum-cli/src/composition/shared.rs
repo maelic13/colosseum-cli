@@ -511,7 +511,7 @@ pub(crate) enum MachineOutput<'a> {
 pub(crate) fn executable_sha256(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path)
         .map_err(|error| format!("cannot hash executable {}: {error}", path.display()))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(crate::digest::hex(&Sha256::digest(bytes)))
 }
 
 pub(crate) fn read_stored_seed(root: &Path) -> Option<(u64, bool)> {
@@ -642,15 +642,7 @@ pub(crate) fn configure_ponder(engine: &mut EngineLaunchSpec, ponder: bool) -> R
 /// The name a progress block calls an engine: its label when it has one, and
 /// the executable's file stem otherwise, which is what the PGN roster uses.
 pub(crate) fn engine_display_name(engine: &EngineLaunchSpec) -> String {
-    engine.label.clone().unwrap_or_else(|| {
-        engine
-            .executable
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .filter(|value| !value.is_empty())
-            .unwrap_or("engine")
-            .to_owned()
-    })
+    engine.display_name()
 }
 
 /// The sample class to write for one game of a counted group.
@@ -805,7 +797,7 @@ impl PairedProgress {
     /// already in. The order games arrive in does not matter.
     pub(crate) fn add_game(&mut self, game: &match_runner::MatchGame) {
         record_fault(&mut self.faults, game.white, game.fault.as_ref());
-        let result = result_for_engine_a(game.white, game.result);
+        let result = game.result_for_a();
         if game.scorable {
             self.scored_games += 1;
             match result {

@@ -239,7 +239,7 @@ pub(crate) fn hash_file_report(path: &Path) -> Result<BookHashReport, String> {
     Ok(BookHashReport {
         path: path.to_owned(),
         bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: crate::digest::hex(&Sha256::digest(&bytes)),
     })
 }
 

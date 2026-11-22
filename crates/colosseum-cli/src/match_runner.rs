@@ -7,7 +7,7 @@
 //! statistics or stopping logic; persistence is its observer's.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -200,6 +200,16 @@ pub struct MatchGame {
 }
 
 impl MatchGame {
+    /// This game's result from engine A's perspective.
+    #[must_use]
+    pub(crate) fn result_for_a(&self) -> colosseum_core::PairGameResult {
+        let for_white = colosseum_core::PairGameResult::for_white(self.result);
+        match self.white {
+            MatchSide::A => for_white,
+            MatchSide::B => for_white.reversed(),
+        }
+    }
+
     /// The journal record of this game.
     #[must_use]
     pub fn journal_record(&self, sample: &str, iteration: Option<u32>) -> GameRecord {
@@ -1506,10 +1516,7 @@ fn engine_specs(a: EngineLaunchSpec, b: EngineLaunchSpec) -> (EngineGameSpec, En
 }
 
 fn engine_spec(launch: EngineLaunchSpec, id: EngineId) -> EngineGameSpec {
-    let name = launch
-        .label
-        .clone()
-        .unwrap_or_else(|| display_name(&launch.executable));
+    let name = launch.display_name();
     EngineGameSpec {
         id,
         name,
@@ -1526,14 +1533,6 @@ fn engine_spec(launch: EngineLaunchSpec, id: EngineId) -> EngineGameSpec {
             .collect(),
         allocated_cpus: launch.allocated_cpus,
     }
-}
-
-fn display_name(path: &Path) -> String {
-    path.file_stem()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("engine")
-        .to_owned()
 }
 
 fn record_score(report: &mut FixedMatchReport, white: MatchSide, result: GameResult) {

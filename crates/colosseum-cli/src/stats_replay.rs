@@ -144,10 +144,10 @@ fn colour_results(
     for (first_white, outcome) in games {
         if first_white {
             first.as_white.add(outcome);
-            second.as_black.add(invert(outcome));
+            second.as_black.add(outcome.reversed());
         } else {
             first.as_black.add(outcome);
-            second.as_white.add(invert(outcome));
+            second.as_white.add(outcome.reversed());
         }
     }
     vec![first, second]
@@ -255,13 +255,13 @@ pub fn run_results(root: &Path, names: Option<[&str; 2]>) -> RunResults {
                 })
                 .filter_map(|record| {
                     let first_white = side_had_white(&record.white)?;
-                    let white_score = white_outcome(record.result);
+                    let white_score = PairGameResult::for_white(record.result);
                     Some((
                         first_white,
                         if first_white {
                             white_score
                         } else {
-                            invert(white_score)
+                            white_score.reversed()
                         },
                     ))
                 });
@@ -318,14 +318,6 @@ fn side_had_white(white: &str) -> Option<bool> {
         Some(false)
     } else {
         None
-    }
-}
-
-fn white_outcome(result: colosseum_core::GameResult) -> PairGameResult {
-    match result {
-        colosseum_core::GameResult::WhiteWin => PairGameResult::Win,
-        colosseum_core::GameResult::BlackWin => PairGameResult::Loss,
-        colosseum_core::GameResult::Draw => PairGameResult::Draw,
     }
 }
 
@@ -826,7 +818,7 @@ fn read_source(
     {
         if subject == second {
             for game in &mut source.games {
-                game.outcome = invert(game.outcome);
+                game.outcome = game.outcome.reversed();
                 game.first_white = game.first_white.map(|white| !white);
             }
             source.names = Some([second, first]);
@@ -921,12 +913,9 @@ fn structured_games(text: &str) -> Result<(Vec<RawGame>, ExcludedGames), String>
             .get("payload_sha256")
             .and_then(Value::as_str)
             .ok_or_else(|| "checkpoint envelope has no payload checksum".to_owned())?;
-        let actual = format!(
-            "{:x}",
-            Sha256::digest(
-                serde_json::to_vec(&payload).expect("JSON checkpoint payload is serializable")
-            )
-        );
+        let actual = crate::digest::hex(&Sha256::digest(
+            serde_json::to_vec(&payload).expect("JSON checkpoint payload is serializable"),
+        ));
         if actual != expected {
             return Err("checkpoint payload checksum mismatch".into());
         }
@@ -1019,13 +1008,13 @@ fn parse_structured_game(value: &Value) -> Option<RawGame> {
         // A match or an SPRT names the two sides of its own pair, so the
         // record says outright which of them had White.
         Some(side) if side.eq_ignore_ascii_case("a") => white_score,
-        Some(side) if side.eq_ignore_ascii_case("b") => invert(white_score),
+        Some(side) if side.eq_ignore_ascii_case("b") => white_score.reversed(),
         // A tournament names participants by identity instead, and its
         // encounter alternates colours: the odd assignment gave White to the
         // engine the pair is scored from. Taking every game from White's side
         // would score a pair as its two colours rather than as one contest.
         _ => match slot {
-            Some(slot) if !slot.is_first_assignment() => invert(white_score),
+            Some(slot) if !slot.is_first_assignment() => white_score.reversed(),
             _ => white_score,
         },
     };
@@ -1155,7 +1144,7 @@ fn pgn_games(
                     .map(|identity| identity.slot.is_first_assignment()),
             };
             let outcome = if first_white == Some(false) {
-                invert(white_score)
+                white_score.reversed()
             } else {
                 white_score
             };
@@ -1279,14 +1268,6 @@ fn token_result(token: &str) -> Option<PairGameResult> {
         "0-1" => Some(PairGameResult::Loss),
         "1/2-1/2" => Some(PairGameResult::Draw),
         _ => None,
-    }
-}
-
-fn invert(result: PairGameResult) -> PairGameResult {
-    match result {
-        PairGameResult::Win => PairGameResult::Loss,
-        PairGameResult::Draw => PairGameResult::Draw,
-        PairGameResult::Loss => PairGameResult::Win,
     }
 }
 

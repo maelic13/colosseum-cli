@@ -594,25 +594,9 @@ pub(crate) fn calibration_sample(
                 "calibration game schedule is not a complete colour-reversed prefix".into(),
             );
         }
-        sample.record_pair(
-            result_for_engine_a(first.white, first.result),
-            result_for_engine_a(second.white, second.result),
-        );
+        sample.record_pair(first.result_for_a(), second.result_for_a());
     }
     Ok(sample)
-}
-
-pub(crate) fn result_for_engine_a(
-    white: match_runner::MatchSide,
-    result: GameResult,
-) -> PairGameResult {
-    match (white, result) {
-        (_, GameResult::Draw) => PairGameResult::Draw,
-        (match_runner::MatchSide::A, GameResult::WhiteWin)
-        | (match_runner::MatchSide::B, GameResult::BlackWin) => PairGameResult::Win,
-        (match_runner::MatchSide::A, GameResult::BlackWin)
-        | (match_runner::MatchSide::B, GameResult::WhiteWin) => PairGameResult::Loss,
-    }
 }
 
 pub(crate) fn calibration_exit_code(status: CalibrationStatus) -> u8 {

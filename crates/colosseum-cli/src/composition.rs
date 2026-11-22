@@ -42,11 +42,11 @@ use colosseum_application::{
     spsa_wave_shape, summarize_nps_scaling,
 };
 use colosseum_core::{
-    AdjudicationConfig, DrawAdjudication, EloModel, GameResult, OpeningBook, OpeningFormat,
-    OpeningOrder, PairGameResult, ParticipantId, PentanomialSprtResult, PentanomialVector,
-    ResignAdjudication, SprtDecision, SpsaDerivedKnob, SpsaEndSpec, SpsaIteration,
-    SpsaScheduleArtifact, Termination, TimeControl, fixed_n_achieved_resolution, pentanomial_sprt,
-    pentanomial_statistics, round_half_away_from_zero,
+    AdjudicationConfig, DrawAdjudication, EloModel, OpeningBook, OpeningFormat, OpeningOrder,
+    PairGameResult, ParticipantId, PentanomialSprtResult, PentanomialVector, ResignAdjudication,
+    SprtDecision, SpsaDerivedKnob, SpsaEndSpec, SpsaIteration, SpsaScheduleArtifact, Termination,
+    TimeControl, fixed_n_achieved_resolution, pentanomial_sprt, pentanomial_statistics,
+    round_half_away_from_zero,
 };
 use colosseum_engine::{
     CpuPlacementPlan, CpuPlacementPolicy, SlotAllocation, audit_opening_book,
@@ -288,6 +288,7 @@ mod commit_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use colosseum_core::GameResult;
 
     #[test]
     fn an_unscorable_game_keeps_its_iteration_so_replay_keeps_the_whole_iteration() {

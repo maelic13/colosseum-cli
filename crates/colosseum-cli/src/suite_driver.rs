@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::digest::hex;
 use crate::{
     Cancellation, EngineArgs, OfficialSample, RunDirectory, RunRecorder, RunStatus,
     built_in_defaults, resolve_config,
@@ -428,10 +429,6 @@ fn hash_json(value: &serde_json::Value) -> String {
     hex(&Sha256::digest(
         serde_json::to_vec(value).expect("suite identity JSON is serializable"),
     ))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn read_baseline(path: &Path) -> Result<SuiteReport, String> {

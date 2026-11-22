@@ -1206,6 +1206,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use colosseum_core::GameResult;
 
     #[test]
     fn a_tournament_block_names_the_standings_header() {

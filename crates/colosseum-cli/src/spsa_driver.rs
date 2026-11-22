@@ -13,15 +13,15 @@ use colosseum_application::{
     CompletePair, PairCommitQueue, SpsaIterationTransition, SpsaMiniMatchScore, SpsaRunSettings,
     SpsaTuningState, VerifiedSpsaSchedule,
 };
-use colosseum_core::{GameResult, PairGameResult, SpsaIteration};
+use colosseum_core::{PairGameResult, SpsaIteration};
 use colosseum_engine::GameFault;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
-    FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, MatchSide,
-    PairGameSettings, pair_game_numbers, play_pair_game, record_fault,
+    FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, PairGameSettings,
+    pair_game_numbers, play_pair_game, record_fault,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -644,7 +644,8 @@ fn score_mini_match(
             if !game.scorable {
                 return Err(SpsaDriverError::UnscorableGame { game: game.number });
             }
-            match result_for_plus(game) {
+            // The plus arm is engine A.
+            match game.result_for_a() {
                 PairGameResult::Win => plus_wins += 1,
                 PairGameResult::Loss => plus_losses += 1,
                 PairGameResult::Draw => draws += 1,
@@ -660,18 +661,6 @@ fn score_mini_match(
         draws,
         difference,
     })
-}
-
-fn result_for_plus(game: &MatchGame) -> PairGameResult {
-    match (game.white, game.result) {
-        (_, GameResult::Draw) => PairGameResult::Draw,
-        (MatchSide::A, GameResult::WhiteWin) | (MatchSide::B, GameResult::BlackWin) => {
-            PairGameResult::Win
-        }
-        (MatchSide::A, GameResult::BlackWin) | (MatchSide::B, GameResult::WhiteWin) => {
-            PairGameResult::Loss
-        }
-    }
 }
 
 fn fault_counts(pairs: &[CompletePair<MatchGame>]) -> MatchFaultCounts {
@@ -752,6 +741,8 @@ pub enum SpsaDriverError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_runner::MatchSide;
+    use colosseum_core::GameResult;
     use colosseum_core::Termination;
     use colosseum_engine::ClockAccountingReport;
 
