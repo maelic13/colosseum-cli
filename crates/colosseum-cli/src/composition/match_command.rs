@@ -396,7 +396,7 @@ impl DurableMatchOutput {
         })
     }
 
-    fn final_writes(&self, result: Vec<u8>, event: &Value) -> Result<(), String> {
+    pub(crate) fn final_writes(&self, result: Vec<u8>, event: &Value) -> Result<(), String> {
         self.output.finish(
             |writer| writer.replace(writer.root().join("result.json"), result),
             event,
@@ -411,18 +411,6 @@ impl DurableMatchOutput {
                 "status": report.status,
                 "attempted": report.games_attempted,
                 "scored": report.games_completed,
-            }),
-        )
-    }
-
-    pub(crate) fn finish_calibration(&self, report: &CalibrationReport) -> Result<(), String> {
-        self.final_writes(
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-            &json!({
-                "event": "calibration-finished",
-                "status": report.status,
-                "attempted": report.fixed_match.games_attempted,
-                "scored": report.fixed_match.games_completed,
             }),
         )
     }

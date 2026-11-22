@@ -92,6 +92,8 @@ impl From<FixedPlanObjectiveArg> for FixedPlanObjective {
         }
     }
 }
+/// The run-directory file a finished run's results are written to as text.
+pub(crate) const RESULTS_FILE: &str = "results.txt";
 
 pub(crate) fn run_stats(command: StatsCommand, machine: bool) -> ExitCode {
     if let Some(StatsAction::Plan(plan)) = command.action {

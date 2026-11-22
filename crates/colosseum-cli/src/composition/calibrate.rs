@@ -43,6 +43,19 @@ pub(crate) struct CalibrationReport {
     pub(crate) statistics_unavailable: Option<String>,
     pub(crate) fixed_match: match_runner::FixedMatchReport,
 }
+impl DurableMatchOutput {
+    pub(crate) fn finish_calibration(&self, report: &CalibrationReport) -> Result<(), String> {
+        self.final_writes(
+            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+            &json!({
+                "event": "calibration-finished",
+                "status": report.status,
+                "attempted": report.fixed_match.games_attempted,
+                "scored": report.fixed_match.games_completed,
+            }),
+        )
+    }
+}
 
 pub(crate) struct PreparedCalibration {
     pub(crate) design: CalibrationDesign,

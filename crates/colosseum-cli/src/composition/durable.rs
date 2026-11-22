@@ -590,9 +590,6 @@ pub(crate) enum ResultsFailure {
     Record(String),
 }
 
-/// The run-directory file a finished run's results are written to as text.
-pub(crate) const RESULTS_FILE: &str = "results.txt";
-
 /// Read a run's results back from its directory, once every game it wrote is
 /// there, and keep them in its run record before the record turns terminal.
 /// They are read from the files `stats` replays, so the end of a run and a
