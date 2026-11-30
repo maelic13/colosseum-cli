@@ -1735,9 +1735,9 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 13 | step 2 on `master` |
-| 14 | step 2 on `master` |
-| 15 | step 2 on `master` |
+| 13 | — |
+| 14 | — |
+| 15 | — |
 | 3 | — |
 | 4 | — |
 | 5 | — |
