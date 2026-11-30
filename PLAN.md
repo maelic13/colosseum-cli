@@ -2234,14 +2234,52 @@ Facts from those phases that still govern new work:
   written out. The goldens have run on Windows only so far; the pull
   request's Linux and macOS runs are their first there.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
-  Per side, N moves in T, repeating, with an optional increment: `go`
-  carries `movestogo` with the moves left in the period, the clock is
-  refilled at each period boundary, and the PGN `TimeControl` tag is written
-  in the standard form (`40/900`). `match`, `sprt`, `tournament`, the
-  gauntlet and run files accept it. It is the one experiment family an
-  engine cannot run through the CLI today. A test at `10/5` asserts
-  `movestogo 10` on each side's first move, `1` on the tenth and the
-  refilled clock on the eleventh.
+  Per side, N moves in T, repeating, with an optional increment. A second
+  request for it came on 2026-11-30, from a project whose engine has never
+  played at CCRL's 40/15, which sends `movestogo`. Stockfish fixed time
+  losses at cyclic controls in 2026-09 (its commit `4d65257b`, 557 timeouts
+  at 40/1 before the fix, by the request's account), so the mode needs its
+  own testing; the project runs these reads on FastChess (`tc=40/10`)
+  meanwhile. It is the one experiment family an engine cannot run through
+  the CLI today.
+  - *Options.* `--a-moves-per-period 40 --a-base-ms 10000`, with
+    `--a-increment-ms` if wanted, and the same for B; `--moves-per-period`
+    where a command has one clock (`spsa`, `tournament run`, the gauntlet).
+    Run files take the same keys. Every game-playing command — `match`,
+    `sprt`, `calibrate`, `spsa`, `tournament run` and the gauntlet — takes
+    it through the one clock resolver step 2 left.
+  - *The clock.* When a side completes a period, the period's time is added
+    to what it has left, so unused time carries over; an increment is added
+    after every move. The mover's `go` carries `wtime` and `btime` (with
+    `winc` and `binc`) and `movestogo`, its own moves left in its current
+    period. FastChess 1.8.0-alpha counts it so (checked 2026-11-30 at
+    `4/1+0.05`: each side's `movestogo` runs 4 down to 1, then the period's
+    second is added to what it had left).
+  - *What shows it.* The resolved configuration and `--dry-run --json`
+    carry the control as a new time-control variant (the moves, the
+    period's time, the increment), added after the existing variants so
+    every existing configuration keeps its bytes and hash and its
+    interrupted run still resumes. The PGN `TimeControl` tag gives the
+    standard form in seconds, as FastChess writes it (`40/10`,
+    `40/10+0.1`). A forfeit's forensic in `failed-games/` shows each
+    search's `movestogo` beside its clock and deadline.
+  - *Open, to settle with the maintainer before code.* Today's
+    `TimeControl` tag is not the standard form for any control (`white
+    3000ms+30ms; black 3000ms+30ms`): the standard form for a cyclic
+    control only, or for every control, which changes every run's PGN and
+    leaves two sides with different controls no standard form. And whether
+    a cyclic side may face a non-cyclic one, as today's two sides' controls
+    may differ. Outside this step: FastChess gives each side one increment
+    before its first move (`wtime 1050` at `4/1+0.05`) and Colosseum does
+    not, for every incremental control.
+
+  Tests: at `10/5` each side receives `movestogo 10` on its first move and
+  `1` on its tenth, and on its eleventh `movestogo 10` with what it had
+  left plus 5 s; a side that runs out on the move completing a period
+  forfeits, the period's time not yet added; an existing run file's dry
+  run keeps its hash. Check: a fixture engine logging its `go` lines gets
+  the same `movestogo` sequence from Colosseum as from FastChess at the
+  same control, and the games carry the same `TimeControl` tag.
 - **4 SPSA without an iteration barrier — `R2`, then `I2`.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's
