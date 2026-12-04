@@ -27,6 +27,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 - [ ] **13** `spsa` abandons its mini-match when asked — **I2**
 - [ ] **14** A tournament stopped on its last game is `completed` — **I1**
 - [ ] **15** `spsa` totals every fault class — **I1**
+- [ ] **16** Durable, extendable cohort NPS reads — **R2, then I2**
 
 ## Refused
 
@@ -69,7 +70,7 @@ class and the model *Current model mapping* below gives it.
 |---|---|
 | Branch / versions | `master` holds **CLI 0.5.0** (2026-10-29), the latest release, and the unreleased 0.6.0 work; releases are plain `vX.Y.Z` tags (`v0.1.0`–`v0.5.0` re-tagged from `cli-v`). This repository is CLI-only since the split, 2026-11-14: `maelic13/colosseum-cli`, with the desktop application in `maelic13/colosseum`. Work lands on `master` as one squash pull request per piece |
 | What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11 and step 1 on `master` for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, and the CLI kept general — figures, not verdicts |
-| What is missing | Steps 13–15, the fixes the refactor (step 2, done on `refactor-cli`) found; Rarog's remaining requests, steps 3–8, step 3 answering a second request too; then step 9, the 0.6.0 release, with every request in it |
+| What is missing | Steps 13–15, the fixes the refactor (step 2, done on `refactor-cli`) found; Rarog's remaining requests, steps 3–8, step 3 answering a second request too; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
 | Validation engines | Two independently developed UCI engines in different languages and build systems. Any two UCI engines would serve; nothing depends on which |
 | Platform status | Windows/Linux/macOS ☑ required debug and optimized CI on every pull request into `master` · Windows x86-64/ARM64, Linux x86-64 and macOS ARM64 release archives ☑ built, packaged and smoked as a candidate on every pull request, exactly as a tag builds them |
 | Next step | The board's **Now** — step 13, `spsa` abandoning its mini-match when asked (`I2`); then 14, 15 and steps 3–8, on `refactor-cli` by the 2026-11-30 exception; the 0.6.0 release, step 9, last |
@@ -153,8 +154,9 @@ in short:
    `spsa`'s fault totals. By the maintainer's exception of 2026-11-30 they
    continue on step 2's branch, `refactor-cli`, rather than each on a
    branch of its own from `master`.
-2. **Steps 3–8**, Rarog's remaining requests, in the order of work. Small
-   steps may share a branch and one pull request; 3, 4 and 6 have their own.
+2. **Steps 3–8 and 16**, Rarog's remaining requests and the cohort NPS
+   reads, in the order of work, on `refactor-cli` too while the 2026-11-30
+   exception holds.
 3. **Step 9, CLI 0.6.0** — once every request is in: the release pull
    request "Release 0.6.0" and the `v0.6.0` tag, the first full run of the
    delivery path. Until then, finished work lands on `master` by pull

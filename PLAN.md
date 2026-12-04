@@ -1742,9 +1742,10 @@ row; a finished step leaves the table in the commit that finishes it.
 | 4 | — |
 | 5 | — |
 | 6 | — |
+| 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 2–8 and 13–15, and the maintainer's release |
+| 9 | steps 2–8 and 13–16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -2353,10 +2354,10 @@ Facts from those phases that still govern new work:
   smoked with `--version` and a short `match`; declaring them supported
   follows the recurring procedure.
 - **9 Release CLI 0.6.0 — `M`.** Every request on `master` since 0.5.0 —
-  record 12.5–12.11 and steps 1–8, and the fixes 13–15 step 2 found — taken
-  first, as the maintainer decided (2026-11-20), then released through
-  pull-request delivery for the first
-  time: the release pull request "Release 0.6.0" from a branch off `master`
+  record 12.5–12.11 and steps 1–8, the fixes 13–15 step 2 found and step
+  16 — taken first, as the maintainer decided (2026-11-20), then released
+  through pull-request delivery for the first time: the release pull
+  request "Release 0.6.0" from a branch off `master`
   (version, `Cargo.lock`, the changelog dated), `cargo xtask release-check
   v0.6.0` there, the candidate green, squash-merged, and the annotated
   `v0.6.0` tag pushed by the maintainer (`docs/DEVELOPMENT.md` *Releases*).
@@ -2396,6 +2397,62 @@ Facts from those phases that still govern new work:
   so no changelog entry. Test: the observer's totals after a committed and
   an invalid iteration equal `absorb`'s. Small enough to share step 13's
   branch.
+- **16 Durable, extendable cohort NPS reads — `R2`, then `I2`.** An engine
+  project's request of 2026-12-04. Projects keep their own NPS harnesses
+  beside the CLI because `nps` cannot run their two-step workflow: a frozen
+  cohort of positions (40 benchmark FENs, 200 sampled from games), a short
+  first pass of interleaved cycles extended in the same run only when it is
+  ambiguous, each cycle checked for host disturbance, and proof from
+  standard UCI that repeats and arms searched the same trees. Today `nps`
+  takes repeated `--positions` FENs, runs `--repetitions` complete
+  schedules (the request's cycles) and reports per-build medians, the arm
+  median with a bootstrap CI and the per-round B/A SD, but writes no run
+  directory, so nothing resumes or extends. Every addition is a figure; the
+  thresholds — the ±0.5% and ±0.9% decisions, rejecting a cycle more than
+  1% off — stay in the project (S3, *Numbers, not verdicts*), as do `bench`
+  commands, build pools and waiting for an idle host (12).
+  - *Positions from a file.* `--positions-file` reads FENs from `.epd`,
+    `.fen` or `.jsonl` (a `fen` field), as an alternative to repeating
+    `--positions`, with the node budget per file or from `--nodes`. The
+    resolved configuration and run record keep its path, position count
+    and SHA-256, as for `--book`.
+  - *A durable run.* `--dir` writes a run directory under the durable-run
+    contract (5.11): the resolved configuration and its hash, a journal of
+    raw samples, a checkpoint and the summary. An interrupted run resumes; a
+    completed one is extended with more cycles (`--dir D --cycles 6` after
+    2) without repeating any, so the cycle count is not part of the run's
+    identity; `status` and `--json` recompute from the samples, read-only.
+  - *Per-cycle figures.* Each cycle's arm rates and each cycle's relative
+    deviation from its arm's median, so a project can drop a disturbed cycle
+    by its own rule; with step 6, the start and per-cycle busy share of the
+    run's CPUs outside the run in the run record and JSON. With more than
+    one build per arm, the difference of the arms' means of per-build
+    medians with its Student-t interval and degrees of freedom, beside the
+    bootstrap CI and the B/A SD.
+  - *Same trees, from standard UCI.* Each `(position, arm)` repeat records
+    `bestmove`, the last `info nodes` and the depth if reported; the
+    summary counts repeats within an arm that differ in move or nodes, and
+    positions where the two arms differ.
+  - *A cold start warmed before the clock.* `--cold-init-depth D` with
+    `--state cold`: `ucinewgame`, `isready`, `go depth D`, `ucinewgame`,
+    `isready` before the charged `go nodes`, so lazy tables and hash pages
+    are touched outside the timed interval.
+
+  The `R2` part settles, with the maintainer: the journal's unit (a sample
+  or a cycle) and what an interrupted cycle replays; whether `--cycles`
+  replaces `--repetitions` or names its total for a durable run; which
+  inputs fix a run's identity (builds by hash, positions by digest, nodes,
+  state, seed) so a changed one is refused; the t-interval's definition when
+  an arm has one build, and the divergence counts when an engine is
+  nondeterministic (more than one thread); and whether the self-pair's
+  ±0.5% tolerance warning stays, since the request puts that threshold in
+  the project. Tests: a planted file's digest and count in the resolved
+  configuration; a run stopped mid-cycle resumes, and one extended from 2 to
+  6 cycles gives the same samples for cycles 1–2 and the summary of all 6;
+  the t-interval and per-cycle deviations against hand-computed fixtures; a
+  fixture engine that varies its `bestmove` or nodes on one position shows
+  in the counts; the warm search runs before the charged interval and never
+  inside it.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file
