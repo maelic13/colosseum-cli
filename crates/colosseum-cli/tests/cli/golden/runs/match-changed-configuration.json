@@ -512,7 +512,7 @@
           "v": 1
         }
       ],
-      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n",
+      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1",
       "resolved-config.json": {
         "adjudication": {
           "draw": null,
@@ -736,9 +736,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -765,10 +762,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -808,10 +802,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -838,9 +829,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },
@@ -878,9 +866,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -907,10 +892,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -950,10 +932,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -980,9 +959,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },
@@ -1574,9 +1550,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -1603,10 +1576,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -1646,10 +1616,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -1676,9 +1643,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },
@@ -1716,9 +1680,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -1745,10 +1706,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -1788,10 +1746,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -1818,9 +1773,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },
@@ -2589,7 +2541,7 @@
           "v": 1
         }
       ],
-      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n",
+      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1",
       "resolved-config.json": {
         "adjudication": {
           "draw": null,
@@ -2813,9 +2765,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -2842,10 +2791,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -2885,10 +2831,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -2915,9 +2858,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },
@@ -2955,9 +2895,6 @@
               "black_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1
               },
               "model": "go-write-to-bestmove-arrival",
@@ -2984,10 +2921,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               }
@@ -3027,10 +2961,7 @@
                 "bestmove_to_consumed_ns": "<volatile>",
                 "between_info_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
                 "last_info_to_bestmove_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 1,
                 "to_first_info_ns": "<volatile>"
               },
@@ -3057,9 +2988,6 @@
               "white_round_trip": {
                 "bestmove_to_consumed_ns": "<volatile>",
                 "go_write_ns": "<volatile>",
-                "held_ns": "<volatile>",
-                "kernel_ns": "<volatile>",
-                "page_faults": "<volatile>",
                 "searches": 2
               }
             },

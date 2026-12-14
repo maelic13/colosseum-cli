@@ -168,15 +168,23 @@ const VOLATILE_KEYS: &[&str] = &[
     "offset",
     "pgn_offset",
     "pgn",
-    "page_faults",
     "implied_nps",
     "harness_overhead_ms",
     "host",
     "product_version",
 ];
 
-/// Keys present only once a move took measurable time: left out.
-const TIMING_ONLY_KEYS: &[&str] = &["nodes_per_second"];
+/// Keys present only sometimes, left out: a speed once a move took measurable
+/// time, the engine process's own figures, read on x86-64 Windows only, and
+/// the searches a busy host held up, counted only when there were any.
+const OPTIONAL_KEYS: &[&str] = &[
+    "nodes_per_second",
+    "held_ns",
+    "kernel_ns",
+    "page_faults",
+    "held_over_10ms",
+    "held_over_25ms",
+];
 
 /// Progress fields whose values are rates or forecasts.
 const VOLATILE_FIELDS: &[&str] = &["rate", "time remaining", "time to stop"];
@@ -197,7 +205,7 @@ fn scrub_value(root: &Root, value: &Value, scrub: Scrub) -> Value {
                 .is_some_and(|label| VOLATILE_FIELDS.contains(&label));
             let mut scrubbed = Map::new();
             for (key, value) in map {
-                if scrub == Scrub::Run && TIMING_ONLY_KEYS.contains(&key.as_str()) {
+                if scrub == Scrub::Run && OPTIONAL_KEYS.contains(&key.as_str()) {
                     continue;
                 }
                 let volatile = scrub == Scrub::Run
@@ -325,6 +333,22 @@ fn scrub_times(text: &str) -> String {
     lines.join("\n")
 }
 
+/// PGN with each game's moves on one line: they are wrapped by width, and a
+/// search time of one more digit moves every break after it.
+fn unwrap_movetext(pgn: &str) -> String {
+    let mut out = String::with_capacity(pgn.len());
+    let mut in_moves = false;
+    for line in pgn.lines() {
+        let moves = !line.is_empty() && !line.starts_with('[');
+        if !out.is_empty() {
+            out.push(if in_moves && moves { ' ' } else { '\n' });
+        }
+        out.push_str(line);
+        in_moves = moves;
+    }
+    out
+}
+
 /// A CSV table with its speed column emptied: present only once a move took
 /// measurable time.
 fn scrub_csv(text: &str) -> String {
@@ -423,7 +447,10 @@ fn run_directory(root: &Root, run: &Path) -> Value {
             let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             scrub_value(root, &value, Scrub::Run)
         } else {
-            let text = std::fs::read_to_string(&path).unwrap();
+            let mut text = std::fs::read_to_string(&path).unwrap();
+            if name.ends_with(".pgn") {
+                text = unwrap_movetext(&text);
+            }
             Value::String(scrub_text(root, &text, Scrub::Run))
         };
         tree.insert(name, content);

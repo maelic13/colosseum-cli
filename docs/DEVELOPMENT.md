@@ -120,7 +120,8 @@ How the suite is laid out:
   resolved configuration, what it prints, exit code, and a configuration
   hash checked against the configuration's canonical bytes — and each
   driver's run directory with times, durations, timing-derived figures,
-  offsets and hashes over time-bearing bytes removed. The expected files are
+  figures only some platforms record, offsets, PGN line breaks and hashes
+  over time-bearing bytes removed. The expected files are
   `tests/cli/golden/`; after an intended change,
   `COLOSSEUM_BLESS=1 cargo test -p colosseum-cli --test cli golden` rewrites
   them, and the diff is the review. A failing comparison writes the actual
