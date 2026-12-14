@@ -19,7 +19,8 @@ pub const FORENSIC_SEARCHES: usize = 5;
 /// How to read [`RoundTripRecorder::forensic`] tables.
 pub const FORENSIC_LEGEND: &str = "(times are ms after `go` was stamped; `!` marks a bestmove \
 that arrived after the deadline and was read only to time it; overhead = bestmove - engine t; \
-held = charged time the engine's process spent not running; kernel = its kernel-mode CPU in the \
+deadline = the side's clock plus its margin; movestogo = its moves left in the period, on a \
+clock with periods; held = charged time the engine's process spent not running; kernel = its kernel-mode CPU in the \
 search, tick-granular; faults = its page faults in the search)\n";
 
 /// The largest value each phase of one side's searches reached in a game, in
@@ -120,19 +121,20 @@ fn nanos(duration: Duration) -> u64 {
 #[derive(Debug, Default)]
 pub struct RoundTripRecorder {
     maxima: RoundTripMaxima,
-    recent: VecDeque<(usize, SearchTiming)>,
+    recent: VecDeque<(usize, SearchTiming, Option<u32>)>,
 }
 
 impl RoundTripRecorder {
     /// Record the search for half-move `ply` (counting from one). A search
     /// that missed its deadline is recorded with whatever was learned of its
-    /// `bestmove` afterwards: it is the search a forfeit is about.
-    pub fn record(&mut self, ply: usize, timing: SearchTiming) {
+    /// `bestmove` afterwards: it is the search a forfeit is about. `movestogo`
+    /// is what its `go` said, when it said one.
+    pub fn record(&mut self, ply: usize, timing: SearchTiming, movestogo: Option<u32>) {
         self.maxima.add(&timing);
         if self.recent.len() == FORENSIC_SEARCHES {
             self.recent.pop_front();
         }
-        self.recent.push_back((ply, timing));
+        self.recent.push_back((ply, timing, movestogo));
     }
 
     /// The maxima, or `None` when this side never searched.
@@ -155,9 +157,18 @@ impl RoundTripRecorder {
             "\n-- {side} round trip, last {} searches --",
             self.recent.len()
         );
+        // Only a clock with periods has a count to show.
+        let periods = self.recent.iter().any(|(_, _, to_go)| to_go.is_some());
+        let to_go_column = |value: String| {
+            if periods {
+                format!(" {value:>9}")
+            } else {
+                String::new()
+            }
+        };
         let _ = writeln!(
             text,
-            "{:>5} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+            "{:>5} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}{} {:>8} {:>8} {:>8}",
             "ply",
             "written",
             "1st info",
@@ -167,11 +178,12 @@ impl RoundTripRecorder {
             "consumed",
             "overhead",
             "deadline",
+            to_go_column("movestogo".to_owned()),
             "held",
             "kernel",
             "faults"
         );
-        for (ply, timing) in &self.recent {
+        for (ply, timing, to_go) in &self.recent {
             let at = |instant: Option<std::time::Instant>| {
                 instant.map_or_else(|| "-".to_owned(), |instant| ms(timing.since_go(instant)))
             };
@@ -182,7 +194,7 @@ impl RoundTripRecorder {
             };
             let _ = writeln!(
                 text,
-                "{:>5} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+                "{:>5} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}{} {:>8} {:>8} {:>8}",
                 ply,
                 ms(timing.since_go(timing.write_returned)),
                 at(timing.first_info),
@@ -196,6 +208,7 @@ impl RoundTripRecorder {
                     .overhead_ns()
                     .map_or_else(|| "-".to_owned(), signed_ms),
                 ms(timing.since_go(timing.deadline)),
+                to_go_column(to_go.map_or_else(|| "-".to_owned(), |moves| moves.to_string())),
                 timing.held_ns().map_or_else(|| "-".to_owned(), signed_ms),
                 timing
                     .kernel_ns()
@@ -245,7 +258,7 @@ mod tests {
                 .into_iter()
                 .enumerate()
         {
-            recorder.record(index * 2 + 1, timing(go, bestmove, engine));
+            recorder.record(index * 2 + 1, timing(go, bestmove, engine), None);
         }
         let maxima = recorder.maxima().unwrap();
         assert_eq!(maxima.searches, 6);
@@ -263,6 +276,29 @@ mod tests {
             "the first search left the ring:\n{table}"
         );
         assert!(table.contains("\n   11 "), "{table}");
+        assert!(!table.contains("movestogo"), "{table}");
+    }
+
+    #[test]
+    fn a_clock_with_periods_shows_the_moves_to_go_beside_the_deadline() {
+        let go = Instant::now();
+        let mut recorder = RoundTripRecorder::default();
+        recorder.record(19, timing(go, 20, 15), Some(1));
+        recorder.record(21, timing(go, 20, 15), Some(10));
+        let table = recorder.forensic("white");
+        let rows = table
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let header = table
+            .lines()
+            .find(|line| line.contains("deadline"))
+            .unwrap();
+        assert!(header.contains("deadline movestogo"), "{table}");
+        for (ply, to_go) in [("19", "1"), ("21", "10")] {
+            let row = rows.iter().find(|row| row.first() == Some(&ply)).unwrap();
+            assert_eq!(row[8..10], ["500.0", to_go], "{table}");
+        }
     }
 
     #[test]
@@ -271,7 +307,7 @@ mod tests {
         let mut recorder = RoundTripRecorder::default();
         let mut unanswered = SearchTiming::new(go, go, go + Duration::from_millis(50));
         unanswered.info(go + Duration::from_millis(10), Some(8));
-        recorder.record(7, unanswered);
+        recorder.record(7, unanswered, None);
         assert!(
             RoundTripRecorder::default()
                 .forensic("black")
@@ -283,7 +319,7 @@ mod tests {
         late.bestmove_arrived = Some(go + Duration::from_millis(320));
         late.late = true;
         let mut recorder = RoundTripRecorder::default();
-        recorder.record(7, late);
+        recorder.record(7, late, None);
         assert!(recorder.forensic("black").contains("320.0!"));
         let maxima = recorder.maxima().unwrap();
         assert_eq!(maxima.searches, 1);

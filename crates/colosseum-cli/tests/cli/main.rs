@@ -20,6 +20,7 @@ mod graceful_stop;
 mod journal_recovery;
 mod match_schedule;
 mod move_counters;
+mod moves_per_period;
 mod node_budget;
 mod nps;
 mod pgn_annotations;

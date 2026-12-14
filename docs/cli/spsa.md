@@ -293,8 +293,8 @@ first fault of that kind. Infrastructure and persistence failures are never
 scored and still stop the tune.
 
 All ordinary match conditions remain explicit: one of `--movetime-ms`,
-`--base-ms` with optional `--increment-ms`, `--nodes` or `--depth`; adjudication
-controls; concurrency and CPU placement; and an optional EPD/PGN `--book` with
+`--base-ms` with optional `--increment-ms` and `--moves-per-period`, `--nodes`
+or `--depth`; adjudication controls; concurrency and CPU placement; and an optional EPD/PGN `--book` with
 order, start and PGN-ply controls. Without a book every game starts from
 `startpos` and output records the lack of opening diversity. A supplied book is
 parsed once when a process session starts and its in-memory openings are reused

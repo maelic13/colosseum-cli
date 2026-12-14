@@ -32,12 +32,14 @@ pub enum GoLimits {
     /// `go movetime <ms>`.
     MoveTime(Duration),
     /// `go wtime <ms> btime <ms> winc <ms> binc <ms>` — remaining clocks plus
-    /// per-move increments for both sides.
+    /// per-move increments for both sides — and `movestogo <n>` when the
+    /// mover's clock runs in periods: its own moves left in this one.
     Clock {
         wtime: Duration,
         btime: Duration,
         winc: Duration,
         binc: Duration,
+        movestogo: Option<u32>,
     },
     /// `go nodes <n>`.
     Nodes(u64),
@@ -56,16 +58,21 @@ impl GoLimits {
                 btime,
                 winc,
                 binc,
+                movestogo,
             } => {
                 // Always include winc/binc (0 for sudden death) — engines tolerate it
                 // and it keeps the command unambiguous.
-                format!(
+                let mut command = format!(
                     "go wtime {} btime {} winc {} binc {}",
                     wtime.as_millis(),
                     btime.as_millis(),
                     winc.as_millis(),
                     binc.as_millis(),
-                )
+                );
+                if let Some(moves) = movestogo {
+                    command.push_str(&format!(" movestogo {moves}"));
+                }
+                command
             }
             Self::Nodes(n) => format!("go nodes {n}"),
             Self::Depth(d) => format!("go depth {d}"),
@@ -120,9 +127,21 @@ mod tests {
                 btime: Duration::from_millis(59_400),
                 winc: Duration::from_millis(600),
                 binc: Duration::from_millis(600),
+                movestogo: None,
             }
             .to_command(),
             "go wtime 60000 btime 59400 winc 600 binc 600"
+        );
+        assert_eq!(
+            GoLimits::Clock {
+                wtime: Duration::from_millis(10_000),
+                btime: Duration::from_millis(9_000),
+                winc: Duration::ZERO,
+                binc: Duration::ZERO,
+                movestogo: Some(40),
+            }
+            .to_command(),
+            "go wtime 10000 btime 9000 winc 0 binc 0 movestogo 40"
         );
     }
 
@@ -134,6 +153,7 @@ mod tests {
                 btime: Duration::from_millis(1000),
                 winc: Duration::ZERO,
                 binc: Duration::ZERO,
+                movestogo: None,
             }
             .to_command(),
             "go wtime 1000 btime 1000 winc 0 binc 0"

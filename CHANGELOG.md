@@ -7,6 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Time controls with a number of moves per period, such as 40 moves in 10
+  seconds, repeating: `--a-moves-per-period 40 --a-base-ms 10000` and the
+  same for B, or `--moves-per-period` in `spsa` and `tournament run`, with
+  an increment if wanted. Engines are sent `movestogo`, unused time carries
+  into the next period, and one side may have periods while the other has
+  not. A forfeit's forensic shows each search's `movestogo`
 - `spsa read <run-dir>` reports the figures that say whether a tune still
   has gradient, without changing it and while it runs: each knob's `z` over a
   window (the last 1,000 iterations by default), the largest `|z|` and the
@@ -71,6 +77,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one started without resumes as before
 
 ### Changed
+- The PGN `TimeControl` tag has the standard form, in seconds: `3+0.03`
+  where it was `white 3000ms+30ms; black 3000ms+30ms`. A fixed time per move
+  is `0.1/move`, and fixed nodes or depth are `-`, with the depth in the new
+  `WhiteDepthLimit` / `BlackDepthLimit` tags. Sides with different controls
+  have `WhiteTimeControl` and `BlackTimeControl` instead. A script that
+  reads the old form needs the new one; a run started by an earlier version
+  and resumed has both in its `games.pgn`
 - `spsa status` reports figures in place of its observed / not-observed
   heuristics: each knob's share of centres on a bound, its net movement and
   the latest third's span as shares of the range, beside its perturbation.

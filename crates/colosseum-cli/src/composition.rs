@@ -242,7 +242,9 @@ mod tests {
     use crate::composition::calibrate::calibration_exit_code;
     use crate::composition::durable::{iterations_from_journal, pairs_from_journal};
     use crate::composition::nps::parse_scaling_threads;
-    use crate::composition::shared::{forfeit_allowance, paired_game_entry, resolve_time_control};
+    use crate::composition::shared::{
+        TimeControlFlags, forfeit_allowance, paired_game_entry, resolve_time_control,
+    };
     use crate::composition::sprt::sprt_exit_code;
     use crate::composition::spsa::spsa_iterations;
     use crate::match_runner::FaultPolicy;
@@ -373,20 +375,61 @@ mod tests {
 
     #[test]
     fn time_control_resolution_covers_every_supported_mode_and_default() {
-        let movetime = resolve_time_control("A", Some(25), None, None, None, None, 5).unwrap();
-        assert_eq!(movetime.control, TimeControl::PerMove { ms: 25 });
-        let sudden = resolve_time_control("A", None, Some(500), None, None, None, 5).unwrap();
-        assert_eq!(sudden.control, TimeControl::SuddenDeath { base_ms: 500 });
-        let depth = resolve_time_control("A", None, None, None, None, Some(12), 5).unwrap();
-        assert_eq!(depth.control, TimeControl::Depth { depth: 12 });
-        let default = resolve_time_control("A", None, None, None, None, None, 5).unwrap();
+        let resolve = |flags| resolve_time_control("A", flags).map(|resolved| resolved.control);
+        let none = TimeControlFlags::default();
+        let movetime = TimeControlFlags {
+            movetime_ms: Some(25),
+            ..none
+        };
+        assert_eq!(resolve(movetime), Ok(TimeControl::PerMove { ms: 25 }));
+        let sudden = TimeControlFlags {
+            base_ms: Some(500),
+            ..none
+        };
         assert_eq!(
-            default.control,
-            TimeControl::Increment {
+            resolve(sudden),
+            Ok(TimeControl::SuddenDeath { base_ms: 500 })
+        );
+        let depth = TimeControlFlags {
+            depth: Some(12),
+            ..none
+        };
+        assert_eq!(resolve(depth), Ok(TimeControl::Depth { depth: 12 }));
+        assert_eq!(
+            resolve(none),
+            Ok(TimeControl::Increment {
                 base_ms: match_runner::DEFAULT_BASE_MS,
                 inc_ms: match_runner::DEFAULT_INCREMENT_MS,
-            }
+            })
         );
+
+        // Periods repeat a base time, with or without an increment, and mean
+        // nothing without one.
+        for (increment_ms, inc_ms) in [(None, 0), (Some(100), 100)] {
+            let periods = TimeControlFlags {
+                moves_per_period: Some(40),
+                increment_ms,
+                ..sudden
+            };
+            assert_eq!(
+                resolve(periods),
+                Ok(TimeControl::MovesPerPeriod {
+                    moves: 40.try_into().unwrap(),
+                    period_ms: 500,
+                    inc_ms,
+                })
+            );
+        }
+        for other in [none, movetime, depth] {
+            let refused = resolve(TimeControlFlags {
+                moves_per_period: Some(40),
+                ..other
+            });
+            assert_eq!(
+                refused,
+                Err("A moves per period requires a base time".into())
+            );
+        }
     }
 
     #[test]
