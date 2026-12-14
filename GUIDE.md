@@ -70,10 +70,10 @@ class and the model *Current model mapping* below gives it.
 |---|---|
 | Branch / versions | `master` holds **CLI 0.5.0** (2026-10-29), the latest release, and the unreleased 0.6.0 work; releases are plain `vX.Y.Z` tags (`v0.1.0`–`v0.5.0` re-tagged from `cli-v`). This repository is CLI-only since the split, 2026-11-14: `maelic13/colosseum-cli`, with the desktop application in `maelic13/colosseum`. Work lands on `master` as one squash pull request per piece |
 | What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11 and step 1 on `master` for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, and the CLI kept general — figures, not verdicts |
-| What is missing | Steps 13–15, the fixes the refactor (step 2, done on `refactor-cli`) found; Rarog's remaining requests, steps 3–8, step 3 answering a second request too; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
+| What is missing | Steps 13–15, the fixes the refactor (step 2) found; Rarog's remaining requests, steps 3–8, step 3 answering a second request too; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
 | Validation engines | Two independently developed UCI engines in different languages and build systems. Any two UCI engines would serve; nothing depends on which |
 | Platform status | Windows/Linux/macOS ☑ required debug and optimized CI on every pull request into `master` · Windows x86-64/ARM64, Linux x86-64 and macOS ARM64 release archives ☑ built, packaged and smoked as a candidate on every pull request, exactly as a tag builds them |
-| Next step | The board's **Now** — step 13, `spsa` abandoning its mini-match when asked (`I2`); then 14, 15 and steps 3–8, on `refactor-cli` by the 2026-11-30 exception; the 0.6.0 release, step 9, last |
+| Next step | The board's **Now** — step 13, `spsa` abandoning its mini-match when asked (`I2`); then 14, 15, steps 3–8 and 16; the 0.6.0 release, step 9, last |
 | Confirmed decisions | The 2026-09-22 set, recorded with the release preparation in [`phase-10-record.md`](docs/architecture/phase-10-record.md): exclusion for unspawnable engines, the xtask surface, versions kept in artifact names, the throughput margin not chased. The 2026-09-28 naming set and the 2026-11-14 split set, in [ADR-0012](docs/architecture/adr/0012-names-and-repositories-after-the-split.md): Colosseum and `colosseum-cli` kept; plain `v` tags with the `cli-v` releases re-tagged; Rarog's delivery adopted — short-lived branches, one squash pull request each with a short title and description, CI and the release candidate on every pull request; the Rust toolchain pinned (1.100.0), each update its own tested pull request. The 2026-11-14 SPSA read decisions (record 12.11): measurement in the CLI, stop verdicts in the projects. The 2026-11-20 set: *Numbers, not verdicts* (PLAN §S3); the plans split into requests and GUI and renumbered; the GUI programme under revision (`PLAN_GUI.md` step A) |
 
 ## Current model mapping
@@ -151,12 +151,11 @@ in short:
 
 1. **Steps 13–15**, the fixes step 2's refactor found: `spsa` abandoning
    its mini-match when asked, a tournament stopped on its last game,
-   `spsa`'s fault totals. By the maintainer's exception of 2026-11-30 they
-   continue on step 2's branch, `refactor-cli`, rather than each on a
-   branch of its own from `master`.
+   `spsa`'s fault totals. They are small enough to share one branch from
+   `master` and one pull request.
 2. **Steps 3–8 and 16**, Rarog's remaining requests and the cohort NPS
-   reads, in the order of work, on `refactor-cli` too while the 2026-11-30
-   exception holds.
+   reads, in the order of work. Small steps may share a branch and one pull
+   request; 3, 4, 6 and 16 have their own.
 3. **Step 9, CLI 0.6.0** — once every request is in: the release pull
    request "Release 0.6.0" and the `v0.6.0` tag, the first full run of the
    delivery path. Until then, finished work lands on `master` by pull

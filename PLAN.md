@@ -2232,8 +2232,18 @@ Facts from those phases that still govern new work:
   the recorded observation both times, with run directories identical but
   for timing. The recorded Colosseum command named `--preset gainer`, which
   step 1 removed, so the record now gives a repeat command with the design
-  written out. The goldens have run on Windows only so far; the pull
-  request's Linux and macOS runs are their first there.
+  written out.
+
+  Review before the pull request, 2026-12-14: the goldens, recorded on
+  Windows, failed on Linux, where an engine process's held time, kernel
+  time and page faults are not read. They also kept two things a busy host
+  changes: the counts of searches held over 10 and 25 ms, and the PGN's
+  line breaks, which move with a search time's digits. The comparison now
+  leaves these out; nothing the CLI writes changed. The tests of kept
+  engines count handshakes instead of process identifiers, and seven doc
+  comments the import rewrite had left above a `use` line are back on
+  their items. The suite passes on Windows and on Linux (Ubuntu 24.04),
+  debug and `ci-release`; macOS first runs in the pull request.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
   Per side, N moves in T, repeating, with an optional increment. A second
   request for it came on 2026-11-30, from a project whose engine has never
