@@ -4,7 +4,8 @@
 //! for" as "the run did not finish", which turns a completed match into a
 //! cancellation, or lets a repeated staged stop play one more unit each time.
 //! When a stop cancels an SPRT is `sprt_runner`'s unit tests, and which status
-//! a fixed match reports is `match_runner`'s.
+//! a fixed match or a tournament reports is `match_runner`'s and
+//! `tournament_driver`'s.
 
 use std::path::Path;
 use std::process::Command;
@@ -84,6 +85,38 @@ fn a_match_whose_last_game_was_scored_reports_completed_not_cancelled() {
     let value = json(&output);
     assert_eq!(value["report"]["status"], "completed");
     assert_eq!(value["report"]["games_attempted"], 2);
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
+    assert_eq!(record["status"], "completed");
+}
+
+/// A tournament takes the same rule as a match.
+#[test]
+fn a_tournament_whose_last_game_was_scored_reports_completed_not_cancelled() {
+    let root = tempfile::tempdir().unwrap();
+    let run = root.path().join("run");
+    let output = cli()
+        .args(["--json", "--__stop-after-units", "2", "tournament", "run"])
+        .arg("--engine")
+        .arg(engine())
+        .arg("--engine")
+        .arg(engine())
+        .args(["--label", "a", "--label", "b"])
+        .args(["--engine-arg=__uci-stub", "--movetime-ms", "5"])
+        .args(["--max-moves", "2", "--games-per-pair", "2", "--seed", "5"])
+        .args(["--max-engine-faults", "999", "--dir"])
+        .arg(&run)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "a tournament that played every game must not exit as cancelled: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value = json(&output);
+    assert_eq!(value["report"]["status"], "completed");
+    assert_eq!(value["report"]["games"].as_array().unwrap().len(), 2);
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(record["status"], "completed");

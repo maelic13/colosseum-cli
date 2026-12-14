@@ -43,6 +43,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--final-window-percent` window starts, is recorded as `cancelled` and
   exits with code 6, without tuned values. It failed with code 3 and was
   recorded as `aborted`
+- A tournament interrupted while its last game finishes is `completed`, as
+  a match is, when every game was played. It was recorded as `cancelled`
+  and exited with code 6
 - A `match` run record's `official_sample` holds the pentanomial and the
   complete pairs of the paired sample; it held five zeros
 - With a different clock for each side, an engine is told its opponent's

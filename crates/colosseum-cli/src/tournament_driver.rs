@@ -17,8 +17,8 @@ use crate::cancellation::Cancellation;
 use crate::journal::GameRecord;
 use crate::match_runner::{
     ConfiguredTimeControl, EngineProcesses, FaultPolicy, FixedMatchRequest, MatchExecutionPlan,
-    MatchOpenings, MatchProgress, OpeningAssignment, SlotEngines, Slots, SlotsEnded,
-    run_fixed_match, run_on_slots,
+    MatchOpenings, MatchProgress, OpeningAssignment, SlotEngines, Slots, run_fixed_match,
+    run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,7 +314,7 @@ pub async fn run_tournament(
     let kept_engines =
         SlotEngines::for_mode(request.engine_processes, request.execution.slots.len());
     let ponder = request.ponder;
-    let ended = run_on_slots(
+    run_on_slots(
         &mut state,
         slots,
         |state| {
@@ -451,12 +451,7 @@ pub async fn run_tournament(
         |error| TournamentRunError::Worker(error.to_string()),
     )
     .await?;
-    let TournamentLoop {
-        mut games,
-        infrastructure_error,
-        ..
-    } = state;
-    let cancelled = ended == SlotsEnded::Abandoned;
+    let TournamentLoop { mut games, .. } = state;
     if let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }
@@ -469,15 +464,13 @@ pub async fn run_tournament(
         .iter()
         .filter(|game| matches!(game.fault, Some(GameFault::Infrastructure { .. })))
         .count() as u32;
-    let status = if infrastructure_error || infrastructure_faults > 0 {
-        TournamentRunStatus::InfrastructureError
-    } else if engine_faults > request.max_engine_faults {
-        TournamentRunStatus::Invalid
-    } else if cancelled || request.cancellation.stopping() {
-        TournamentRunStatus::Cancelled
-    } else {
-        TournamentRunStatus::Completed
-    };
+    let status = tournament_status(
+        infrastructure_faults,
+        engine_faults > request.max_engine_faults,
+        request.cancellation.stopping(),
+        games.len(),
+        request.plan.schedule.len(),
+    );
     let evidence = games
         .iter()
         .map(TournamentGame::evidence)
@@ -505,6 +498,27 @@ pub async fn run_tournament(
         infrastructure_faults,
         games,
     })
+}
+
+/// How a tournament that played `played` of its `scheduled` games ended.
+fn tournament_status(
+    infrastructure_faults: u32,
+    faults_exceeded: bool,
+    stopping: bool,
+    played: usize,
+    scheduled: usize,
+) -> TournamentRunStatus {
+    if infrastructure_faults > 0 {
+        TournamentRunStatus::InfrastructureError
+    } else if faults_exceeded {
+        TournamentRunStatus::Invalid
+    } else if stopping && played < scheduled {
+        // As in a match, a stop is only a stop when it left work undone:
+        // games abandoned, or never launched.
+        TournamentRunStatus::Cancelled
+    } else {
+        TournamentRunStatus::Completed
+    }
 }
 
 #[cfg(test)]
@@ -538,6 +552,19 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_stop_that_left_no_game_undone_is_a_completed_tournament() {
+        use TournamentRunStatus::{Cancelled, Completed, InfrastructureError, Invalid};
+        // The interrupt arrived while the last game was being joined.
+        assert_eq!(tournament_status(0, false, true, 6, 6), Completed);
+        assert_eq!(tournament_status(0, false, true, 5, 6), Cancelled);
+        assert_eq!(tournament_status(0, false, false, 6, 6), Completed);
+        // A fault outranks the stop: an infrastructure failure first, then
+        // an exceeded allowance.
+        assert_eq!(tournament_status(1, true, true, 5, 6), InfrastructureError);
+        assert_eq!(tournament_status(0, true, true, 5, 6), Invalid);
     }
 
     /// A tournament encounter is the pair, whatever its length: one game per

@@ -1735,7 +1735,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 14 | — |
 | 15 | — |
 | 3 | — |
 | 4 | — |
@@ -2407,7 +2406,8 @@ Facts from those phases that still govern new work:
     run is `cancelled`, exit 6, with only the committed iterations' games in
     the journal, and resumes to the uninterrupted run's iterations and
     centres, on synthetic games whose results move them.
-- **14 A tournament stopped on its last game is `completed` — `I1`.** Found
+- **14 A tournament stopped on its last game is `completed` — `I1`, DONE
+  2026-12-14.** Found
   in step 2, taken by the maintainer on 2026-11-22. An interrupt that
   arrives while a tournament's last game is being joined reports it
   `cancelled`, with exit 6, although every game was played; `match` and
@@ -2415,7 +2415,11 @@ Facts from those phases that still govern new work:
   when it left work undone). The tournament takes the same rule: `cancelled`
   only when games were abandoned or the stop left games of the schedule
   unplayed. Tests: the status rule on its own, every game played under a
-  stop giving `completed` and one game short giving `cancelled`.
+  stop giving `completed` and one game short giving `cancelled`. Done:
+  `tournament_status` in `tournament_driver.rs` holds the rule with its unit
+  test, faults outranking a stop as in `match_status`; `stop_boundaries.rs`
+  stops a whole tournament on its last game, which is `completed` with
+  exit 0.
 - **15 `spsa` totals every fault class — `I1`.** Found in step 2, taken by
   the maintainer on 2026-11-22. The SPSA observer adds an iteration's
   faults to the run's field by field and leaves out `infrastructure`, which
