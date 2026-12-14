@@ -46,8 +46,9 @@ colosseum-cli tournament run \
 ```
 
 The time-control choices are `--movetime-ms`, `--base-ms` with optional
-`--increment-ms`, `--nodes`, or `--depth`; when omitted the default is
-`3+0.03`. Draw, resignation and maximum-move adjudication are off unless
+`--increment-ms` and `--moves-per-period`, `--nodes`, or `--depth`; when
+omitted the default is `3+0.03`. `--moves-per-period 40 --base-ms 10000` is 40
+moves in 10 seconds, repeating, as in [fixed matches](match.md). Draw, resignation and maximum-move adjudication are off unless
 requested and use the same enabling flags, parameters and refusals as fixed
 matches. The opening book is optional. Its order, start, PGN ply count and seed have the same meaning as in
 the match runner.

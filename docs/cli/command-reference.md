@@ -159,6 +159,9 @@ Options:
       --a-increment-ms <A_INCREMENT_MS>
 
 
+      --a-moves-per-period <MOVES>
+          Add the base time again after every this many of engine A's moves. 40 with `--a-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
+
       --a-nodes <A_NODES>
 
 
@@ -197,6 +200,9 @@ Options:
 
       --b-increment-ms <B_INCREMENT_MS>
 
+
+      --b-moves-per-period <MOVES>
+          Add the base time again after every this many of engine B's moves. 40 with `--b-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
 
       --b-nodes <B_NODES>
 
@@ -410,6 +416,9 @@ Options:
       --a-increment-ms <A_INCREMENT_MS>
 
 
+      --a-moves-per-period <MOVES>
+          Add the base time again after every this many of engine A's moves. 40 with `--a-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
+
       --a-nodes <A_NODES>
 
 
@@ -448,6 +457,9 @@ Options:
 
       --b-increment-ms <B_INCREMENT_MS>
 
+
+      --b-moves-per-period <MOVES>
+          Add the base time again after every this many of engine B's moves. 40 with `--b-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
 
       --b-nodes <B_NODES>
 
@@ -650,6 +662,9 @@ Options:
 
       --increment-ms <INCREMENT_MS>
 
+
+      --moves-per-period <MOVES>
+          Add the base time again after every this many of an engine's moves. 40 with `--base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
 
       --nodes <NODES>
 
@@ -1175,6 +1190,9 @@ Options:
       --a-increment-ms <A_INCREMENT_MS>
 
 
+      --a-moves-per-period <MOVES>
+          Add the base time again after every this many of engine A's moves. 40 with `--a-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
+
       --a-nodes <A_NODES>
 
 
@@ -1213,6 +1231,9 @@ Options:
 
       --b-increment-ms <B_INCREMENT_MS>
 
+
+      --b-moves-per-period <MOVES>
+          Add the base time again after every this many of engine B's moves. 40 with `--b-base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
 
       --b-nodes <B_NODES>
 
@@ -2144,6 +2165,9 @@ Options:
 
       --increment-ms <INCREMENT_MS>
 
+
+      --moves-per-period <MOVES>
+          Add the base time again after every this many of an engine's moves. 40 with `--base-ms 10000` is 40 moves in 10 seconds, repeating; time left over carries into the next period
 
       --nodes <NODES>
 

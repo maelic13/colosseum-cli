@@ -5,8 +5,9 @@
 //! they share, under the same names.
 
 use crate::composition::shared::{
-    BookOrderArg, MatchConditions, configure_ponder, read_stored_seed, resolve_master_seed,
-    resolve_placement, resolve_slot_allocation, resolve_time_control, validate_ponder,
+    BookOrderArg, MatchConditions, TimeControlFlags, configure_ponder, read_stored_seed,
+    resolve_master_seed, resolve_placement, resolve_slot_allocation, resolve_time_control,
+    validate_ponder,
 };
 use crate::{EngineArgs, match_runner};
 use std::path::{Path, PathBuf};
@@ -175,21 +176,27 @@ impl MatchConditions {
     > {
         let a = resolve_time_control(
             "engine A",
-            self.a_movetime_ms,
-            self.a_base_ms,
-            self.a_increment_ms,
-            self.a_nodes,
-            self.a_depth,
-            self.a_margin_ms,
+            TimeControlFlags {
+                movetime_ms: self.a_movetime_ms,
+                base_ms: self.a_base_ms,
+                increment_ms: self.a_increment_ms,
+                moves_per_period: self.a_moves_per_period,
+                nodes: self.a_nodes,
+                depth: self.a_depth,
+                margin_ms: self.a_margin_ms,
+            },
         )?;
         let b = resolve_time_control(
             "engine B",
-            self.b_movetime_ms,
-            self.b_base_ms,
-            self.b_increment_ms,
-            self.b_nodes,
-            self.b_depth,
-            self.b_margin_ms,
+            TimeControlFlags {
+                movetime_ms: self.b_movetime_ms,
+                base_ms: self.b_base_ms,
+                increment_ms: self.b_increment_ms,
+                moves_per_period: self.b_moves_per_period,
+                nodes: self.b_nodes,
+                depth: self.b_depth,
+                margin_ms: self.b_margin_ms,
+            },
         )?;
         validate_ponder(self.ponder, &[a, b])?;
         Ok((a, b))

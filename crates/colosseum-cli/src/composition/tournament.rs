@@ -22,9 +22,9 @@ use crate::composition::durable::{
     log_stop, open_run, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
-    BookOrderArg, MachineOutput, configure_ponder, forfeit_allowance, parse_indexed_values,
-    print_json, print_output, publish_progress, resolve_time_control, validate_ponder,
-    with_header_tags,
+    BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
+    parse_indexed_values, print_json, print_output, publish_progress, resolve_time_control,
+    validate_ponder, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
@@ -126,6 +126,11 @@ pub(crate) struct TournamentRunCommand {
     pub(crate) base_ms: Option<u64>,
     #[arg(long)]
     pub(crate) increment_ms: Option<u64>,
+    /// Add the base time again after every this many of an engine's moves.
+    /// 40 with `--base-ms 10000` is 40 moves in 10 seconds, repeating;
+    /// time left over carries into the next period.
+    #[arg(long, value_name = "MOVES", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) moves_per_period: Option<u32>,
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) nodes: Option<u64>,
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
@@ -733,12 +738,15 @@ fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTourname
     }
     let time_control = resolve_time_control(
         "tournament",
-        command.movetime_ms,
-        command.base_ms,
-        command.increment_ms,
-        command.nodes,
-        command.depth,
-        command.margin_ms,
+        TimeControlFlags {
+            movetime_ms: command.movetime_ms,
+            base_ms: command.base_ms,
+            increment_ms: command.increment_ms,
+            moves_per_period: command.moves_per_period,
+            nodes: command.nodes,
+            depth: command.depth,
+            margin_ms: command.margin_ms,
+        },
     )?;
     validate_ponder(command.ponder, &[time_control])?;
     let adjudication = shared.adjudication();

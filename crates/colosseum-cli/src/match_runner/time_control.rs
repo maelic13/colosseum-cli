@@ -31,6 +31,7 @@ impl Default for ConfiguredTimeControl {
 }
 
 impl ConfiguredTimeControl {
+    /// The control as a forfeit's forensic names it, in milliseconds.
     pub(super) fn label(self) -> String {
         match self.control {
             TimeControl::PerMove { ms } => format!("movetime/{ms}ms"),
@@ -40,6 +41,16 @@ impl ConfiguredTimeControl {
             }
             TimeControl::Nodes { nodes } => format!("nodes/{nodes}"),
             TimeControl::Depth { depth } => format!("depth/{depth}"),
+            TimeControl::MovesPerPeriod {
+                moves,
+                period_ms,
+                inc_ms: 0,
+            } => format!("{moves}/{period_ms}ms"),
+            TimeControl::MovesPerPeriod {
+                moves,
+                period_ms,
+                inc_ms,
+            } => format!("{moves}/{period_ms}ms+{inc_ms}ms"),
         }
     }
 }

@@ -164,6 +164,8 @@ pub struct GameSpec {
     pub opening_moves: Vec<String>,
     pub white_time_control: TimeControl,
     pub black_time_control: TimeControl,
+    /// Both controls as the forensics name them. The PGN derives its tags
+    /// from the controls themselves.
     pub time_control_label: String,
     pub adjudication: AdjudicationConfig,
     /// Drive the UCI ponder protocol: engines think on the opponent's time
@@ -889,7 +891,11 @@ async fn play(
             .and_then(colosseum_uci::SearchTiming::overhead_ns)
             .map(round_ns_to_ms);
         if let Some(timing) = timing {
-            round_trips[color_idx(mover)].record(san_moves.len() + 1, timing);
+            let movestogo = match limits {
+                GoLimits::Clock { movestogo, .. } => movestogo,
+                _ => None,
+            };
+            round_trips[color_idx(mover)].record(san_moves.len() + 1, timing, movestogo);
         }
 
         let output = match search {
@@ -1315,6 +1321,9 @@ fn incident_report(
 struct Clocks {
     white: Duration,
     black: Duration,
+    /// The moves each side, White first, has made on its clock: book moves
+    /// are not among them.
+    played: [u32; 2],
 }
 
 /// Remaining clock in ms for the live view; `None` for non-clock controls.
@@ -1343,6 +1352,7 @@ impl Clocks {
         Self {
             white: white_tc.initial_clock().unwrap_or(Duration::ZERO),
             black: black_tc.initial_clock().unwrap_or(Duration::ZERO),
+            played: [0, 0],
         }
     }
 
@@ -1354,7 +1364,8 @@ impl Clocks {
     }
 
     /// Accept exactly at the budget-plus-margin boundary. For clock controls,
-    /// deduct elapsed before crediting increment: max(0, R-E)+I.
+    /// deduct elapsed before crediting the increment, and the next period's
+    /// time when the move completed one: max(0, R-E)+I+P.
     fn accept_and_charge(
         &mut self,
         tc: &TimeControl,
@@ -1364,21 +1375,23 @@ impl Clocks {
     ) -> bool {
         let budget = match tc {
             TimeControl::PerMove { ms } => Some(Duration::from_millis(*ms)),
-            TimeControl::SuddenDeath { .. } | TimeControl::Increment { .. } => {
-                Some(self.remaining(side))
-            }
+            TimeControl::SuddenDeath { .. }
+            | TimeControl::Increment { .. }
+            | TimeControl::MovesPerPeriod { .. } => Some(self.remaining(side)),
             TimeControl::Nodes { .. } | TimeControl::Depth { .. } => None,
         };
         if budget.is_some_and(|budget| used > budget.saturating_add(margin)) {
             return false;
         }
         if tc.is_clock() {
-            let increment = tc.increment();
+            let played = &mut self.played[color_idx(side)];
+            *played += 1;
+            let credit = tc.credit_after(*played);
             let clock = match side {
                 Color::White => &mut self.white,
                 Color::Black => &mut self.black,
             };
-            *clock = clock.saturating_sub(used).saturating_add(increment);
+            *clock = clock.saturating_sub(used).saturating_add(credit);
         }
         true
     }
@@ -1388,7 +1401,8 @@ impl Clocks {
 ///
 /// The mover's own control decides the kind of limit. On a clock, each side's
 /// remaining time and increment come from that side's own control, so with
-/// unequal clocks the mover is told its opponent's real increment.
+/// unequal clocks the mover is told its opponent's real increment. The moves
+/// to go are the mover's own, whatever its opponent's clock does.
 fn move_limits(
     white_tc: &TimeControl,
     black_tc: &TimeControl,
@@ -1405,12 +1419,15 @@ fn move_limits(
             let mt = Duration::from_millis(*ms);
             (GoLimits::MoveTime(mt), mt + tolerance)
         }
-        TimeControl::SuddenDeath { .. } | TimeControl::Increment { .. } => {
+        TimeControl::SuddenDeath { .. }
+        | TimeControl::Increment { .. }
+        | TimeControl::MovesPerPeriod { .. } => {
             let limits = GoLimits::Clock {
                 wtime: clocks.white,
                 btime: clocks.black,
                 winc: white_tc.increment(),
                 binc: black_tc.increment(),
+                movestogo: tc.moves_to_go(clocks.played[color_idx(mover)]),
             };
             // The mover must answer within their remaining time (plus IO grace).
             (limits, clocks.remaining(mover) + tolerance)
@@ -1757,7 +1774,8 @@ fn render_pgn(
         white: spec.white.name.clone(),
         black: spec.black.name.clone(),
         result,
-        time_control: spec.time_control_label.clone(),
+        time_controls: [&spec.white_time_control, &spec.black_time_control]
+            .map(TimeControl::pgn_value),
         termination: Some(termination),
         fen: spec.start_fen.clone(),
         opening_plies: spec.opening_moves.len() as u32,
@@ -1769,6 +1787,12 @@ fn render_pgn(
         node_budgets: [&spec.white_time_control, &spec.black_time_control].map(|control| {
             match control {
                 TimeControl::Nodes { nodes } => Some(*nodes),
+                _ => None,
+            }
+        }),
+        depth_limits: [&spec.white_time_control, &spec.black_time_control].map(|control| {
+            match control {
+                TimeControl::Depth { depth } => Some(*depth),
                 _ => None,
             }
         }),
@@ -1856,6 +1880,7 @@ mod tests {
                 btime: Duration::from_millis(1000),
                 winc: Duration::ZERO,
                 binc: Duration::ZERO,
+                movestogo: None,
             }
         );
         assert_eq!(deadline, Duration::from_millis(1050));
@@ -1897,6 +1922,7 @@ mod tests {
             btime: Duration::from_millis(11_270),
             winc: Duration::from_millis(100),
             binc: Duration::from_millis(113),
+            movestogo: None,
         };
         // Either side to move is told both increments as they are, and its
         // deadline is its own remaining time.
@@ -1921,8 +1947,90 @@ mod tests {
                 btime: Duration::from_millis(10_000),
                 winc: Duration::from_millis(113),
                 binc: Duration::from_millis(100),
+                movestogo: None,
             }
         );
+    }
+
+    /// Ten moves in five seconds: the count runs from ten to one, and the
+    /// eleventh move has what was left plus the next five seconds.
+    #[test]
+    fn a_period_counts_down_and_its_end_adds_the_next_periods_time() {
+        let tc = TimeControl::MovesPerPeriod {
+            moves: 10.try_into().unwrap(),
+            period_ms: 5_000,
+            inc_ms: 0,
+        };
+        let mut clocks = Clocks::new(&tc, &tc);
+        for played in 0..10_u32 {
+            for side in [Color::White, Color::Black] {
+                let remaining = Duration::from_millis(5_000 - 400 * u64::from(played));
+                let (limits, deadline) = move_limits(&tc, &tc, &clocks, side, TOL);
+                let GoLimits::Clock { movestogo, .. } = limits else {
+                    panic!("{limits:?}");
+                };
+                assert_eq!(movestogo, Some(10 - played));
+                assert_eq!(deadline, remaining + TOL);
+                assert!(clocks.accept_and_charge(&tc, side, Duration::from_millis(400), TOL));
+            }
+        }
+        let (limits, _) = move_limits(&tc, &tc, &clocks, Color::White, TOL);
+        assert_eq!(
+            limits,
+            GoLimits::Clock {
+                wtime: Duration::from_millis(6_000),
+                btime: Duration::from_millis(6_000),
+                winc: Duration::ZERO,
+                binc: Duration::ZERO,
+                movestogo: Some(10),
+            }
+        );
+    }
+
+    /// The period's time is earned by completing the period in time: a move
+    /// that overruns it forfeits with nothing added.
+    #[test]
+    fn running_out_on_the_move_that_completes_a_period_forfeits() {
+        let tc = TimeControl::MovesPerPeriod {
+            moves: 2.try_into().unwrap(),
+            period_ms: 1_000,
+            inc_ms: 100,
+        };
+        let mut clocks = Clocks::new(&tc, &tc);
+        assert!(clocks.accept_and_charge(&tc, Color::White, Duration::from_millis(600), TOL));
+        assert_eq!(clocks.white, Duration::from_millis(500));
+        assert!(!clocks.accept_and_charge(&tc, Color::White, Duration::from_millis(551), TOL));
+        assert_eq!(clocks.white, Duration::from_millis(500));
+        // At the margin it is accepted: nothing left, then the increment and
+        // the next period.
+        assert!(clocks.accept_and_charge(&tc, Color::White, Duration::from_millis(550), TOL));
+        assert_eq!(clocks.white, Duration::from_millis(1_100));
+        assert_eq!(clocks.black, Duration::from_millis(1_000));
+    }
+
+    /// Only a mover whose own clock runs in periods is told moves to go.
+    #[test]
+    fn moves_to_go_is_the_movers_own() {
+        let white = TimeControl::MovesPerPeriod {
+            moves: 40.try_into().unwrap(),
+            period_ms: 10_000,
+            inc_ms: 0,
+        };
+        let black = TimeControl::Increment {
+            base_ms: 3_000,
+            inc_ms: 30,
+        };
+        let clocks = Clocks::new(&white, &black);
+        let go = |mover| {
+            move_limits(&white, &black, &clocks, mover, TOL)
+                .0
+                .to_command()
+        };
+        assert_eq!(
+            go(Color::White),
+            "go wtime 10000 btime 3000 winc 0 binc 30 movestogo 40"
+        );
+        assert_eq!(go(Color::Black), "go wtime 10000 btime 3000 winc 0 binc 30");
     }
 
     #[test]

@@ -56,6 +56,11 @@ pub(crate) struct MatchConditions {
     pub(crate) a_base_ms: Option<u64>,
     #[arg(long = "a-increment-ms")]
     pub(crate) a_increment_ms: Option<u64>,
+    /// Add the base time again after every this many of engine A's moves.
+    /// 40 with `--a-base-ms 10000` is 40 moves in 10 seconds, repeating;
+    /// time left over carries into the next period.
+    #[arg(long = "a-moves-per-period", value_name = "MOVES", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) a_moves_per_period: Option<u32>,
     #[arg(long = "a-nodes", value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) a_nodes: Option<u64>,
     #[arg(long = "a-depth", value_parser = clap::value_parser!(u32).range(1..))]
@@ -83,6 +88,11 @@ pub(crate) struct MatchConditions {
     pub(crate) b_base_ms: Option<u64>,
     #[arg(long = "b-increment-ms")]
     pub(crate) b_increment_ms: Option<u64>,
+    /// Add the base time again after every this many of engine B's moves.
+    /// 40 with `--b-base-ms 10000` is 40 moves in 10 seconds, repeating;
+    /// time left over carries into the next period.
+    #[arg(long = "b-moves-per-period", value_name = "MOVES", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) b_moves_per_period: Option<u32>,
     #[arg(long = "b-nodes", value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) b_nodes: Option<u64>,
     #[arg(long = "b-depth", value_parser = clap::value_parser!(u32).range(1..))]
@@ -582,15 +592,32 @@ pub(crate) fn resolve_placement(
     }
 }
 
+/// One side's time-control flags, under whichever names its command gives
+/// them.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct TimeControlFlags {
+    pub(crate) movetime_ms: Option<u64>,
+    pub(crate) base_ms: Option<u64>,
+    pub(crate) increment_ms: Option<u64>,
+    pub(crate) moves_per_period: Option<u32>,
+    pub(crate) nodes: Option<u64>,
+    pub(crate) depth: Option<u32>,
+    pub(crate) margin_ms: u64,
+}
+
 pub(crate) fn resolve_time_control(
     side: &str,
-    movetime_ms: Option<u64>,
-    base_ms: Option<u64>,
-    increment_ms: Option<u64>,
-    nodes: Option<u64>,
-    depth: Option<u32>,
-    margin_ms: u64,
+    flags: TimeControlFlags,
 ) -> Result<match_runner::ConfiguredTimeControl, String> {
+    let TimeControlFlags {
+        movetime_ms,
+        base_ms,
+        increment_ms,
+        moves_per_period,
+        nodes,
+        depth,
+        margin_ms,
+    } = flags;
     let selected = usize::from(movetime_ms.is_some())
         + usize::from(base_ms.is_some())
         + usize::from(nodes.is_some())
@@ -603,12 +630,21 @@ pub(crate) fn resolve_time_control(
     if increment_ms.is_some() && base_ms.is_none() {
         return Err(format!("{side} increment requires a base time"));
     }
+    if moves_per_period.is_some() && base_ms.is_none() {
+        return Err(format!("{side} moves per period requires a base time"));
+    }
     let control = if let Some(ms) = movetime_ms {
         TimeControl::PerMove { ms }
     } else if let Some(base_ms) = base_ms {
-        match increment_ms {
-            Some(inc_ms) => TimeControl::Increment { base_ms, inc_ms },
-            None => TimeControl::SuddenDeath { base_ms },
+        match (moves_per_period, increment_ms) {
+            (Some(moves), increment_ms) => TimeControl::MovesPerPeriod {
+                moves: std::num::NonZeroU32::new(moves)
+                    .ok_or_else(|| format!("{side} moves per period must be at least one"))?,
+                period_ms: base_ms,
+                inc_ms: increment_ms.unwrap_or(0),
+            },
+            (None, Some(inc_ms)) => TimeControl::Increment { base_ms, inc_ms },
+            (None, None) => TimeControl::SuddenDeath { base_ms },
         }
     } else if let Some(nodes) = nodes {
         TimeControl::Nodes { nodes }

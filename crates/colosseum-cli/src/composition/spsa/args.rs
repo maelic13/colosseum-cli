@@ -185,6 +185,11 @@ pub(crate) struct SpsaConditions {
     pub(crate) base_ms: Option<u64>,
     #[arg(long)]
     pub(crate) increment_ms: Option<u64>,
+    /// Add the base time again after every this many of an engine's moves.
+    /// 40 with `--base-ms 10000` is 40 moves in 10 seconds, repeating;
+    /// time left over carries into the next period.
+    #[arg(long, value_name = "MOVES", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) moves_per_period: Option<u32>,
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) nodes: Option<u64>,
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]

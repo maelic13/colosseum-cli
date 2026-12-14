@@ -101,7 +101,8 @@ standings and pairs — which the console report names rather than prints, and
 `failed-games/` keeps a forensic of every abnormal game: the round-trip stamps
 of each side's last five searches — when `go` was written, when the first and
 last `info` arrived with the time the engine reported, when `bestmove` arrived
-and when the game task took it, the overhead and the deadline — then the UCI
+and when the game task took it, the overhead, the deadline and, on a clock with
+periods, the `movestogo` it was sent — then the UCI
 traffic and stderr. When a search misses its deadline the harness waits up to
 one more second, only to time its `bestmove`; the forensic marks that late
 answer with `!`, or prints `never`.

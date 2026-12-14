@@ -139,7 +139,10 @@ pub struct PgnTags {
     pub white: String,
     pub black: String,
     pub result: GameResult,
-    pub time_control: String,
+    /// The controls, White's then Black's, as `TimeControl` values: one
+    /// `TimeControl` tag when they are the same, else `WhiteTimeControl` and
+    /// `BlackTimeControl`. Empty when not known, which writes no tag.
+    pub time_controls: [String; 2],
     pub termination: Option<Termination>,
     /// Set for non-standard start positions (adds `SetUp`/`FEN` tags).
     pub fen: Option<String>,
@@ -155,6 +158,9 @@ pub struct PgnTags {
     /// fixed node count: with the per-move `n=`, they say which moves
     /// searched past the budget.
     pub node_budgets: [Option<u64>; 2],
+    /// The depths, White's then Black's, of a side whose control is a fixed
+    /// depth: like a node budget, its time control does not say it.
+    pub depth_limits: [Option<u32>; 2],
     /// The CPU slot the game ran on, counting from zero.
     pub slot: Option<usize>,
     /// The search that lost on time without playing a move, written as a
@@ -182,8 +188,16 @@ pub fn build_pgn(tags: &PgnTags, san_moves: &[String], annotations: &[MoveAnnota
     tag("White", &tags.white);
     tag("Black", &tags.black);
     tag("Result", tags.result.pgn());
-    if !tags.time_control.is_empty() {
-        tag("TimeControl", &tags.time_control);
+    let [white, black] = &tags.time_controls;
+    let controls = if white == black {
+        vec![("TimeControl", white)]
+    } else {
+        vec![("WhiteTimeControl", white), ("BlackTimeControl", black)]
+    };
+    for (key, value) in controls {
+        if !value.is_empty() {
+            tag(key, value);
+        }
     }
     if let Some(term) = tags.termination {
         tag("Termination", termination_tag(term));
@@ -213,6 +227,12 @@ pub fn build_pgn(tags: &PgnTags, san_moves: &[String], annotations: &[MoveAnnota
     }
     if let Some(nodes) = tags.node_budgets[1] {
         tag("BlackNodeBudget", &nodes.to_string());
+    }
+    if let Some(depth) = tags.depth_limits[0] {
+        tag("WhiteDepthLimit", &depth.to_string());
+    }
+    if let Some(depth) = tags.depth_limits[1] {
+        tag("BlackDepthLimit", &depth.to_string());
     }
     if let Some(slot) = tags.slot {
         tag("GameSlot", &slot.to_string());
@@ -337,13 +357,14 @@ mod tests {
             white: "Stockfish".into(),
             black: "Basilisk".into(),
             result: GameResult::WhiteWin,
-            time_control: "movetime/100ms".into(),
+            time_controls: ["0.1/move".into(), "0.1/move".into()],
             termination: Some(Termination::Checkmate),
             fen: None,
             identity: None,
             opening_plies: 2,
             time_margins_ms: Some([20, 25]),
             node_budgets: [Some(5_000), None],
+            depth_limits: [None, None],
             slot: Some(3),
             forfeited_search: None,
         };
@@ -362,6 +383,44 @@ mod tests {
     }
 
     #[test]
+    fn sides_on_different_controls_are_tagged_apart() {
+        let tags = PgnTags {
+            event: "E".into(),
+            site: "?".into(),
+            date: "?".into(),
+            round: 1,
+            white: "W".into(),
+            black: "B".into(),
+            result: GameResult::Draw,
+            time_controls: ["40/10".into(), "40/10".into()],
+            termination: None,
+            fen: None,
+            opening_plies: 0,
+            identity: None,
+            time_margins_ms: None,
+            node_budgets: [None, None],
+            depth_limits: [None, Some(8)],
+            slot: None,
+            forfeited_search: None,
+        };
+        let pgn = build_pgn(&tags, &[], &[]);
+        assert!(pgn.contains("[TimeControl \"40/10\"]"), "{pgn}");
+        assert!(pgn.contains("[BlackDepthLimit \"8\"]"), "{pgn}");
+        assert!(!pgn.contains("WhiteDepthLimit"), "{pgn}");
+
+        let apart = PgnTags {
+            time_controls: ["40/10".into(), "-".into()],
+            ..tags
+        };
+        let pgn = build_pgn(&apart, &[], &[]);
+        assert!(
+            pgn.contains("[WhiteTimeControl \"40/10\"]\n[BlackTimeControl \"-\"]\n"),
+            "{pgn}"
+        );
+        assert!(!pgn.contains("[TimeControl "), "{pgn}");
+    }
+
+    #[test]
     fn fen_start_numbers_from_fullmove_and_black_first() {
         // Position after 1.e4 e5 2.Nf3 — Black to move, fullmove 2.
         let tags = PgnTags {
@@ -372,13 +431,14 @@ mod tests {
             white: "W".into(),
             black: "B".into(),
             result: GameResult::Draw,
-            time_control: String::new(),
+            time_controls: Default::default(),
             termination: None,
             fen: Some("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2".into()),
             identity: None,
             opening_plies: 0,
             time_margins_ms: None,
             node_budgets: [None, None],
+            depth_limits: [None, None],
             slot: None,
             forfeited_search: None,
         };
@@ -399,13 +459,14 @@ mod tests {
             white: "Engine \"X\"".into(),
             black: "Y".into(),
             result: GameResult::Draw,
-            time_control: String::new(),
+            time_controls: Default::default(),
             termination: None,
             fen: None,
             identity: None,
             opening_plies: 0,
             time_margins_ms: None,
             node_budgets: [None, None],
+            depth_limits: [None, None],
             slot: None,
             forfeited_search: None,
         };
@@ -427,13 +488,14 @@ mod tests {
             white: "W".into(),
             black: "B".into(),
             result: GameResult::WhiteWin,
-            time_control: String::new(),
+            time_controls: Default::default(),
             termination: Some(Termination::TimeForfeit),
             fen: None,
             identity: None,
             opening_plies: 0,
             time_margins_ms: None,
             node_budgets: [None, None],
+            depth_limits: [None, None],
             slot: None,
             forfeited_search: Some(SearchAnnotation {
                 time_ms: Some(164),
@@ -521,13 +583,14 @@ mod tests {
             white: "W".into(),
             black: "B".into(),
             result: GameResult::WhiteWin,
-            time_control: String::new(),
+            time_controls: Default::default(),
             termination: None,
             fen: None,
             identity: None,
             opening_plies: 2,
             time_margins_ms: None,
             node_budgets: [None, None],
+            depth_limits: [None, None],
             slot: None,
             forfeited_search: None,
         };

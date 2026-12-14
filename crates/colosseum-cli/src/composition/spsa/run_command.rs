@@ -20,7 +20,7 @@ use crate::composition::durable::{
     OpenedJournal, ResumeFacts, announce_resume, open_journal, publish_final, settle, with_progress,
 };
 use crate::composition::shared::{
-    MachineOutput, configure_ponder, executable_sha256, print_json, print_output,
+    MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, print_json, print_output,
     resolve_time_control, validate_ponder,
 };
 use crate::composition::spsa::{
@@ -625,12 +625,15 @@ pub(super) fn prepare_spsa(
     }
     let engine_time_control = resolve_time_control(
         "SPSA engine",
-        conditions.movetime_ms,
-        conditions.base_ms,
-        conditions.increment_ms,
-        conditions.nodes,
-        conditions.depth,
-        conditions.margin_ms,
+        TimeControlFlags {
+            movetime_ms: conditions.movetime_ms,
+            base_ms: conditions.base_ms,
+            increment_ms: conditions.increment_ms,
+            moves_per_period: conditions.moves_per_period,
+            nodes: conditions.nodes,
+            depth: conditions.depth,
+            margin_ms: conditions.margin_ms,
+        },
     )?;
     validate_ponder(conditions.ponder, &[engine_time_control])?;
     configure_ponder(&mut engine, conditions.ponder)?;

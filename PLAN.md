@@ -876,7 +876,8 @@ report an unattributable divergence.
   forfeits before receiving increment. Otherwise the move is accepted and the
   new clock is `max(0, R - E) + I`. Equality at `R + M` is accepted, avoiding a
   rounding-dependent boundary. This makes the deduction/increment order and the
-  margin interaction explicit.
+  margin interaction explicit. On a clock with periods, the move that
+  completes one also receives the next period's time, after the same check.
 - The **time margin is a forfeit tolerance only.** It never adds to the engine's
   budget and is never visible to the engine — it only prevents a marginal
   overrun from being scored as a loss. A margin that extended the budget would
@@ -1735,14 +1736,13 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 3 | — |
 | 4 | — |
 | 5 | — |
 | 6 | — |
 | 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 3–8 and 16, and the maintainer's release |
+| 9 | steps 4–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -2241,7 +2241,8 @@ Facts from those phases that still govern new work:
   comments the import rewrite had left above a `use` line are back on
   their items. The suite passes on Windows and on Linux (Ubuntu 24.04),
   debug and `ci-release`; macOS first runs in the pull request.
-- **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
+- **3 Moves-per-period time controls — `I2`, DONE 2026-12-14.** Rarog
+  request 4 (was 12.12).
   Per side, N moves in T, repeating, with an optional increment. A second
   request for it came on 2026-11-30, from a project whose engine has never
   played at CCRL's 40/15, which sends `movestogo`. Stockfish fixed time
@@ -2271,13 +2272,13 @@ Facts from those phases that still govern new work:
     standard form in seconds, as FastChess writes it (`40/10`,
     `40/10+0.1`). A forfeit's forensic in `failed-games/` shows each
     search's `movestogo` beside its clock and deadline.
-  - *Open, to settle with the maintainer before code.* Today's
-    `TimeControl` tag is not the standard form for any control (`white
-    3000ms+30ms; black 3000ms+30ms`): the standard form for a cyclic
-    control only, or for every control, which changes every run's PGN and
-    leaves two sides with different controls no standard form. And whether
-    a cyclic side may face a non-cyclic one, as today's two sides' controls
-    may differ. Outside this step: FastChess gives each side one increment
+  - *Settled with the maintainer, 2026-12-14.* The `TimeControl` tag takes
+    the standard form for every control, not only the new one, and two
+    sides whose controls differ get `WhiteTimeControl` and
+    `BlackTimeControl`, as FastChess writes them. A fixed time per move is
+    FastChess's `0.1/move`; nodes and depth are `-`, with the depth in tags
+    of its own beside the node budget's. A cyclic side may face a
+    non-cyclic one. Outside this step: FastChess gives each side one increment
     before its first move (`wtime 1050` at `4/1+0.05`) and Colosseum does
     not, for every incremental control.
 
@@ -2288,6 +2289,31 @@ Facts from those phases that still govern new work:
   run keeps its hash. Check: a fixture engine logging its `go` lines gets
   the same `movestogo` sequence from Colosseum as from FastChess at the
   same control, and the games carry the same `TimeControl` tag.
+
+  Done. `TimeControl::MovesPerPeriod` holds the rules (`moves_to_go`,
+  `credit_after`, `pgn_value`), the runner's clocks count each side's
+  accepted moves, and `resolve_time_control` takes one struct of flags.
+  - Tests: the count, the carry-over and the forfeit on a period's last
+    move in `time.rs` and `runner.rs`; `tests/cli/moves_per_period.rs` reads
+    every `go` from the engines' logs at `10/5`, plays a cyclic side against
+    an incremental one in both colours, forfeits a period's last move and
+    reads its forensic, and takes the flags in every game-playing command
+    and a run file.
+  - Existing configurations: the golden dry runs, hashes included, are
+    unchanged. The golden run directories differ only in the `TimeControl`
+    tag and the new depth tags.
+  - FastChess 1.8.0-alpha, the fixture logging its `go` lines, twelve moves
+    a side at `10/5`, `40/10+0.1` and `4/1+0.05`: both engines' `movestogo`
+    sequences and the games' `TimeControl` tags are the same. The clocks
+    differ by the increment FastChess gives before the first move, as noted
+    above.
+  - The `go` of every existing control is unchanged, so the parity matrix,
+    which plays depth 1, has nothing new to compare; the oracle replay is
+    the required suite's statistics fixtures.
+  - Outside this repository: Basilisk's `replay_games.py` parses only the
+    old tag and needs the new form before it reads a 0.6.0 PGN. Its
+    `loss_by_cell.py` and Rarog's `loss_table.py` read both forms, but not
+    sides with different controls.
 - **4 SPSA without an iteration barrier — `R2`, then `I2`.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's

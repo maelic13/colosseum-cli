@@ -35,11 +35,21 @@ Each side has an independent time control. Select at most one mode per side:
 | Time per move | `--a-movetime-ms N` | `--b-movetime-ms N` |
 | Sudden death | `--a-base-ms N` | `--b-base-ms N` |
 | Base plus increment | `--a-base-ms N --a-increment-ms I` | `--b-base-ms N --b-increment-ms I` |
+| Moves per period | `--a-moves-per-period M --a-base-ms N` | `--b-moves-per-period M --b-base-ms N` |
 | Fixed nodes | `--a-nodes N` | `--b-nodes N` |
 | Fixed depth | `--a-depth N` | `--b-depth N` |
 
 Every `go` on a clock tells the engine both sides' own time and increment:
 `wtime` and `winc` from White's control, `btime` and `binc` from Black's.
+
+`--a-moves-per-period 40 --a-base-ms 10000` gives engine A 40 moves in 10
+seconds, repeating: after every 40 of its moves the base time is added to
+whatever it has left. `--a-increment-ms` adds an increment after each move as
+well. Every `go` then carries `movestogo`, the engine's own moves left in its
+current period, counting the one it is about to make: 40 down to 1, then 40
+again. Book moves are not counted. A move that overruns the clock forfeits even
+if it would have completed the period. The two sides may differ here too: an
+engine without periods is not sent `movestogo`.
 
 With no selection, that side uses `3000 ms + 30 ms` per move. The per-side
 `--a-margin-ms` and `--b-margin-ms` values are forfeit tolerances only; they are
@@ -146,8 +156,16 @@ fields when the engine reported them, or `{forfeit}` when no answer came. The
 `WhiteTimeMarginMs` and `BlackTimeMarginMs` tags name each side's time margin,
 so a PGN alone says how close each move's overhead came to a forfeit;
 `WhiteNodeBudget` and `BlackNodeBudget` name the node budget of a side with a
-fixed node count, so it says which moves searched past it; and
+fixed node count, so it says which moves searched past it; `WhiteDepthLimit`
+and `BlackDepthLimit` name the depth of a side with a fixed depth; and
 `GameSlot` names the CPU slot the game ran on, counting from zero.
+
+The `TimeControl` tag is in the PGN standard's form, in seconds: `3+0.03`,
+`300`, or `40/10` for 40 moves in 10 seconds (`40/10+0.1` with an increment).
+The standard has no form for a fixed time per move, which is written
+`0.1/move`, and a side limited by nodes or depth has no time control, `-`. When
+the sides' controls differ, the game has `WhiteTimeControl` and
+`BlackTimeControl` in place of `TimeControl`.
 
 The writer form is versioned and every run record names the version it used, so
 a PGN read months later can be interpreted against the exact form that produced
