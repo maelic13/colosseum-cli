@@ -1,0 +1,184 @@
+{
+  "args": [
+    "spsa",
+    "cand",
+    "--tune",
+    "tune.toml",
+    "--r-end",
+    "0.002",
+    "--seed",
+    "7",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "spsa",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "cand",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      }
+    ],
+    "rail_warnings": [],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": null,
+        "max_moves": null,
+        "resign": null
+      },
+      "command": "spsa",
+      "engine": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/cand",
+        "label": null,
+        "options": {},
+        "working_directory": null
+      },
+      "engine_processes": "per-slot",
+      "engine_sha256": "computed-and-checked-before-live-launch",
+      "engine_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 3000,
+            "inc_ms": 30
+          }
+        },
+        "margin_ms": 20
+      },
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 1,
+        "hash_memory": {
+          "engine_a_hash_mb": 1024,
+          "engine_b_hash_mb": 1024,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": 2048,
+          "trusted_budget_mb": null
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          }
+        ]
+      },
+      "fault_policy": {
+        "max_engine_faults": 3,
+        "max_time_losses": 3,
+        "rate": {
+          "engine_faults": true,
+          "per_mille": 5,
+          "time_losses": true
+        }
+      },
+      "final_window_percent": null,
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "openings": {
+        "mode": "startpos",
+        "warning": "no opening book: every game starts from startpos; opening diversity is absent"
+      },
+      "ponder": false,
+      "r_end": 0.002,
+      "schedule": {
+        "knobs": [
+          {
+            "a0": 0.3539875371,
+            "c0": 2.383937913,
+            "c_end": 1.0,
+            "max": 1024,
+            "min": 1,
+            "name": "Hash"
+          }
+        ],
+        "perturbations": {
+          "algorithm": "chacha12-64-bit-counter-zero-stream-v1",
+          "bytes_per_draw": 8,
+          "derivation": "sha256-colosseum-rng-v1",
+          "draw_order": "iteration-major-knob-order",
+          "master_seed": 7,
+          "sampler": "rademacher-minus-one-plus-one-v1",
+          "stream_name": "spsa-perturbations",
+          "stream_seed_sha256": "ef7e9b152af03e53f9a049707f1771ae3533eef1623116b2c1d5193815c0b4e5",
+          "u64_sampling": "little-endian-u64-rejection-v1"
+        },
+        "r_end": 0.002,
+        "rng_version": 1,
+        "schedule": {
+          "alpha": 0.601,
+          "gamma": 0.102,
+          "iterations": 5000,
+          "stability_constant": 500.0
+        },
+        "schema_version": 2
+      },
+      "schema_version": 1,
+      "settings": {
+        "games_per_iteration": 32,
+        "iterations": 5000
+      },
+      "stats_version": 1,
+      "tune": {
+        "live_schema": "verified-before-game-launch",
+        "parameters": [
+          {
+            "c_end": 1.0,
+            "initial": 16,
+            "max": 1024,
+            "min": 1,
+            "name": "Hash"
+          }
+        ],
+        "path": "<root>/tune.toml"
+      }
+    },
+    "type": "dry-run",
+    "wave_shape": {
+      "expected_occupancy": 1.0,
+      "games_in_last_wave": 1,
+      "games_per_iteration": 32,
+      "games_per_wave": 1,
+      "slots": 1,
+      "slots_idle_in_last_wave": 0,
+      "waves_per_iteration": 32
+    }
+  }
+}

@@ -30,8 +30,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::RunDirectory;
+use crate::digest::hex;
 use crate::journal::{
-    GameRecord, JOURNAL_FILE, JournalAnchor, JournalResume, PGN_FILE, PgnSpan, encode_line, hex,
+    GameRecord, JOURNAL_FILE, JournalAnchor, JournalResume, PGN_FILE, PgnSpan, encode_line,
 };
 use crate::progress::RunClock;
 
@@ -137,12 +138,6 @@ impl RunWriter {
     pub fn on_clock(mut self, clock: RunClock) -> Self {
         self.clock = clock;
         self
-    }
-
-    /// The run's clock.
-    #[must_use]
-    pub fn clock(&self) -> RunClock {
-        self.clock
     }
 
     /// The run directory this writer writes.

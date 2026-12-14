@@ -39,13 +39,17 @@ not part of runner semantics.
 
 <cutechess-cli> -engine cmd=<engine> name=A -engine cmd=<engine> name=B -each proto=uci tc=inf depth=1 -rounds 4 -games 2 -repeat -concurrency 1 -draw movenumber=5 movecount=2 score=10000 -ratinginterval 8
 
-<colosseum-cli> sprt <engine> <engine> --max-pairs 4 --preset gainer --a-depth 1 --b-depth 1 --draw-adjudication --draw-move 5 --draw-moves 2 --draw-score-cp 10000 --dir <run-dir> --json --seed 123 --placement off
+<colosseum-cli> sprt <engine> <engine> --max-pairs 4 --model normalized --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --a-depth 1 --b-depth 1 --draw-adjudication --draw-move 5 --draw-moves 2 --draw-score-cp 10000 --dir <run-dir> --json --seed 123 --placement off
 ```
 
 ### Repeating this comparison
 
 Run the commands exactly as written; they are the commands that run, against
-the binaries the table above names. The Colosseum one carries
+the binaries the table above names. The 2026-09-22 run named its SPRT design
+`--preset gainer`; the presets were removed in requests step 1 (2026-11-20),
+so the command above writes out the values the preset stood for — normalized
+Elo, nElo [0, 5], alpha and beta 0.05 — and is the same test. The Colosseum
+one carries
 `--draw-adjudication` because adjudication is off unless asked for; the
 2026-08-03 run used the same arguments without that flag, which then enabled
 adjudication implicitly. The record was repaired on 2026-09-21 and re-recorded
@@ -72,6 +76,26 @@ Two differences are expected and are not parity failures:
 - The all-draw sample has zero variance. External display of NaN/infinity and
   Colosseum's typed unavailability are presentation differences, not finite
   statistics to compare.
+
+## Repeated for requests step 2, 2026-11-22
+
+The refactor of `colosseum-cli` (requests step 2) was checked against this
+matrix on the maintainer's Windows 11 Pro development machine, where FastChess
+1.8.0-alpha (the hash above) is installed but neither Cute Chess nor the
+recorded Rarog 2.3.1 build is. Every arm used Rarog 2.3.2 (SHA-256
+`b6c4bd19…`), which the early draw rule makes immaterial.
+
+- FastChess, run as written: the transcript is the recorded one, byte for
+  byte once its Windows line endings and one trailing blank line are
+  removed, as the committed copy has them.
+- Colosseum, with the repeat command above, built from the source before the
+  refactor (`56f14ea`) and after it, each run in the same directory: exit 4,
+  `inconclusive`, eight adjudicated draws in four complete pairs,
+  pentanomial `[0, 0, 4, 0, 0]`, zero faults. The two run directories and
+  outputs are identical except for timing: elapsed times and the games-per-hour
+  rate.
+- Cute Chess was not run. Its transcript does not depend on Colosseum, and the
+  Colosseum arm it is compared with did not move.
 
 The exact evidence, hashes, commands and exclusions live in
 [`docs/fixtures/phase8/parity.json`](../fixtures/phase8/parity.json). The

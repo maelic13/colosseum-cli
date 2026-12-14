@@ -1727,13 +1727,6 @@ reporting the next step, name its class and recommend the mapped model and
 mode (`Claude: <model> — <mode>`) with a brief reason; the recommendation
 never changes the active model by itself.
 
-If an `I1`, `M` or `V` step exposes a material design choice not resolved by
-this plan, stop that step and continue it as `R2` rather than improvising the
-missing contract; a recorded class is never silently downgraded. When
-reporting the next step, name its class and recommend the mapped model and
-mode (`Claude: <model> — <mode>`) with a brief reason; the recommendation
-never changes the active model by itself.
-
 ### Order of work
 
 The open steps in the order they are taken, which is not always their
@@ -1742,14 +1735,17 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 2 | — |
+| 13 | — |
+| 14 | — |
+| 15 | — |
 | 3 | — |
 | 4 | — |
 | 5 | — |
 | 6 | — |
+| 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 2–8, and the maintainer's release |
+| 9 | steps 2–8 and 13–16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -1893,12 +1889,12 @@ Facts from those phases that still govern new work:
   both boards current; `spsa read` on Basilisk's b54 run directory gives
   the same figures as before. Nothing changes how a game is played, so no
   oracle replay or parity check applies.
-- **2 Refactor and simplify `colosseum-cli` — `R2`, then `I2`.** The
-  maintainer's request of 2026-11-20, taken while the CLI's functions are
-  simplified and generalised. The crate is about 28,000 of the workspace's
-  53,000 lines: `composition/spsa.rs` alone is 3,100, `match_runner.rs`
-  2,000 and `stats_replay.rs` 1,800, and `match`, `sprt`, `calibrate`,
-  `spsa` and `tournament` each resolve the same engine, clock,
+- **2 Refactor and simplify `colosseum-cli` — `R2`, then `I2`, DONE
+  2026-11-22.** The maintainer's request of 2026-11-20, taken while the CLI's
+  functions are simplified and generalised. The crate is about 28,000 of the
+  workspace's 53,000 lines: `composition/spsa.rs` alone is 3,100,
+  `match_runner.rs` 2,000 and `stats_replay.rs` 1,800, and `match`, `sprt`,
+  `calibrate`, `spsa` and `tournament` each resolve the same engine, clock,
   adjudication, placement and book conditions and drive the same launch,
   slot, journal and progress machinery in their own way. The `R2` part
   measures — module sizes, duplicated paths, what each driver shares — and
@@ -1912,15 +1908,389 @@ Facts from those phases that still govern new work:
   **Exit:** the accepted slices landed, with before-and-after sizes recorded
   here; the required suite, `colosseum-docs --check`, the oracle replay and
   the parity matrix unchanged.
+
+  **The `R2` part, 2026-11-22: measured, and slices proposed; the
+  maintainer accepted all nine the same day**, with fastchess and cutechess,
+  which solve the same problems, to be read for reference. The three
+  findings below the maintainer took as steps 13–15 the same day.
+
+  *Sizes before* (lines in `src/`, inline unit tests included): the
+  workspace 52,691 — `colosseum-cli` 27,788, `colosseum-engine` 8,951,
+  `colosseum-core` 6,641, `colosseum-application` 6,603, `colosseum-uci`
+  2,708 — and `colosseum-cli`'s integration tests 10,169. The largest CLI
+  files: `composition/spsa.rs` 3,108 (`run_spsa_command` alone 738),
+  `match_runner.rs` 2,016, `stats_replay.rs` 1,799, `composition/sprt.rs`
+  1,292 (`run_sprt` 525), `composition/tournament.rs` 1,288
+  (`run_tournament_command` 557), `spsa_driver.rs` 1,155,
+  `pgn_telemetry.rs` 1,007, `composition/shared.rs` 977, `config.rs` 961,
+  `composition/match_command.rs` 828 (`run_match` 421). The required suite:
+  602 passed.
+
+  *What is shared already.* The run file is expanded into the command line
+  before parsing, once for every command (`run_file::expand_arguments`);
+  every game goes through `match_runner`'s slot pool, kept-engine store and
+  `play_game`, and the runner alone decides which engines are kept; every
+  durable write goes through `RunWriter`'s one queue. The driver layer is
+  mostly shared. The duplication sits one layer up, in the five command
+  functions and their four durable observers:
+  - Conditions: the "book order/start/plies require --book" guard, the
+    master-seed resume, the `OpeningBook` and openings, placement and the
+    execution plan, five copies each; the paired time controls and the
+    two-engine resolution, three; adjudication, a shared helper copied
+    again in `spsa` and `tournament`. About 480 lines, with 79 arms of
+    `configuration error: …` and exit 2.
+  - The durable run: four observers (about 660 lines) repeating the append,
+    the checkpoint cadence and the finish; five progress loops; four
+    prologues (directory, journal, writer, incidents, recorder); four
+    slot loops of about 30 lines each.
+  - Small helpers: hex encoding four times and inline three more; the
+    result seen from engine A three times, White's outcome and its
+    inversion three more; the engine display name three times identically,
+    and twice more differing on an empty file stem.
+  - Dead code: `master_seed.rs`'s production half (`ensure_master_seed` and
+    its types, superseded by `shared.rs`'s seed resolution) with
+    `config.rs`'s seed helpers, about 190 lines; three methods with no
+    caller; four helpers only unit tests use; 25 re-exports in `lib.rs`
+    nobody uses. Every module is `pub`, so the compiler cannot report any
+    of it.
+
+  *What every slice keeps.* The resolved configuration and its hash: each
+  command's keys and values (they are sorted — serde_json has no
+  `preserve_order` here — so insertion order never mattered, but a renamed
+  or added key changes the hash and refuses existing run directories on
+  resume). Each command's own argument structs, because their help texts
+  differ and the command reference is generated from them. Each command's
+  order of checks, which decides the error a user sees first, and its error
+  texts. The exit codes (an invalid run is 1 for `match` and `tournament`,
+  5 for `sprt`, `spsa` and `calibrate`). The order of the journal and the
+  PGN (completion order for `match` and `tournament`, pair order for
+  `sprt`, the iteration's batch for `spsa`), each command's PGN tags, the
+  order of the final writes (`tournament` writes its results before it
+  finishes, the others after) and the stop count logged. Incident file
+  names (a tournament game is a nested one-game match, round 1).
+
+  *The slices proposed*, in order, one commit each:
+  1. **Pin the bytes first** (tests only). Nothing pins a resolved
+     configuration or its hash today. Golden `--dry-run --json` resolved
+     configurations and hashes for `match`, `sprt`, `calibrate`, `spsa`,
+     `tournament` and the gauntlet plan, with run-file and relative
+     working-directory cases; and per driver, a run directory from the
+     fixture engine reduced to what must not move — journal records in
+     order, PGN tag sets, `run.log` events, the files written and the
+     order of the final writes — with times removed. Every later slice
+     leaves both unchanged.
+  2. **Dead code and visibility.** The dead seed path, the methods with no
+     caller and the unused re-exports removed; helpers only tests use moved
+     into the tests; `lib.rs`'s modules made `pub(crate)`, with public only
+     what `main.rs`, `tools/docs` and the integration tests use, so that
+     the compiler reports dead code from then on; stale module comments
+     (`spsa_driver.rs`, `match_runner.rs`) corrected. About 250 lines.
+  3. **Small shared helpers.** One hex encoder, one result from engine A's
+     view (in core: a pair result from White's), one engine display name
+     for the three identical copies; the two that differ on an empty stem
+     keep their behaviour. About 80 lines.
+  4. **One resolver for the shared conditions.** A view of the common flags
+     taken from each command's arguments, which stay as they are; one
+     function each for the book guard, the seed, one side's time control,
+     placement and the plan, the openings and the book, adjudication; and
+     a resolved value that writes the seven keys every command names
+     alike. Each command gets a `prepare_*` returning `Result<_, String>`,
+     as `calibrate` does, printed once as `configuration error: …` with
+     exit 2, keeping its order of checks, its notices during resolution
+     (`spsa`'s stored horizon, `sprt`'s hash warning), `calibrate`'s missing
+     shared-name note, the time-control labels and `spsa`'s `resume
+     failed:`. `resolve_match_engine`'s eight arguments become the
+     conditions and a side. About 350–400 lines net.
+  5. **One durable session and one progress loop.** A session that opens
+     the directory, archives on restart, opens the journal and the writer,
+     sets the incidents directory, begins or resumes the record and returns
+     the resume facts, for `match`, `calibrate`, `sprt` and `tournament`;
+     `spsa` keeps its own prologue, whose order differs for a reason (the
+     record begins before the journal, the schedule is persisted between).
+     One progress loop for all five. About 250 lines.
+  6. **One commit path for the observers.** Append (the fault logged, then
+     the game), advance (the aggregate, then the checkpoint cadence) and
+     finish (checkpoint, extra files, `result.json`, the event) written
+     once; the PGN tags and the unit stay each command's. About 100–150
+     lines.
+  7. **One slot loop.** One function in place of the four task-set
+     scaffolds: a unit taken only when a slot is free, results handled on
+     the loop task in the order they are joined, abandoning optional
+     (`spsa` passes none, as now). About 80 lines; its value is one place
+     for the slot and abandon rules. It touches how games are launched, so
+     the oracle replay and the parity matrix repeat after it.
+  8. **`composition/spsa.rs` split by concern**, after 4–6 have shrunk
+     `run_spsa_command`: into `composition/spsa/` — arguments, plan,
+     inspection, status, history, seed, arms, trajectory, output, report,
+     run — moved verbatim behind re-exports, so no caller changes; then
+     `run_spsa_command` in phase functions. No line saving: one 3,100-line
+     file becomes files of 100–340.
+  9. **Optional.** `match_runner.rs` (openings, execution planning, slots
+     and engines, faults, the match) and `stats_replay.rs` (results,
+     phases, replay, parsers, report) split the same way behind
+     re-exports; the composition modules' glob imports replaced by named
+     ones, which breaks three cycles (`match_command` ↔ `calibrate`,
+     `spsa` ↔ `spsa_read_command`, `durable` ↔ `stats`); and, outside this
+     crate, `colosseum-application`'s nine ports with no implementation
+     (`GameExecutor`, `ExecutionPool`, …) removed.
+
+  *Not proposed.* One skeleton for all five commands: it would carry
+  `spsa`'s prologue order, the tournament's results before its finish,
+  `calibrate`'s early exit and each command's stop as hooks — high risk for
+  little. Merged argument structs: the help would change. The suite in the
+  skeleton: it shares none of it. Look-alikes that differ in output: the
+  two table renderers, `elo_text` against `progress::signed` (`-0.0`
+  against `+0.0`), the two pentanomial pairing rules, the atomic writes'
+  wording and Windows write-through (their mechanism could be shared later,
+  their words kept).
+
+  *Found, and outside a behaviour-preserving refactor* — each a fix of its
+  own, taken as steps 13–15 (2026-11-22):
+  - `spsa` never abandons its games in flight: `play_mini_match` waits on
+    them without the abandon signal, so neither the grace period nor a
+    second interrupt ends them, although the CLI prints that it is
+    abandoning them and `--stop-grace-secs` documents both.
+  - A tournament stopped while its last game is being joined reports
+    Cancelled although every game was played; `match` and `sprt` report
+    Completed (`match_status`'s guard).
+  - `spsa`'s observer adds up faults field by field and leaves out the
+    infrastructure count `MatchFaultCounts::absorb` includes. A mini-match
+    with an infrastructure fault never commits, so it is probably never
+    seen.
+
+  *Landed*, one commit each:
+  - Slice 1, 2026-11-22: `tests/cli/golden.rs` (854 lines) with 42 dry-run
+    and 6 run-directory golden files under `tests/cli/golden/`. A dry run
+    keeps its resolved configuration with the temporary paths replaced, and
+    its hash is checked to be the SHA-256 of the configuration's canonical
+    bytes, which pins it for any directory; the errors are pinned singly and
+    in pairs, so the order of checks is too. A run keeps every file of its
+    directory with times, durations, timing-derived figures (speed, harness
+    overhead, rates, forecasts), byte offsets and hashes over time-bearing
+    bytes removed; a scripted fixture plays legal games (checkmates both
+    ways, move-limit draws), and the match keeps the fault path. Stable over
+    repeated full-suite runs under parallel load; `docs/DEVELOPMENT.md`
+    *Tests* names the bless switch. Suite: 612 passed.
+  - Slice 2, 2026-11-22: every module of `colosseum-cli`'s library is
+    private; public are only `run` and `command_spec` (the binary and
+    `tools/docs`) and the six names the integration tests use
+    (`ResolvedConfig`, `built_in_defaults`, `resolve_config`,
+    `RunDirectory`, `RunRecorder`, `RunStatus`), so the compiler reports
+    dead code from now on. Removed: `master_seed.rs` (superseded by the
+    shared seed resolution; its three unit tests with it), `config.rs`'s
+    seed helpers and the error only they built, `Participants::key_of`,
+    `RunRecorder::record`, `RunWriter::clock` and 25 re-exports; test-only
+    accessors (`canonical_json`, `resolve_path`, `append_log`,
+    `add_anomaly`) compiled for tests only. The module comments of
+    `spsa_driver.rs` and `match_runner.rs` say what the modules do now.
+    `src/` 27,788 → 27,576 lines; goldens unchanged; suite 609 passed.
+  - Slice 3, 2026-11-22: one hex encoder (`digest::hex`) in place of four
+    copies and three inline `{:x}` formats; core's `PairGameResult` reads a
+    result from White (`for_white`) and from the other side (`reversed`),
+    and `MatchGame::result_for_a` gives engine A's, in place of
+    `result_for_engine_a`, `result_for_a`, `result_for_plus` and two copies
+    each of `white_outcome` and `invert`; `EngineLaunchSpec::display_name`
+    in place of four copies (CLI and application). The two names that keep
+    an empty file stem (`sprt.rs`, `spsa_driver.rs`) keep their behaviour.
+    CLI `src/` 27,576 → 27,484; goldens unchanged; suite 611 passed.
+  - Slice 4, 2026-11-22: `composition/conditions.rs` resolves what the
+    game-playing commands share — the book guard, the master seed,
+    adjudication, placement with the execution plan, the openings, the
+    current directory and the paired path pointers — from a borrowed view
+    of each command's own arguments (`SharedFlags`, built by one macro, as
+    the five argument structs name the flags alike and keep their own help);
+    `MatchConditions` resolves both clocks with pondering, one side's
+    engine, and both engines with pondering. `match`, `sprt` and
+    `tournament run` resolve in a `prepare_*` returning `Result<_, String>`,
+    printed once as `configuration error: …` with exit 2, as `calibrate`
+    already did; `spsa` uses the resolvers in place, its phase functions
+    waiting for slice 8. Each command keeps its order of checks, notices and
+    texts; `resolve_adjudication`, `resolve_match_engine` (and its lint
+    allowance) are gone. CLI `src/` 27,484 → 27,266; `match_command.rs`
+    828 → 736, `sprt.rs` 1,292 → 1,180, `calibrate.rs` 708 → 604,
+    `tournament.rs` 1,288 → 1,200; goldens and the command reference
+    unchanged; suite 611 passed.
+  - Slice 5, 2026-11-22: `durable.rs` opens a durable run once
+    (`open_run`: the directory, the archive notice, the journal) and starts
+    it once (`OpenedRun::start`: the writer on the run's clock, failed-game
+    incidents, the run record begun or resumed through the writer, the
+    workflow), for `match`, `calibrate`, `sprt` and `tournament run`; each
+    keeps its own journal step between the two, and builds its observer
+    after them (building one writes nothing). `spsa` keeps its own
+    prologue, as proposed. One progress loop (`with_progress`) and one
+    final-block step (`publish_final`) for all five. Every message and exit
+    code is the one it was (string literals compared before and after).
+    `with_progress` borrows the run future its caller pinned: taken by
+    value, it overflowed the debug build's main-thread stack on Windows.
+    Measured: every command needs 898 KB of stack in a Windows debug build,
+    before this slice and after, so headroom on the 1 MB main thread is
+    about 126 KB; a command's future is 15–19 KB, about 1 KB more after this
+    slice. Lines: the commands lose about 115, the session and loop add
+    about 160 with their documentation, so CLI `src/` 27,266 → 27,311 — less
+    than proposed; the gain is one start-up order instead of four. Goldens
+    unchanged; suite 611 passed.
+  - Slice 6, 2026-11-22: `DurableOutput<A>` in `durable.rs` is the commit
+    path of all four observers (`match` and `calibrate`, `sprt`,
+    `tournament`, `spsa`): `append` (the fault in `run.log`, then the
+    journal line and the PGN game), `advance` (the aggregate, then a
+    checkpoint when the cadence says so), `advance_and_checkpoint` (an
+    invalid SPSA iteration, recorded at once), `finish` (the checkpoint, the
+    command's own result files through a closure that keeps their order,
+    then the last event), and reads of the aggregate for progress. Each
+    command keeps its aggregate and checkpoint payload (`RunAggregate`), its
+    unit, its PGN tags and its final files; the tournament checks for a
+    duplicate game before writing, as it did; SPSA keeps its run record.
+    The lock errors read as they did. CLI `src/` 27,311 → 27,343: the
+    commit path with its documentation is about 110 lines, the observers
+    lose about 80; the gain is one commit order instead of four. Goldens
+    unchanged; suite 611 passed.
+  - Slice 7, 2026-11-22: `match_runner::run_on_slots` is the slot loop of
+    all four drivers, after the hook shape cutechess's `Tournament` and
+    fastchess's `BaseTournament` share: `next` is asked for a unit only
+    when a slot is free (`None`: stopping, spent, or the driver's rule —
+    the SPRT boundary, a tournament's infrastructure fault), `launch` turns
+    it into work on the lowest free slot, and `done` handles each finished
+    unit on the loop task in join order, after its slot is given back. It
+    ends drained, or abandoned when the run's cancellation abandons the
+    units in flight; `spsa` passes no cancellation and keeps playing its
+    mini-match out, as before (the defect found above stays open). The loop
+    returns on an empty task set before it looks at the abandon signal, as
+    the four loops did. The drivers keep their units (games, pairs, a
+    mini-match's games, a tournament's games), their commit order and their
+    status rules; only the three panic texts of an impossible slot
+    exhaustion became one. Stack need unchanged (898 KB). CLI `src/`
+    27,343 → 27,429: the shared loop and its documentation outweigh the
+    four scaffolds; its value is one place for the slot and abandon rules.
+    Oracle replay (the suite's statistics fixtures) and goldens unchanged;
+    suite 611 passed. The parity matrix, a reference-host run, is owed on
+    the final state of this step.
+  - Slice 8, 2026-11-22: `composition/spsa.rs` (3,050 lines) is split by
+    concern into `composition/spsa/` — `args` 283, `plan` 149, `inspect`
+    104, `status` 224, `seed` 105, `arms` 107, `history` 192, `horizon` 117,
+    `trajectory` 280, `output` 255, `report` 349, `run_command` 705 — with
+    `spsa.rs` keeping the declarations, the re-exports and the unit tests
+    (248). Items moved verbatim by `tools/split_module.py`, which refuses an
+    item its plan does not place; a moved private item became
+    `pub(super)`, and the four fields the tests build were widened the same
+    way. `run_spsa_command` then resolves through two phase functions like
+    the other commands: `spsa_horizon` (the stored horizon of a resumed run,
+    said so, or a new one; it prints its own refusals) and `prepare_spsa`
+    (`Result<_, String>`, printed once as `configuration error: …` with
+    exit 2), so it is 738 → about 470 lines. String literals unchanged but
+    for three that lost the prefix they now get at the one print; command
+    reference and goldens unchanged; suite 611 passed. CLI `src/` 27,429 →
+    27,512 (module headers and the phase structs).
+
+  - Slice 9, 2026-11-22, in four commits. `colosseum-application`'s ten
+    ports with no implementation or caller (`GameExecutor`,
+    `ExecutionPool`, `ArtifactSink`, `OpeningSource`, `CpuPlacement`,
+    `Clock`, `IdGenerator`, `MasterSeedSource`, `Cancellation`,
+    `EngineExecutableResolver`) removed, with an amendment to ADR-0003; the
+    desktop repository keeps its own copy of the crate and is untouched. The
+    three cycles between composition modules broken: `finish_calibration`
+    moved to `calibrate.rs`, `spsa read` became `spsa/read.rs`, and
+    `RESULTS_FILE` moved to `stats.rs`. `match_runner.rs` (2,092 lines)
+    split into `match_runner/` — `time_control` 45, `slots` 230, `game` 456,
+    `faults` 150, `openings` 187, `execution` 197, `fixed` 359, with its
+    tests (508) in the parent — and `stats_replay.rs` (1,799) into
+    `stats_replay/` — `report` 275, `results` 238, `phases` 102, `replay`
+    374, `sources` 312, `pgn` 180, tests 341 — behind re-exports, so no
+    caller changed. Every composition module's `use super::*;` replaced by
+    named imports from where each name is defined, grouped `std`, external,
+    `crate`; `composition.rs` keeps only what it uses itself (its 65 lines of
+    pass-through imports gone, 455 → 415). No module of `composition` is
+    reached by a glob any more but for `spsa.rs`'s re-exports of its own
+    children. The import lists cost about 400 lines. String literals,
+    goldens and the command reference unchanged; suite 611 passed.
+
+  *Sizes after* (lines in `src/`, inline unit tests included; before in
+  brackets): `colosseum-cli` 28,001 (27,788), `colosseum-application`
+  6,538 (6,603), `colosseum-core` 6,681 (6,641), `colosseum-engine` 8,951
+  and `colosseum-uci` 2,708 (unchanged); `colosseum-cli`'s integration
+  tests 11,024 (10,169), the golden tests. The CLI crate is about the
+  size it was: some 470 lines of dead and duplicated code left it, and the
+  shared machinery with its documentation, the module headers of the
+  splits and the explicit imports came in. What changed is its shape. The
+  largest file is 1,196 lines (`composition/tournament.rs`; was 3,108,
+  `composition/spsa.rs`), and no file is over 1,500 (three were). The
+  longest functions: `run_spsa_command` 443 (738), `run_sprt` 271 (525),
+  `run_calibration` 270 (300), `run_tournament_command` 259 (557),
+  `run_match` 230 (421). Conditions resolve in one module, durable runs
+  start, commit and report progress through one session, one commit path
+  and one progress loop, and every driver runs its units through one slot
+  loop.
+
+  Checks: the required suite (611 passed, 610 in `ci-release`), clippy,
+  `colosseum-docs --check` and both boards current; the oracle replay (the
+  suite's statistics fixtures) passes, and the goldens show no run
+  directory, configuration or output byte moved. The parity matrix was
+  repeated on the final state on the maintainer's development machine
+  (`docs/architecture/phase-8-parity.md`, 2026-11-22). That machine has
+  FastChess but not Cute Chess or the recorded Rarog build, so every arm
+  used Rarog 2.3.2. The FastChess transcript is the recorded one. The
+  Colosseum arm, built before the refactor (`56f14ea`) and after it, gives
+  the recorded observation both times, with run directories identical but
+  for timing. The recorded Colosseum command named `--preset gainer`, which
+  step 1 removed, so the record now gives a repeat command with the design
+  written out.
+
+  Review before the pull request, 2026-12-14: the goldens, recorded on
+  Windows, failed on Linux, where an engine process's held time, kernel
+  time and page faults are not read. They also kept two things a busy host
+  changes: the counts of searches held over 10 and 25 ms, and the PGN's
+  line breaks, which move with a search time's digits. The comparison now
+  leaves these out; nothing the CLI writes changed. The tests of kept
+  engines count handshakes instead of process identifiers, and seven doc
+  comments the import rewrite had left above a `use` line are back on
+  their items. The suite passes on Windows and on Linux (Ubuntu 24.04),
+  debug and `ci-release`; macOS first runs in the pull request.
 - **3 Moves-per-period time controls — `I2`.** Rarog request 4 (was 12.12).
-  Per side, N moves in T, repeating, with an optional increment: `go`
-  carries `movestogo` with the moves left in the period, the clock is
-  refilled at each period boundary, and the PGN `TimeControl` tag is written
-  in the standard form (`40/900`). `match`, `sprt`, `tournament`, the
-  gauntlet and run files accept it. It is the one experiment family an
-  engine cannot run through the CLI today. A test at `10/5` asserts
-  `movestogo 10` on each side's first move, `1` on the tenth and the
-  refilled clock on the eleventh.
+  Per side, N moves in T, repeating, with an optional increment. A second
+  request for it came on 2026-11-30, from a project whose engine has never
+  played at CCRL's 40/15, which sends `movestogo`. Stockfish fixed time
+  losses at cyclic controls in 2026-09 (its commit `4d65257b`, 557 timeouts
+  at 40/1 before the fix, by the request's account), so the mode needs its
+  own testing; the project runs these reads on FastChess (`tc=40/10`)
+  meanwhile. It is the one experiment family an engine cannot run through
+  the CLI today.
+  - *Options.* `--a-moves-per-period 40 --a-base-ms 10000`, with
+    `--a-increment-ms` if wanted, and the same for B; `--moves-per-period`
+    where a command has one clock (`spsa`, `tournament run`, the gauntlet).
+    Run files take the same keys. Every game-playing command — `match`,
+    `sprt`, `calibrate`, `spsa`, `tournament run` and the gauntlet — takes
+    it through the one clock resolver step 2 left.
+  - *The clock.* When a side completes a period, the period's time is added
+    to what it has left, so unused time carries over; an increment is added
+    after every move. The mover's `go` carries `wtime` and `btime` (with
+    `winc` and `binc`) and `movestogo`, its own moves left in its current
+    period. FastChess 1.8.0-alpha counts it so (checked 2026-11-30 at
+    `4/1+0.05`: each side's `movestogo` runs 4 down to 1, then the period's
+    second is added to what it had left).
+  - *What shows it.* The resolved configuration and `--dry-run --json`
+    carry the control as a new time-control variant (the moves, the
+    period's time, the increment), added after the existing variants so
+    every existing configuration keeps its bytes and hash and its
+    interrupted run still resumes. The PGN `TimeControl` tag gives the
+    standard form in seconds, as FastChess writes it (`40/10`,
+    `40/10+0.1`). A forfeit's forensic in `failed-games/` shows each
+    search's `movestogo` beside its clock and deadline.
+  - *Open, to settle with the maintainer before code.* Today's
+    `TimeControl` tag is not the standard form for any control (`white
+    3000ms+30ms; black 3000ms+30ms`): the standard form for a cyclic
+    control only, or for every control, which changes every run's PGN and
+    leaves two sides with different controls no standard form. And whether
+    a cyclic side may face a non-cyclic one, as today's two sides' controls
+    may differ. Outside this step: FastChess gives each side one increment
+    before its first move (`wtime 1050` at `4/1+0.05`) and Colosseum does
+    not, for every incremental control.
+
+  Tests: at `10/5` each side receives `movestogo 10` on its first move and
+  `1` on its tenth, and on its eleventh `movestogo 10` with what it had
+  left plus 5 s; a side that runs out on the move completing a period
+  forfeits, the period's time not yet added; an existing run file's dry
+  run keeps its hash. Check: a fixture engine logging its `go` lines gets
+  the same `movestogo` sequence from Colosseum as from FastChess at the
+  same control, and the games carry the same `TimeControl` tag.
 - **4 SPSA without an iteration barrier — `R2`, then `I2`.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's
@@ -1994,15 +2364,105 @@ Facts from those phases that still govern new work:
   smoked with `--version` and a short `match`; declaring them supported
   follows the recurring procedure.
 - **9 Release CLI 0.6.0 — `M`.** Every request on `master` since 0.5.0 —
-  record 12.5–12.11 and steps 1–8 — taken first, as the maintainer decided
-  (2026-11-20), then released through pull-request delivery for the first
-  time: the release pull request "Release 0.6.0" from a branch off `master`
+  record 12.5–12.11 and steps 1–8, the fixes 13–15 step 2 found and step
+  16 — taken first, as the maintainer decided (2026-11-20), then released
+  through pull-request delivery for the first time: the release pull
+  request "Release 0.6.0" from a branch off `master`
   (version, `Cargo.lock`, the changelog dated), `cargo xtask release-check
   v0.6.0` there, the candidate green, squash-merged, and the annotated
   `v0.6.0` tag pushed by the maintainer (`docs/DEVELOPMENT.md` *Releases*).
   The changelog names what refuses a resume: an interrupted EPD-book run
   started by an earlier version, and an SPRT run started with a preset.
   **Exit:** the release published from `master`, its archives smoked.
+- **13 `spsa` abandons its mini-match when asked — `I2`.** Found in step 2,
+  taken by the maintainer on 2026-11-22. A stopped tune plays its
+  mini-match to the end: `play_mini_match` runs its games through the slot
+  loop without the run's cancellation, so neither the end of
+  `--stop-grace-secs` nor a second interrupt ends them, although the CLI
+  prints that it is abandoning them and `docs/cli/run-directories.md` says
+  every command stops the same way. The mini-match takes the cancellation
+  the other drivers pass to the slot loop; an abandoned one commits nothing,
+  the run records itself `cancelled` and exits 6, and a resume plays that
+  iteration again from its start, as `docs/cli/spsa.md` already says. Tests,
+  on the driver with a slow fixture engine: the grace period ending, and a
+  second interrupt, each end the run within the grace with none of the
+  mini-match's games in the journal; the resumed run ends at the centres of
+  an uninterrupted run with the same seed.
+- **14 A tournament stopped on its last game is `completed` — `I1`.** Found
+  in step 2, taken by the maintainer on 2026-11-22. An interrupt that
+  arrives while a tournament's last game is being joined reports it
+  `cancelled`, with exit 6, although every game was played; `match` and
+  `sprt` report `completed` then (`match_status`: a stop is a stop only
+  when it left work undone). The tournament takes the same rule: `cancelled`
+  only when games were abandoned or the stop left games of the schedule
+  unplayed. Tests: the status rule on its own, every game played under a
+  stop giving `completed` and one game short giving `cancelled`.
+- **15 `spsa` totals every fault class — `I1`.** Found in step 2, taken by
+  the maintainer on 2026-11-22. The SPSA observer adds an iteration's
+  faults to the run's field by field and leaves out `infrastructure`, which
+  `MatchFaultCounts::absorb` includes. Nothing shows it today, because a
+  mini-match with an infrastructure fault ends the run before it is
+  committed, so the count left out is always zero; the observer uses
+  `absorb`, so a fault class added later is not dropped. No output changes,
+  so no changelog entry. Test: the observer's totals after a committed and
+  an invalid iteration equal `absorb`'s. Small enough to share step 13's
+  branch.
+- **16 Durable, extendable cohort NPS reads — `R2`, then `I2`.** An engine
+  project's request of 2026-12-04. Projects keep their own NPS harnesses
+  beside the CLI because `nps` cannot run their two-step workflow: a frozen
+  cohort of positions (40 benchmark FENs, 200 sampled from games), a short
+  first pass of interleaved cycles extended in the same run only when it is
+  ambiguous, each cycle checked for host disturbance, and proof from
+  standard UCI that repeats and arms searched the same trees. Today `nps`
+  takes repeated `--positions` FENs, runs `--repetitions` complete
+  schedules (the request's cycles) and reports per-build medians, the arm
+  median with a bootstrap CI and the per-round B/A SD, but writes no run
+  directory, so nothing resumes or extends. Every addition is a figure; the
+  thresholds — the ±0.5% and ±0.9% decisions, rejecting a cycle more than
+  1% off — stay in the project (S3, *Numbers, not verdicts*), as do `bench`
+  commands, build pools and waiting for an idle host (12).
+  - *Positions from a file.* `--positions-file` reads FENs from `.epd`,
+    `.fen` or `.jsonl` (a `fen` field), as an alternative to repeating
+    `--positions`, with the node budget per file or from `--nodes`. The
+    resolved configuration and run record keep its path, position count
+    and SHA-256, as for `--book`.
+  - *A durable run.* `--dir` writes a run directory under the durable-run
+    contract (5.11): the resolved configuration and its hash, a journal of
+    raw samples, a checkpoint and the summary. An interrupted run resumes; a
+    completed one is extended with more cycles (`--dir D --cycles 6` after
+    2) without repeating any, so the cycle count is not part of the run's
+    identity; `status` and `--json` recompute from the samples, read-only.
+  - *Per-cycle figures.* Each cycle's arm rates and each cycle's relative
+    deviation from its arm's median, so a project can drop a disturbed cycle
+    by its own rule; with step 6, the start and per-cycle busy share of the
+    run's CPUs outside the run in the run record and JSON. With more than
+    one build per arm, the difference of the arms' means of per-build
+    medians with its Student-t interval and degrees of freedom, beside the
+    bootstrap CI and the B/A SD.
+  - *Same trees, from standard UCI.* Each `(position, arm)` repeat records
+    `bestmove`, the last `info nodes` and the depth if reported; the
+    summary counts repeats within an arm that differ in move or nodes, and
+    positions where the two arms differ.
+  - *A cold start warmed before the clock.* `--cold-init-depth D` with
+    `--state cold`: `ucinewgame`, `isready`, `go depth D`, `ucinewgame`,
+    `isready` before the charged `go nodes`, so lazy tables and hash pages
+    are touched outside the timed interval.
+
+  The `R2` part settles, with the maintainer: the journal's unit (a sample
+  or a cycle) and what an interrupted cycle replays; whether `--cycles`
+  replaces `--repetitions` or names its total for a durable run; which
+  inputs fix a run's identity (builds by hash, positions by digest, nodes,
+  state, seed) so a changed one is refused; the t-interval's definition when
+  an arm has one build, and the divergence counts when an engine is
+  nondeterministic (more than one thread); and whether the self-pair's
+  ±0.5% tolerance warning stays, since the request puts that threshold in
+  the project. Tests: a planted file's digest and count in the resolved
+  configuration; a run stopped mid-cycle resumes, and one extended from 2 to
+  6 cycles gives the same samples for cycles 1–2 and the summary of all 6;
+  the t-interval and per-cycle deviations against hand-computed fixtures; a
+  fixture engine that varies its `bestmove` or nodes on one position shows
+  in the counts; the warm search runs before the charged interval and never
+  inside it.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file

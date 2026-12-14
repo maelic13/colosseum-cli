@@ -1,9 +1,10 @@
 //! Long-lived, pair-atomic SPSA execution adapter.
 //!
 //! The CLI process and parsed opening set remain alive across the complete
-//! tune. Engine processes still retain the per-game isolation required by the
-//! shared runner. Only a complete, fault-free mini-match advances the floating
-//! centre vector and becomes a durable iteration.
+//! tune, and each slot keeps its engines between games unless the run asks
+//! for fresh processes (`--engine-processes per-game`). Only a complete,
+//! fault-free mini-match advances the floating centre vector and becomes a
+//! durable iteration.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -12,15 +13,15 @@ use colosseum_application::{
     CompletePair, PairCommitQueue, SpsaIterationTransition, SpsaMiniMatchScore, SpsaRunSettings,
     SpsaTuningState, VerifiedSpsaSchedule,
 };
-use colosseum_core::{GameResult, PairGameResult, SpsaIteration};
+use colosseum_core::{PairGameResult, SpsaIteration};
 use colosseum_engine::GameFault;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
-    FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, MatchSide,
-    PairGameSettings, pair_game_numbers, play_pair_game, record_fault,
+    FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, PairGameSettings,
+    Slots, pair_game_numbers, play_pair_game, record_fault, run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -522,52 +523,53 @@ async fn play_mini_match(
     // slots. The pairs are reassembled by identity before anything is scored.
     let (first_game, _) = pair_game_numbers(first_pair)?;
     let (_, last_game) = pair_game_numbers(last_pair)?;
-    let mut workers = tokio::task::JoinSet::new();
     let mut next_game = first_game;
     let mut halves = std::collections::BTreeMap::<u32, MatchGame>::new();
     let mut pairs = Vec::with_capacity(pairs_per_iteration as usize);
-    let mut pool = execution.slot_pool()?;
-    while next_game <= last_game || !workers.is_empty() {
-        while next_game <= last_game && workers.len() < execution.concurrency {
+    // A mini-match is never abandoned part-way: its games finish.
+    let slots = Slots {
+        pool: execution.slot_pool()?,
+        concurrency: execution.concurrency,
+        abandon: None,
+    };
+    run_on_slots(
+        &mut pairs,
+        slots,
+        |_| {
+            if next_game > last_game {
+                return Ok(None);
+            }
             let number = next_game;
             next_game += 1;
-            let position = pool
-                .take()
-                .expect("a mini-match keeps no more games live than it has slots");
-            debug_assert_eq!(pool.held(), workers.len() + 1);
+            Ok(Some(number))
+        },
+        |_, number, position| {
             let slot = execution.slots[position].clone();
             let game_settings = game_settings.clone();
-            workers.spawn(async move {
-                (
-                    position,
-                    play_pair_game(number, &slot, &game_settings).await,
-                )
-            });
-        }
-        let Some(joined) = workers.join_next().await else {
-            break;
-        };
-        let (position, game) =
-            joined.map_err(|error| SpsaDriverError::Worker(error.to_string()))?;
-        // The game's engines have exited: `play_pair_game` returns only then.
-        pool.give_back(position);
-        let pair_id = game.number.div_ceil(2);
-        let Some(other) = halves.remove(&pair_id) else {
-            halves.insert(pair_id, game);
-            continue;
-        };
-        let (first, second) = if other.number < game.number {
-            (other, game)
-        } else {
-            (game, other)
-        };
-        progress.completed_pairs.fetch_add(1, Ordering::Relaxed);
-        pairs.extend(queue.complete(CompletePair {
-            pair_id,
-            first,
-            second,
-        })?);
-    }
+            async move { play_pair_game(number, &slot, &game_settings).await }
+        },
+        |pairs, game: MatchGame| {
+            let pair_id = game.number.div_ceil(2);
+            let Some(other) = halves.remove(&pair_id) else {
+                halves.insert(pair_id, game);
+                return Ok(());
+            };
+            let (first, second) = if other.number < game.number {
+                (other, game)
+            } else {
+                (game, other)
+            };
+            progress.completed_pairs.fetch_add(1, Ordering::Relaxed);
+            pairs.extend(queue.complete(CompletePair {
+                pair_id,
+                first,
+                second,
+            })?);
+            Ok(())
+        },
+        |error| SpsaDriverError::Worker(error.to_string()),
+    )
+    .await?;
     if pairs.len() != pairs_per_iteration as usize {
         return Err(SpsaDriverError::IncompleteMiniMatch {
             iteration,
@@ -643,7 +645,8 @@ fn score_mini_match(
             if !game.scorable {
                 return Err(SpsaDriverError::UnscorableGame { game: game.number });
             }
-            match result_for_plus(game) {
+            // The plus arm is engine A.
+            match game.result_for_a() {
                 PairGameResult::Win => plus_wins += 1,
                 PairGameResult::Loss => plus_losses += 1,
                 PairGameResult::Draw => draws += 1,
@@ -659,18 +662,6 @@ fn score_mini_match(
         draws,
         difference,
     })
-}
-
-fn result_for_plus(game: &MatchGame) -> PairGameResult {
-    match (game.white, game.result) {
-        (_, GameResult::Draw) => PairGameResult::Draw,
-        (MatchSide::A, GameResult::WhiteWin) | (MatchSide::B, GameResult::BlackWin) => {
-            PairGameResult::Win
-        }
-        (MatchSide::A, GameResult::BlackWin) | (MatchSide::B, GameResult::WhiteWin) => {
-            PairGameResult::Loss
-        }
-    }
 }
 
 fn fault_counts(pairs: &[CompletePair<MatchGame>]) -> MatchFaultCounts {
@@ -751,6 +742,8 @@ pub enum SpsaDriverError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_runner::MatchSide;
+    use colosseum_core::GameResult;
     use colosseum_core::Termination;
     use colosseum_engine::ClockAccountingReport;
 

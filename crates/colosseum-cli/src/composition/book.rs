@@ -1,6 +1,19 @@
 //! The `book` command: hash, stats, verify and deterministic slice.
 
-use super::*;
+use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, Subcommand, ValueEnum};
+use colosseum_core::{OpeningBook, OpeningFormat, OpeningOrder};
+use colosseum_engine::{audit_opening_book, fen_after, load_openings_named};
+use serde::Serialize;
+use sha2::Digest;
+use sha2::Sha256;
+
+use crate::composition::shared::{BookOrderArg, MachineOutput, print_json};
 
 #[derive(Debug, Args)]
 pub(crate) struct BookCommand {
@@ -239,7 +252,7 @@ pub(crate) fn hash_file_report(path: &Path) -> Result<BookHashReport, String> {
     Ok(BookHashReport {
         path: path.to_owned(),
         bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: crate::digest::hex(&Sha256::digest(&bytes)),
     })
 }
 

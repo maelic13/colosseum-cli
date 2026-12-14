@@ -1,0 +1,3484 @@
+[
+  {
+    "args": [
+      "match",
+      "<fixture>",
+      "<fixture>",
+      "--games",
+      "4",
+      "--seed",
+      "7",
+      "--a-label",
+      "A",
+      "--b-label",
+      "B",
+      "--a-engine-arg=--legal-sequence",
+      "--max-moves",
+      "6",
+      "--book",
+      "book.epd",
+      "--book-order",
+      "random",
+      "--concurrency",
+      "1",
+      "--dir",
+      "run",
+      "--json"
+    ],
+    "exit": 0,
+    "run_directory": {
+      "checkpoint.json": {
+        "payload": {
+          "command": "match",
+          "draws": 0,
+          "faults": {
+            "engine_a": 0,
+            "engine_b": 4,
+            "infrastructure": 0,
+            "time_losses_a": 0,
+            "time_losses_b": 0
+          },
+          "games_attempted": 4,
+          "games_scored": 4,
+          "journal": {
+            "offset": "<volatile>",
+            "pgn_offset": "<volatile>",
+            "records": 4,
+            "sha256": "<volatile>"
+          },
+          "losses": 0,
+          "pairs": 2,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "run_elapsed_seconds": "<volatile>",
+          "wins": 4
+        },
+        "payload_sha256": "<volatile>",
+        "schema_version": 2
+      },
+      "config-origins.json": {
+        "/adjudication/draw": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/max_moves": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/resign": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/command": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/arguments/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/control/Increment/base_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/control/Increment/inc_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/margin_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/control/Increment/base_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/control/Increment/inc_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/margin_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_processes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/cores_per_game": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/concurrency": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_a_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_b_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/formula": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/lower_bound_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/trusted_budget_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/placement_policy/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/asymmetries": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/slot_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/fault_policy/max_engine_faults": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/fault_policy/max_time_losses": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/games": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed_generated": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/available_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/first_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/format": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/last_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/default": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/fields": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/opcodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/order": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/path": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/plies": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reuse_fraction": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reused_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/scheduled_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/start_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/wrap": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/ponder": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/schema_version": {
+          "kind": "built-in"
+        },
+        "/stats_version": {
+          "kind": "built-in"
+        }
+      },
+      "config.sha256": "<sha256>",
+      "failed-games/<stamp>-IllegalMove-A-vs-B-r1.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-A-vs-B-r3.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-B-vs-A-r2.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-B-vs-A-r4.txt": "<incident>",
+      "games.jsonl": [
+        {
+          "game": {
+            "black": "b",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r1.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 1,
+            "result": "WhiteWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          "pgn": "<volatile>",
+          "seq": 1,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "a",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r2.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 1,
+            "result": "BlackWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          "pgn": "<volatile>",
+          "seq": 2,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "b",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r3.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 2,
+            "result": "WhiteWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          "pgn": "<volatile>",
+          "seq": 3,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "a",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r4.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 2,
+            "result": "BlackWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          "pgn": "<volatile>",
+          "seq": 4,
+          "sha256": "<volatile>",
+          "v": 1
+        }
+      ],
+      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1",
+      "resolved-config.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "command": "match",
+        "engine_a": {
+          "allocated_cpus": {
+            "mode": "unrestricted"
+          },
+          "arguments": [
+            "--legal-sequence"
+          ],
+          "environment": {},
+          "executable": "<fixture>",
+          "label": "A",
+          "options": {},
+          "working_directory": null
+        },
+        "engine_a_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_b": {
+          "allocated_cpus": {
+            "mode": "unrestricted"
+          },
+          "arguments": [],
+          "environment": {},
+          "executable": "<fixture>",
+          "label": "B",
+          "options": {},
+          "working_directory": null
+        },
+        "engine_b_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_processes": "per-slot",
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fault_policy": {
+          "max_engine_faults": 5,
+          "max_time_losses": 5
+        },
+        "games": 4,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 1,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "<root>/book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 2,
+          "start_index": 0,
+          "wrap": false
+        },
+        "ponder": false,
+        "schema_version": 1,
+        "stats_version": 1
+      },
+      "result.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "engine_a": {
+          "draws": 0,
+          "losses": 0,
+          "name": "A",
+          "wins": 4
+        },
+        "engine_a_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_b": {
+          "draws": 0,
+          "losses": 4,
+          "name": "B",
+          "wins": 0
+        },
+        "engine_b_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fault_policy": {
+          "max_engine_faults": 5,
+          "max_time_losses": 5
+        },
+        "faults": {
+          "engine_a": 0,
+          "engine_b": 4,
+          "infrastructure": 0,
+          "time_losses_a": 0,
+          "time_losses_b": 0
+        },
+        "games": [
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r1.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r2.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r3.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r4.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          }
+        ],
+        "games_attempted": 4,
+        "games_completed": 4,
+        "games_requested": 4,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 1,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 2,
+          "start_index": 0,
+          "wrap": false
+        },
+        "ponder": false,
+        "status": "completed"
+      },
+      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move",
+      "run-record.json": {
+        "anomalies": [],
+        "command": "match",
+        "config_sha256": "<volatile>",
+        "host": "<volatile>",
+        "official_sample": {
+          "committed_units": 4,
+          "completed_pairs": 2,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "scored_games": 4,
+          "unpaired_games": 0
+        },
+        "product_version": "<volatile>",
+        "progress": {
+          "command": "match",
+          "done": 4,
+          "elapsed_seconds": "<volatile>",
+          "fields": [
+            {
+              "label": "players",
+              "value": "A vs. B"
+            },
+            {
+              "label": "score",
+              "value": "4/4 (100.0%)"
+            },
+            {
+              "label": "paired games",
+              "value": "4"
+            },
+            {
+              "label": "Elo",
+              "value": "unavailable: expected score must be strictly between zero and one; got 1"
+            },
+            {
+              "label": "nElo",
+              "value": "unavailable: expected score must be strictly between zero and one; got 1"
+            },
+            {
+              "label": "W/D/L",
+              "value": "4/0/0"
+            },
+            {
+              "label": "Ptnml",
+              "value": "[0, 0, 0, 0, 2]"
+            },
+            {
+              "label": "faults",
+              "value": "time: 0-0; other: 0-4; 4 of 5 allowed"
+            },
+            {
+              "label": "rate",
+              "value": "<volatile>"
+            },
+            {
+              "label": "time remaining",
+              "value": "<volatile>"
+            }
+          ],
+          "total": 4,
+          "unit": "games"
+        },
+        "results": {
+          "by_colour": [
+            {
+              "as_black": {
+                "draws": 0,
+                "games": 2,
+                "losses": 0,
+                "score": 1.0,
+                "wins": 2
+              },
+              "as_white": {
+                "draws": 0,
+                "games": 2,
+                "losses": 0,
+                "score": 1.0,
+                "wins": 2
+              },
+              "engine": "A"
+            },
+            {
+              "as_black": {
+                "draws": 0,
+                "games": 2,
+                "losses": 2,
+                "score": 0.0,
+                "wins": 0
+              },
+              "as_white": {
+                "draws": 0,
+                "games": 2,
+                "losses": 2,
+                "score": 0.0,
+                "wins": 0
+              },
+              "engine": "B"
+            }
+          ],
+          "faults": {
+            "faults": [
+              {
+                "engine": "B",
+                "games": 4,
+                "kind": "illegal-move",
+                "phase": "play",
+                "scored_as": "loss",
+                "termination": "IllegalMove"
+              }
+            ],
+            "infrastructure_faults": 0,
+            "time_losses": [
+              {
+                "engine": "A",
+                "games": 0
+              },
+              {
+                "engine": "B",
+                "games": 0
+              }
+            ]
+          },
+          "paired": {
+            "complete_pairs": 2,
+            "estimates_unavailable": "expected score must be strictly between zero and one; got 1",
+            "pentanomial": [
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "unpaired_games": 0
+          },
+          "telemetry": {
+            "engines": [
+              {
+                "annotated_moves": 4,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 4,
+                "engine": "A",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "nodes": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "non_mate_depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 4,
+                  "status": "available"
+                }
+              },
+              {
+                "annotated_moves": 2,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 2,
+                "engine": "B",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "nodes": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "non_mate_depth": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "score_cp": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                }
+              }
+            ],
+            "excluded_opening_moves": 0,
+            "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
+            "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "status": "available",
+            "supported_syntaxes": [
+              "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
+              "key/value comments: depth|d=N time|t=Nms|Ns nodes|n=N",
+              "Colosseum move comments: {s=CP|#N d=N t=Nms h=Nms n=N}, {book} and {forfeit [s=CP|#N] [d=N] t=Nms [h=Nms] [n=N]} or {forfeit}; WhiteTimeMarginMs/BlackTimeMarginMs and WhiteNodeBudget/BlackNodeBudget tags"
+            ]
+          },
+          "terminations": {
+            "by_engine": [
+              {
+                "draws": {},
+                "engine": "A",
+                "losses": {},
+                "wins": {
+                  "IllegalMove": 4
+                }
+              },
+              {
+                "draws": {},
+                "engine": "B",
+                "losses": {
+                  "IllegalMove": 4
+                },
+                "wins": {}
+              }
+            ],
+            "overall": {
+              "IllegalMove": 4
+            }
+          }
+        },
+        "schema_version": 6,
+        "started_unix_ms": "<volatile>",
+        "stats_version": 1,
+        "status": "completed",
+        "updated_unix_ms": "<volatile>",
+        "workflow": {
+          "adjudication": {
+            "draw": null,
+            "max_moves": 6,
+            "resign": null
+          },
+          "engine_a_time_control": {
+            "control": {
+              "Increment": {
+                "base_ms": 3000,
+                "inc_ms": 30
+              }
+            },
+            "margin_ms": 20
+          },
+          "engine_b_time_control": {
+            "control": {
+              "Increment": {
+                "base_ms": 3000,
+                "inc_ms": 30
+              }
+            },
+            "margin_ms": 20
+          },
+          "engine_processes": "per-slot",
+          "execution": {
+            "allocation": {
+              "cores_per_game": 1,
+              "mode": "shared"
+            },
+            "concurrency": 1,
+            "hash_memory": {
+              "engine_a_hash_mb": null,
+              "engine_b_hash_mb": null,
+              "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+              "lower_bound_mb": null,
+              "trusted_budget_mb": null
+            },
+            "placement_policy": {
+              "mode": "off"
+            },
+            "slots": [
+              {
+                "asymmetries": [],
+                "engine_a": {
+                  "allocation": {
+                    "mode": "unrestricted"
+                  },
+                  "cache_domains": [],
+                  "core_classes": [],
+                  "numa_nodes": [],
+                  "physical_core_count": 0
+                },
+                "engine_b": {
+                  "allocation": {
+                    "mode": "unrestricted"
+                  },
+                  "cache_domains": [],
+                  "core_classes": [],
+                  "numa_nodes": [],
+                  "physical_core_count": 0
+                },
+                "slot_index": 0
+              }
+            ]
+          },
+          "fault_policy": {
+            "max_engine_faults": 5,
+            "max_time_losses": 5
+          },
+          "kind": "match",
+          "master_seed": 7,
+          "master_seed_generated": false,
+          "openings": {
+            "available_openings": 3,
+            "first_index": 0,
+            "format": "Epd",
+            "last_index": 1,
+            "mode": "book",
+            "move_counters": {
+              "default": 3,
+              "fields": 0,
+              "opcodes": 0
+            },
+            "order": "Random",
+            "path": "book.epd",
+            "plies": 8,
+            "reuse_fraction": 0.0,
+            "reused_openings": 0,
+            "scheduled_openings": 2,
+            "start_index": 0,
+            "wrap": false
+          },
+          "pgn_annotation_writer": "colosseum-move-comment/3",
+          "ponder": false,
+          "progress": {
+            "every": 20,
+            "min_secs": 5,
+            "unit": "games"
+          }
+        }
+      },
+      "run.log": [
+        {
+          "black": "b",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "black"
+          },
+          "game": 1,
+          "termination": "IllegalMove",
+          "white": "a"
+        },
+        {
+          "black": "a",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "white"
+          },
+          "game": 2,
+          "termination": "IllegalMove",
+          "white": "b"
+        },
+        {
+          "black": "b",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "black"
+          },
+          "game": 3,
+          "termination": "IllegalMove",
+          "white": "a"
+        },
+        {
+          "black": "a",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "white"
+          },
+          "game": 4,
+          "termination": "IllegalMove",
+          "white": "b"
+        },
+        {
+          "attempted": 4,
+          "event": "match-finished",
+          "scored": 4,
+          "status": "completed"
+        }
+      ]
+    },
+    "stderr": [],
+    "stdout": {
+      "report": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "engine_a": {
+          "draws": 0,
+          "losses": 0,
+          "name": "A",
+          "wins": 4
+        },
+        "engine_a_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_b": {
+          "draws": 0,
+          "losses": 4,
+          "name": "B",
+          "wins": 0
+        },
+        "engine_b_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fault_policy": {
+          "max_engine_faults": 5,
+          "max_time_losses": 5
+        },
+        "faults": {
+          "engine_a": 0,
+          "engine_b": 4,
+          "infrastructure": 0,
+          "time_losses_a": 0,
+          "time_losses_b": 0
+        },
+        "games": [
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r1.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r2.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r3.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r4.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          }
+        ],
+        "games_attempted": 4,
+        "games_completed": 4,
+        "games_requested": 4,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 1,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 2,
+          "start_index": 0,
+          "wrap": false
+        },
+        "ponder": false,
+        "status": "completed"
+      },
+      "results": {
+        "by_colour": [
+          {
+            "as_black": {
+              "draws": 0,
+              "games": 2,
+              "losses": 0,
+              "score": 1.0,
+              "wins": 2
+            },
+            "as_white": {
+              "draws": 0,
+              "games": 2,
+              "losses": 0,
+              "score": 1.0,
+              "wins": 2
+            },
+            "engine": "A"
+          },
+          {
+            "as_black": {
+              "draws": 0,
+              "games": 2,
+              "losses": 2,
+              "score": 0.0,
+              "wins": 0
+            },
+            "as_white": {
+              "draws": 0,
+              "games": 2,
+              "losses": 2,
+              "score": 0.0,
+              "wins": 0
+            },
+            "engine": "B"
+          }
+        ],
+        "faults": {
+          "faults": [
+            {
+              "engine": "B",
+              "games": 4,
+              "kind": "illegal-move",
+              "phase": "play",
+              "scored_as": "loss",
+              "termination": "IllegalMove"
+            }
+          ],
+          "infrastructure_faults": 0,
+          "time_losses": [
+            {
+              "engine": "A",
+              "games": 0
+            },
+            {
+              "engine": "B",
+              "games": 0
+            }
+          ]
+        },
+        "paired": {
+          "complete_pairs": 2,
+          "estimates_unavailable": "expected score must be strictly between zero and one; got 1",
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "unpaired_games": 0
+        },
+        "telemetry": {
+          "engines": [
+            {
+              "annotated_moves": 4,
+              "annotation_coverage": 1.0,
+              "depth": {
+                "coverage": 1.0,
+                "eligible_moves": 4,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 4,
+                "status": "available"
+              },
+              "elapsed_seconds": "<volatile>",
+              "eligible_moves": 4,
+              "engine": "A",
+              "harness_overhead_ms": "<volatile>",
+              "implied_nps": "<volatile>",
+              "mean_absolute_score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 4,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 4,
+                "status": "available"
+              },
+              "nodes": {
+                "coverage": 1.0,
+                "eligible_moves": 4,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 4,
+                "status": "available"
+              },
+              "non_mate_depth": {
+                "coverage": 1.0,
+                "eligible_moves": 4,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 4,
+                "status": "available"
+              },
+              "score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 4,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 4,
+                "status": "available"
+              }
+            },
+            {
+              "annotated_moves": 2,
+              "annotation_coverage": 1.0,
+              "depth": {
+                "coverage": 0.0,
+                "eligible_moves": 2,
+                "samples": 0,
+                "status": "unavailable"
+              },
+              "elapsed_seconds": "<volatile>",
+              "eligible_moves": 2,
+              "engine": "B",
+              "harness_overhead_ms": "<volatile>",
+              "implied_nps": "<volatile>",
+              "mean_absolute_score_cp": {
+                "coverage": 0.0,
+                "eligible_moves": 2,
+                "samples": 0,
+                "status": "unavailable"
+              },
+              "nodes": {
+                "coverage": 0.0,
+                "eligible_moves": 2,
+                "samples": 0,
+                "status": "unavailable"
+              },
+              "non_mate_depth": {
+                "coverage": 0.0,
+                "eligible_moves": 2,
+                "samples": 0,
+                "status": "unavailable"
+              },
+              "score_cp": {
+                "coverage": 0.0,
+                "eligible_moves": 2,
+                "samples": 0,
+                "status": "unavailable"
+              }
+            }
+          ],
+          "excluded_opening_moves": 0,
+          "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
+          "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+          "status": "available",
+          "supported_syntaxes": [
+            "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
+            "key/value comments: depth|d=N time|t=Nms|Ns nodes|n=N",
+            "Colosseum move comments: {s=CP|#N d=N t=Nms h=Nms n=N}, {book} and {forfeit [s=CP|#N] [d=N] t=Nms [h=Nms] [n=N]} or {forfeit}; WhiteTimeMarginMs/BlackTimeMarginMs and WhiteNodeBudget/BlackNodeBudget tags"
+          ]
+        },
+        "terminations": {
+          "by_engine": [
+            {
+              "draws": {},
+              "engine": "A",
+              "losses": {},
+              "wins": {
+                "IllegalMove": 4
+              }
+            },
+            {
+              "draws": {},
+              "engine": "B",
+              "losses": {
+                "IllegalMove": 4
+              },
+              "wins": {}
+            }
+          ],
+          "overall": {
+            "IllegalMove": 4
+          }
+        }
+      },
+      "run_directory": "run",
+      "type": "fixed-match"
+    }
+  },
+  {
+    "args": [
+      "match",
+      "<fixture>",
+      "<fixture>",
+      "--games",
+      "6",
+      "--seed",
+      "7",
+      "--a-label",
+      "A",
+      "--b-label",
+      "B",
+      "--a-engine-arg=--legal-sequence",
+      "--max-moves",
+      "6",
+      "--book",
+      "book.epd",
+      "--book-order",
+      "random",
+      "--concurrency",
+      "1",
+      "--dir",
+      "run",
+      "--json"
+    ],
+    "exit": 2,
+    "run_directory": {
+      "checkpoint.json": {
+        "payload": {
+          "command": "match",
+          "draws": 0,
+          "faults": {
+            "engine_a": 0,
+            "engine_b": 4,
+            "infrastructure": 0,
+            "time_losses_a": 0,
+            "time_losses_b": 0
+          },
+          "games_attempted": 4,
+          "games_scored": 4,
+          "journal": {
+            "offset": "<volatile>",
+            "pgn_offset": "<volatile>",
+            "records": 4,
+            "sha256": "<volatile>"
+          },
+          "losses": 0,
+          "pairs": 2,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "run_elapsed_seconds": "<volatile>",
+          "wins": 4
+        },
+        "payload_sha256": "<volatile>",
+        "schema_version": 2
+      },
+      "config-origins.json": {
+        "/adjudication/draw": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/max_moves": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/resign": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/command": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/arguments/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/control/Increment/base_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/control/Increment/inc_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_a_time_control/margin_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/control/Increment/base_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/control/Increment/inc_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_b_time_control/margin_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_processes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/cores_per_game": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/concurrency": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_a_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_b_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/formula": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/lower_bound_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/trusted_budget_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/placement_policy/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/asymmetries": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/slot_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/fault_policy/max_engine_faults": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/fault_policy/max_time_losses": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/games": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed_generated": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/available_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/first_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/format": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/last_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/default": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/fields": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/opcodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/order": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/path": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/plies": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reuse_fraction": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reused_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/scheduled_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/start_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/wrap": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/ponder": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/schema_version": {
+          "kind": "built-in"
+        },
+        "/stats_version": {
+          "kind": "built-in"
+        }
+      },
+      "config.sha256": "<sha256>",
+      "failed-games/<stamp>-IllegalMove-A-vs-B-r1.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-A-vs-B-r3.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-B-vs-A-r2.txt": "<incident>",
+      "failed-games/<stamp>-IllegalMove-B-vs-A-r4.txt": "<incident>",
+      "games.jsonl": [
+        {
+          "game": {
+            "black": "b",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r1.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 1,
+            "result": "WhiteWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          "pgn": "<volatile>",
+          "seq": 1,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "a",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r2.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 1,
+            "result": "BlackWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          "pgn": "<volatile>",
+          "seq": 2,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "b",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r3.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 2,
+            "result": "WhiteWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          "pgn": "<volatile>",
+          "seq": 3,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "a",
+            "clock": "<volatile>",
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r4.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 2,
+            "result": "BlackWin",
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          "pgn": "<volatile>",
+          "seq": 4,
+          "sha256": "<volatile>",
+          "v": 1
+        }
+      ],
+      "games.pgn": "[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI fixed match\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"4\"]\n[White \"B\"]\n[Black \"A\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"rules infraction\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {t=<n>ms} e5 {s=0 d=1 t=<n>ms n=1} 0-1",
+      "resolved-config.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "command": "match",
+        "engine_a": {
+          "allocated_cpus": {
+            "mode": "unrestricted"
+          },
+          "arguments": [
+            "--legal-sequence"
+          ],
+          "environment": {},
+          "executable": "<fixture>",
+          "label": "A",
+          "options": {},
+          "working_directory": null
+        },
+        "engine_a_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_b": {
+          "allocated_cpus": {
+            "mode": "unrestricted"
+          },
+          "arguments": [],
+          "environment": {},
+          "executable": "<fixture>",
+          "label": "B",
+          "options": {},
+          "working_directory": null
+        },
+        "engine_b_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_processes": "per-slot",
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fault_policy": {
+          "max_engine_faults": 5,
+          "max_time_losses": 5
+        },
+        "games": 4,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 1,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "<root>/book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 2,
+          "start_index": 0,
+          "wrap": false
+        },
+        "ponder": false,
+        "schema_version": 1,
+        "stats_version": 1
+      },
+      "result.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "engine_a": {
+          "draws": 0,
+          "losses": 0,
+          "name": "A",
+          "wins": 4
+        },
+        "engine_a_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "engine_b": {
+          "draws": 0,
+          "losses": 4,
+          "name": "B",
+          "wins": 0
+        },
+        "engine_b_time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        },
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fault_policy": {
+          "max_engine_faults": 5,
+          "max_time_losses": 5
+        },
+        "faults": {
+          "engine_a": 0,
+          "engine_b": 4,
+          "infrastructure": 0,
+          "time_losses_a": 0,
+          "time_losses_b": 0
+        },
+        "games": [
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r1.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r2.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 1
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-A-vs-B-r3.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "black"
+            },
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "a"
+          },
+          {
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 1
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 1,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "searches": 2
+              }
+            },
+            "error": "illegal move: e2e4 - see logs/incidents/<stamp>-IllegalMove-B-vs-A-r4.txt",
+            "fault": {
+              "cause": "engine",
+              "kind": "illegal-move",
+              "message": "illegal move: e2e4",
+              "side": "white"
+            },
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "IllegalMove",
+            "white": "b"
+          }
+        ],
+        "games_attempted": 4,
+        "games_completed": 4,
+        "games_requested": 4,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 1,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 2,
+          "start_index": 0,
+          "wrap": false
+        },
+        "ponder": false,
+        "status": "completed"
+      },
+      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move",
+      "run-record.json": {
+        "anomalies": [],
+        "command": "match",
+        "config_sha256": "<volatile>",
+        "host": "<volatile>",
+        "official_sample": {
+          "committed_units": 4,
+          "completed_pairs": 2,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "scored_games": 4,
+          "unpaired_games": 0
+        },
+        "product_version": "<volatile>",
+        "progress": {
+          "command": "match",
+          "done": 4,
+          "elapsed_seconds": "<volatile>",
+          "fields": [
+            {
+              "label": "players",
+              "value": "A vs. B"
+            },
+            {
+              "label": "score",
+              "value": "4/4 (100.0%)"
+            },
+            {
+              "label": "paired games",
+              "value": "4"
+            },
+            {
+              "label": "Elo",
+              "value": "unavailable: expected score must be strictly between zero and one; got 1"
+            },
+            {
+              "label": "nElo",
+              "value": "unavailable: expected score must be strictly between zero and one; got 1"
+            },
+            {
+              "label": "W/D/L",
+              "value": "4/0/0"
+            },
+            {
+              "label": "Ptnml",
+              "value": "[0, 0, 0, 0, 2]"
+            },
+            {
+              "label": "faults",
+              "value": "time: 0-0; other: 0-4; 4 of 5 allowed"
+            },
+            {
+              "label": "rate",
+              "value": "<volatile>"
+            },
+            {
+              "label": "time remaining",
+              "value": "<volatile>"
+            }
+          ],
+          "total": 4,
+          "unit": "games"
+        },
+        "results": {
+          "by_colour": [
+            {
+              "as_black": {
+                "draws": 0,
+                "games": 2,
+                "losses": 0,
+                "score": 1.0,
+                "wins": 2
+              },
+              "as_white": {
+                "draws": 0,
+                "games": 2,
+                "losses": 0,
+                "score": 1.0,
+                "wins": 2
+              },
+              "engine": "A"
+            },
+            {
+              "as_black": {
+                "draws": 0,
+                "games": 2,
+                "losses": 2,
+                "score": 0.0,
+                "wins": 0
+              },
+              "as_white": {
+                "draws": 0,
+                "games": 2,
+                "losses": 2,
+                "score": 0.0,
+                "wins": 0
+              },
+              "engine": "B"
+            }
+          ],
+          "faults": {
+            "faults": [
+              {
+                "engine": "B",
+                "games": 4,
+                "kind": "illegal-move",
+                "phase": "play",
+                "scored_as": "loss",
+                "termination": "IllegalMove"
+              }
+            ],
+            "infrastructure_faults": 0,
+            "time_losses": [
+              {
+                "engine": "A",
+                "games": 0
+              },
+              {
+                "engine": "B",
+                "games": 0
+              }
+            ]
+          },
+          "paired": {
+            "complete_pairs": 2,
+            "estimates_unavailable": "expected score must be strictly between zero and one; got 1",
+            "pentanomial": [
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "unpaired_games": 0
+          },
+          "telemetry": {
+            "engines": [
+              {
+                "annotated_moves": 4,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 4,
+                "engine": "A",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "nodes": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "non_mate_depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 4,
+                  "status": "available"
+                },
+                "score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 4,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 4,
+                  "status": "available"
+                }
+              },
+              {
+                "annotated_moves": 2,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 2,
+                "engine": "B",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "nodes": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "non_mate_depth": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                },
+                "score_cp": {
+                  "coverage": 0.0,
+                  "eligible_moves": 2,
+                  "samples": 0,
+                  "status": "unavailable"
+                }
+              }
+            ],
+            "excluded_opening_moves": 0,
+            "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
+            "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "status": "available",
+            "supported_syntaxes": [
+              "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
+              "key/value comments: depth|d=N time|t=Nms|Ns nodes|n=N",
+              "Colosseum move comments: {s=CP|#N d=N t=Nms h=Nms n=N}, {book} and {forfeit [s=CP|#N] [d=N] t=Nms [h=Nms] [n=N]} or {forfeit}; WhiteTimeMarginMs/BlackTimeMarginMs and WhiteNodeBudget/BlackNodeBudget tags"
+            ]
+          },
+          "terminations": {
+            "by_engine": [
+              {
+                "draws": {},
+                "engine": "A",
+                "losses": {},
+                "wins": {
+                  "IllegalMove": 4
+                }
+              },
+              {
+                "draws": {},
+                "engine": "B",
+                "losses": {
+                  "IllegalMove": 4
+                },
+                "wins": {}
+              }
+            ],
+            "overall": {
+              "IllegalMove": 4
+            }
+          }
+        },
+        "schema_version": 6,
+        "started_unix_ms": "<volatile>",
+        "stats_version": 1,
+        "status": "completed",
+        "updated_unix_ms": "<volatile>",
+        "workflow": {
+          "adjudication": {
+            "draw": null,
+            "max_moves": 6,
+            "resign": null
+          },
+          "engine_a_time_control": {
+            "control": {
+              "Increment": {
+                "base_ms": 3000,
+                "inc_ms": 30
+              }
+            },
+            "margin_ms": 20
+          },
+          "engine_b_time_control": {
+            "control": {
+              "Increment": {
+                "base_ms": 3000,
+                "inc_ms": 30
+              }
+            },
+            "margin_ms": 20
+          },
+          "engine_processes": "per-slot",
+          "execution": {
+            "allocation": {
+              "cores_per_game": 1,
+              "mode": "shared"
+            },
+            "concurrency": 1,
+            "hash_memory": {
+              "engine_a_hash_mb": null,
+              "engine_b_hash_mb": null,
+              "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+              "lower_bound_mb": null,
+              "trusted_budget_mb": null
+            },
+            "placement_policy": {
+              "mode": "off"
+            },
+            "slots": [
+              {
+                "asymmetries": [],
+                "engine_a": {
+                  "allocation": {
+                    "mode": "unrestricted"
+                  },
+                  "cache_domains": [],
+                  "core_classes": [],
+                  "numa_nodes": [],
+                  "physical_core_count": 0
+                },
+                "engine_b": {
+                  "allocation": {
+                    "mode": "unrestricted"
+                  },
+                  "cache_domains": [],
+                  "core_classes": [],
+                  "numa_nodes": [],
+                  "physical_core_count": 0
+                },
+                "slot_index": 0
+              }
+            ]
+          },
+          "fault_policy": {
+            "max_engine_faults": 5,
+            "max_time_losses": 5
+          },
+          "kind": "match",
+          "master_seed": 7,
+          "master_seed_generated": false,
+          "openings": {
+            "available_openings": 3,
+            "first_index": 0,
+            "format": "Epd",
+            "last_index": 1,
+            "mode": "book",
+            "move_counters": {
+              "default": 3,
+              "fields": 0,
+              "opcodes": 0
+            },
+            "order": "Random",
+            "path": "book.epd",
+            "plies": 8,
+            "reuse_fraction": 0.0,
+            "reused_openings": 0,
+            "scheduled_openings": 2,
+            "start_index": 0,
+            "wrap": false
+          },
+          "pgn_annotation_writer": "colosseum-move-comment/3",
+          "ponder": false,
+          "progress": {
+            "every": 20,
+            "min_secs": 5,
+            "unit": "games"
+          }
+        }
+      },
+      "run.log": [
+        {
+          "black": "b",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "black"
+          },
+          "game": 1,
+          "termination": "IllegalMove",
+          "white": "a"
+        },
+        {
+          "black": "a",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "white"
+          },
+          "game": 2,
+          "termination": "IllegalMove",
+          "white": "b"
+        },
+        {
+          "black": "b",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "black"
+          },
+          "game": 3,
+          "termination": "IllegalMove",
+          "white": "a"
+        },
+        {
+          "black": "a",
+          "event": "fault",
+          "fault": {
+            "cause": "engine",
+            "kind": "illegal-move",
+            "message": "illegal move: e2e4",
+            "side": "white"
+          },
+          "game": 4,
+          "termination": "IllegalMove",
+          "white": "b"
+        },
+        {
+          "attempted": 4,
+          "event": "match-finished",
+          "scored": 4,
+          "status": "completed"
+        }
+      ]
+    },
+    "stderr": [
+      "configuration error: run configuration mismatch in run: stored <sha256>, requested <sha256>"
+    ],
+    "stdout": ""
+  }
+]

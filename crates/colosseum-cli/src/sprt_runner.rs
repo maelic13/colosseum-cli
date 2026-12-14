@@ -7,8 +7,8 @@ use colosseum_application::{
     CompletePair, PairCommitQueue, SprtDesign, SpsaGateIdentity, SpsaResultParameter,
 };
 use colosseum_core::{
-    AdjudicationConfig, GameResult, PairGameResult, PentanomialSprtResult, PentanomialVector,
-    SprtDecision, StatisticsError, pentanomial_sprt,
+    AdjudicationConfig, PairGameResult, PentanomialSprtResult, PentanomialVector, SprtDecision,
+    StatisticsError, pentanomial_sprt,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -16,7 +16,8 @@ use thiserror::Error;
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
     ConfiguredTimeControl, FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts,
-    MatchGame, MatchSide, OpeningPolicyReport, PairGameSettings, play_pair, record_fault,
+    MatchGame, OpeningPolicyReport, PairGameSettings, Slots, SlotsEnded, play_pair, record_fault,
+    run_on_slots,
 };
 
 pub trait PairObserver: Send + Sync {
@@ -121,70 +122,62 @@ pub async fn run_pair_schedule(
     }
     let mut official_pairs = request.completed_pairs;
     let mut post_terminal_pairs = Vec::new();
-    let mut workers = tokio::task::JoinSet::new();
     let mut next_to_schedule = next_pair_id;
-
-    let mut cancelled = false;
-    let mut pool = request.execution.slot_pool()?;
-    while (!accumulator.stopped()
-        && !request.cancellation.stopping()
-        && next_to_schedule <= request.design.max_pairs)
-        || !workers.is_empty()
-    {
-        while !accumulator.stopped()
-            && !request.cancellation.stopping()
-            && next_to_schedule <= request.design.max_pairs
-            && workers.len() < request.execution.concurrency
-        {
+    // A pair holds one slot for both of its games.
+    let slots = Slots {
+        pool: request.execution.slot_pool()?,
+        concurrency: request.execution.concurrency,
+        abandon: Some(&request.cancellation),
+    };
+    let ended = run_on_slots(
+        &mut accumulator,
+        slots,
+        |accumulator| {
+            if accumulator.stopped()
+                || request.cancellation.stopping()
+                || next_to_schedule > request.design.max_pairs
+            {
+                return Ok(None);
+            }
             let pair_id = next_to_schedule;
             next_to_schedule += 1;
-            // A pair holds one slot for both of its games.
-            let position = pool
-                .take()
-                .expect("a run keeps no more pairs live than it has slots");
-            debug_assert_eq!(pool.held(), workers.len() + 1);
+            Ok(Some(pair_id))
+        },
+        |_, pair_id, position| {
             let slot = request.execution.slots[position].clone();
             let settings = request.settings.clone();
-            workers.spawn(async move { (position, play_pair(pair_id, &slot, settings).await) });
-        }
-        let joined = tokio::select! {
-            joined = workers.join_next() => joined,
-            () = request.cancellation.abandon() => {
-                workers.abort_all();
-                cancelled = true;
-                break;
-            }
-        };
-        let Some(joined) = joined else {
-            break;
-        };
-        let (position, pair) =
-            joined.map_err(|error| PairScheduleError::Worker(error.to_string()))?;
-        pool.give_back(position);
-        let pair = pair?;
-        for mut released in commit_queue.complete(pair)? {
-            let disposition = accumulator.admit(&released)?;
-            if let Some(observer) = &request.observer {
+            async move { play_pair(pair_id, &slot, settings).await }
+        },
+        |accumulator, pair| {
+            let pair = pair?;
+            for mut released in commit_queue.complete(pair)? {
+                let disposition = accumulator.admit(&released)?;
+                if let Some(observer) = &request.observer {
+                    match disposition {
+                        PairDisposition::Official => observer.official_pair(&released),
+                        PairDisposition::PostTerminal => observer.post_terminal_pair(&released),
+                    }
+                    .map_err(PairScheduleError::Output)?;
+                }
+                // The observer committed the moves; the schedule keeps
+                // summaries.
+                released.first.strip_moves();
+                released.second.strip_moves();
                 match disposition {
-                    PairDisposition::Official => observer.official_pair(&released),
-                    PairDisposition::PostTerminal => observer.post_terminal_pair(&released),
+                    PairDisposition::Official => {
+                        official_pairs.push(released);
+                        request.cancellation.record_committed_unit();
+                    }
+                    PairDisposition::PostTerminal => post_terminal_pairs.push(released),
                 }
-                .map_err(PairScheduleError::Output)?;
             }
-            // The observer committed the moves; the schedule keeps summaries.
-            released.first.strip_moves();
-            released.second.strip_moves();
-            match disposition {
-                PairDisposition::Official => {
-                    official_pairs.push(released);
-                    request.cancellation.record_committed_unit();
-                }
-                PairDisposition::PostTerminal => post_terminal_pairs.push(released),
-            }
-        }
-    }
+            Ok(())
+        },
+        |error| PairScheduleError::Worker(error.to_string()),
+    )
+    .await?;
     let cancelled = stop_cancels(
-        cancelled || request.cancellation.stopping(),
+        ended == SlotsEnded::Abandoned || request.cancellation.stopping(),
         official_pairs.len(),
         request.design.max_pairs,
     );
@@ -269,13 +262,13 @@ impl SprtAccumulator {
         if self.fault_policy.exceeded(self.faults, games) {
             self.invalid_pair = Some(pair.pair_id);
             self.sample
-                .record_pair(result_for_a(&pair.first), result_for_a(&pair.second));
+                .record_pair(pair.first.result_for_a(), pair.second.result_for_a());
             return Ok(PairDisposition::Official);
         }
         self.admit_results(
             pair.pair_id,
-            result_for_a(&pair.first),
-            result_for_a(&pair.second),
+            pair.first.result_for_a(),
+            pair.second.result_for_a(),
         )
     }
 
@@ -313,8 +306,10 @@ impl SprtAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_runner::MatchSide;
     use colosseum_application::{SprtDesign, SprtParameters};
     use colosseum_core::EloModel;
+    use colosseum_core::GameResult;
 
     /// A normalized design of nElo 0 against 5 at 5% error rates.
     fn gainer() -> SprtParameters {
@@ -662,18 +657,6 @@ mod tests {
         ));
         assert_eq!(accumulator.sample.pairs(), 0);
         assert_eq!(accumulator.invalid_pair, None);
-    }
-}
-
-fn result_for_a(game: &MatchGame) -> PairGameResult {
-    match (game.white, game.result) {
-        (MatchSide::A, GameResult::WhiteWin) | (MatchSide::B, GameResult::BlackWin) => {
-            PairGameResult::Win
-        }
-        (MatchSide::A, GameResult::BlackWin) | (MatchSide::B, GameResult::WhiteWin) => {
-            PairGameResult::Loss
-        }
-        (_, GameResult::Draw) => PairGameResult::Draw,
     }
 }
 

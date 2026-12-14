@@ -1,6 +1,25 @@
 //! The `nps` command: fixed-node speed, A/B comparison and thread scaling.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, ValueEnum};
+use colosseum_application::{
+    CompareNps, EngineLaunchSpec, MeasureNps, NpsExperimentDesign, NpsExperimentParticipant,
+    NpsHashPolicy, NpsReport, NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant,
+    UciOptionValue, scaling_hash_mb, summarize_nps_scaling,
+};
+use colosseum_core::ParticipantId;
+use colosseum_engine::{
+    CpuPlacementPlan, CpuPlacementPolicy, detect_allowed_cpu_set, detect_cpu_characteristics,
+    detect_cpu_topology, plan_cpu_placement,
+};
+use colosseum_uci::AffinityUciSessionFactory;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::composition::shared::{MachineOutput, print_json, print_output};
+use crate::{EngineArgs, built_in_defaults, resolve_config};
 
 #[derive(Debug, Args)]
 pub(crate) struct NpsCommand {

@@ -1,6 +1,9 @@
 //! The `self-test` command: this executable checking itself.
 
-use super::*;
+use std::process::ExitCode;
+
+use crate::composition::shared::{MachineOutput, print_json};
+use crate::self_test;
 
 pub(crate) async fn run_self_test(machine: bool) -> ExitCode {
     let report = self_test::execute().await;

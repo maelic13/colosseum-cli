@@ -1,0 +1,19 @@
+{
+  "args": [
+    "spsa",
+    "cand",
+    "--tune",
+    "tune.toml",
+    "--r-end",
+    "0.002",
+    "--option",
+    "Bad",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: UCI option must use NAME=VALUE syntax"
+  ],
+  "stdout": ""
+}

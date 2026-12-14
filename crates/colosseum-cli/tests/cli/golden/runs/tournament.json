@@ -1,0 +1,3249 @@
+[
+  {
+    "args": [
+      "tournament",
+      "run",
+      "--engine",
+      "<fixture>",
+      "--engine",
+      "<fixture>",
+      "--engine",
+      "<fixture>",
+      "--label",
+      "Alpha",
+      "--label",
+      "Beta",
+      "--label",
+      "Gamma",
+      "--engine-arg=--script=script.txt",
+      "--book",
+      "book.epd",
+      "--book-order",
+      "random",
+      "--book-wrap",
+      "--games-per-pair",
+      "2",
+      "--max-moves",
+      "6",
+      "--placement",
+      "off",
+      "--concurrency",
+      "1",
+      "--anchor",
+      "1",
+      "--seed",
+      "7",
+      "--dir",
+      "run",
+      "--json"
+    ],
+    "exit": 0,
+    "run_directory": {
+      "checkpoint.json": {
+        "payload": {
+          "command": "tournament",
+          "engine_faults": 0,
+          "faulted_games": 0,
+          "games_attempted": 6,
+          "games_scored": 6,
+          "journal": {
+            "offset": "<volatile>",
+            "pgn_offset": "<volatile>",
+            "records": 6,
+            "sha256": "<volatile>"
+          },
+          "run_elapsed_seconds": "<volatile>"
+        },
+        "payload_sha256": "<volatile>",
+        "schema_version": 2
+      },
+      "config-origins.json": {
+        "/adjudication/draw": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/max_moves": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/adjudication/resign": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/anchor": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/command": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/engine_processes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/cores_per_game": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/concurrency": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_a_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/engine_b_hash_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/formula": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/lower_bound_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/hash_memory/trusted_budget_mb": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/placement_policy/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/asymmetries": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_a/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/allocation/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/cache_domains": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/core_classes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/numa_nodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/engine_b/physical_core_count": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/execution/slots/0/slot_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/fixed_ratings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/master_seed_generated": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/max_engine_faults": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/available_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/first_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/format": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/last_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/default": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/fields": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/move_counters/opcodes": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/order": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/path": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/plies": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reuse_fraction": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/reused_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/scheduled_openings": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/start_index": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/openings/wrap": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/design/format/RoundRobin/cycles": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/design/games_per_pair": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/initial_rating": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/id": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/allocated_cpus": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/arguments/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/0/participant/launch/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/initial_rating": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/id": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/allocated_cpus": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/arguments/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/1/participant/launch/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/initial_rating": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/id": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/allocated_cpus": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/allocated_cpus/mode": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/arguments": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/arguments/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/environment": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/executable": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/label": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/options": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/participants/2/participant/launch/working_directory": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/0/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/1/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/2/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/3/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/4/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/black": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/game_in_encounter": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/number": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/round": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/plan/schedule/5/white": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/ponder": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/schema_version": {
+          "kind": "built-in"
+        },
+        "/stats_version": {
+          "kind": "built-in"
+        },
+        "/time_control/control/Increment/base_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/time_control/control/Increment/inc_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        },
+        "/time_control/margin_ms": {
+          "directory": "<root>",
+          "kind": "command-line"
+        }
+      },
+      "config.sha256": "<sha256>",
+      "crosstable.csv": ",Alpha,Beta,Gamma\nAlpha,,1-0-1,0-2-0\nBeta,1-0-1,,1-0-1\nGamma,0-2-0,1-0-1,",
+      "games.jsonl": [
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock": "<volatile>",
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 1,
+            "result": "WhiteWin",
+            "round": 1,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          "pgn": "<volatile>",
+          "seq": 1,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock": "<volatile>",
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 1,
+            "result": "WhiteWin",
+            "round": 1,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          "pgn": "<volatile>",
+          "seq": 2,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock": "<volatile>",
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 2,
+            "result": "Draw",
+            "round": 2,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          "pgn": "<volatile>",
+          "seq": 3,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock": "<volatile>",
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 2,
+            "result": "Draw",
+            "round": 2,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          "pgn": "<volatile>",
+          "seq": 4,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock": "<volatile>",
+            "number": 5,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 1,
+            "pair_number": 3,
+            "result": "BlackWin",
+            "round": 3,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          "pgn": "<volatile>",
+          "seq": 5,
+          "sha256": "<volatile>",
+          "v": 1
+        },
+        {
+          "game": {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock": "<volatile>",
+            "number": 6,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "pair_game": 2,
+            "pair_number": 3,
+            "result": "BlackWin",
+            "round": 3,
+            "sample": "official",
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          "pgn": "<volatile>",
+          "seq": 6,
+          "sha256": "<volatile>",
+          "v": 1
+        }
+      ],
+      "games.pgn": "[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"Beta\"]\n[Black \"Gamma\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"normal\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"1\"]\n[PairNumber \"1\"]\n[PairGame \"1\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} e5 {s=0 d=1 t=<n>ms n=1} 2. Bc4 {s=0 d=1 t=<n>ms n=1} Nc6 {s=0 d=1 t=<n>ms n=1} 3. Qh5 {s=0 d=1 t=<n>ms n=1} Nf6 {s=0 d=1 t=<n>ms n=1} 4. Qxf7# {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"1\"]\n[White \"Gamma\"]\n[Black \"Beta\"]\n[Result \"1-0\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"normal\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"2\"]\n[PairNumber \"1\"]\n[PairGame \"2\"]\n[OpeningIndex \"0\"]\n[OpeningLabel \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e4 {s=0 d=1 t=<n>ms n=1} e5 {s=0 d=1 t=<n>ms n=1} 2. Bc4 {s=0 d=1 t=<n>ms n=1} Nc6 {s=0 d=1 t=<n>ms n=1} 3. Qh5 {s=0 d=1 t=<n>ms n=1} Nf6 {s=0 d=1 t=<n>ms n=1} 4. Qxf7# {s=0 d=1 t=<n>ms n=1} 1-0\n\n[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"Alpha\"]\n[Black \"Gamma\"]\n[Result \"1/2-1/2\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"adjudication\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"3\"]\n[PairNumber \"2\"]\n[PairGame \"1\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e3 {s=0 d=1 t=<n>ms n=1} e6 {s=0 d=1 t=<n>ms n=1} 2. d4 {s=0 d=1 t=<n>ms n=1} d5 {s=0 d=1 t=<n>ms n=1} 3. c4 {s=0 d=1 t=<n>ms n=1} c6 {s=0 d=1 t=<n>ms n=1} 4. Nc3 {s=0 d=1 t=<n>ms n=1} Nbd7 {s=0 d=1 t=<n>ms n=1} 5. Bd3 {s=0 d=1 t=<n>ms n=1} Bd6 {s=0 d=1 t=<n>ms n=1} 6. O-O {s=0 d=1 t=<n>ms n=1} O-O {s=0 d=1 t=<n>ms n=1} 1/2-1/2\n\n[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"2\"]\n[White \"Gamma\"]\n[Black \"Alpha\"]\n[Result \"1/2-1/2\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"adjudication\"]\n[SetUp \"1\"]\n[FEN \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[GameNumber \"4\"]\n[PairNumber \"2\"]\n[PairGame \"2\"]\n[OpeningIndex \"1\"]\n[OpeningLabel \"rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. e3 {s=0 d=1 t=<n>ms n=1} e6 {s=0 d=1 t=<n>ms n=1} 2. d4 {s=0 d=1 t=<n>ms n=1} d5 {s=0 d=1 t=<n>ms n=1} 3. c4 {s=0 d=1 t=<n>ms n=1} c6 {s=0 d=1 t=<n>ms n=1} 4. Nc3 {s=0 d=1 t=<n>ms n=1} Nbd7 {s=0 d=1 t=<n>ms n=1} 5. Bd3 {s=0 d=1 t=<n>ms n=1} Bd6 {s=0 d=1 t=<n>ms n=1} 6. O-O {s=0 d=1 t=<n>ms n=1} O-O {s=0 d=1 t=<n>ms n=1} 1/2-1/2\n\n[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"normal\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"5\"]\n[PairNumber \"3\"]\n[PairGame \"1\"]\n[OpeningIndex \"2\"]\n[OpeningLabel \"rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. f3 {s=0 d=1 t=<n>ms n=1} Nc6 {s=0 d=1 t=<n>ms n=1} 2. g4 {s=0 d=1 t=<n>ms n=1} Qh4# {s=0 d=1 t=<n>ms n=1} 0-1\n\n[Event \"Colosseum CLI tournament\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n[Round \"3\"]\n[White \"Beta\"]\n[Black \"Alpha\"]\n[Result \"0-1\"]\n[TimeControl \"white 3000ms+30ms; black 3000ms+30ms\"]\n[Termination \"normal\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[GameNumber \"6\"]\n[PairNumber \"3\"]\n[PairGame \"2\"]\n[OpeningIndex \"2\"]\n[OpeningLabel \"rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[WhiteTimeMarginMs \"20\"]\n[BlackTimeMarginMs \"20\"]\n[GameSlot \"0\"]\n\n1. f3 {s=0 d=1 t=<n>ms n=1} Nc6 {s=0 d=1 t=<n>ms n=1} 2. g4 {s=0 d=1 t=<n>ms n=1} Qh4# {s=0 d=1 t=<n>ms n=1} 0-1",
+      "resolved-config.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "anchor": "00000000-0000-0000-0000-000000000001",
+        "command": "tournament",
+        "engine_processes": "per-slot",
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "fixed_ratings": [],
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "max_engine_faults": 5,
+        "openings": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 2,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "<root>/book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 3,
+          "start_index": 0,
+          "wrap": true
+        },
+        "plan": {
+          "design": {
+            "format": {
+              "RoundRobin": {
+                "cycles": 1
+              }
+            },
+            "games_per_pair": 2
+          },
+          "participants": [
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Alpha",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Beta",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000003",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Gamma",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            }
+          ],
+          "schedule": [
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 1,
+              "game_in_encounter": 1,
+              "number": 1,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000002"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 1,
+              "game_in_encounter": 2,
+              "number": 2,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 2,
+              "game_in_encounter": 1,
+              "number": 3,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 2,
+              "game_in_encounter": 2,
+              "number": 4,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 3,
+              "game_in_encounter": 1,
+              "number": 5,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 3,
+              "game_in_encounter": 2,
+              "number": 6,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000002"
+            }
+          ]
+        },
+        "ponder": false,
+        "schema_version": 1,
+        "stats_version": 1,
+        "time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        }
+      },
+      "result.json": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "engine_faults": 0,
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "games": [
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 3
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 3,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 4
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 4,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 1,
+            "game_in_encounter": 1,
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "round": 1,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 3
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 3,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 4
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 4,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 1,
+            "game_in_encounter": 2,
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "round": 1,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 2,
+            "game_in_encounter": 1,
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "Draw",
+            "round": 2,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 2,
+            "game_in_encounter": 2,
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "Draw",
+            "round": 2,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 3,
+            "game_in_encounter": 1,
+            "number": 5,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "round": 3,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 3,
+            "game_in_encounter": 2,
+            "number": 6,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "round": 3,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          }
+        ],
+        "infrastructure_faults": 0,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "max_engine_faults": 5,
+        "opening_policy": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 2,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 3,
+          "start_index": 0,
+          "wrap": true
+        },
+        "plan": {
+          "design": {
+            "format": {
+              "RoundRobin": {
+                "cycles": 1
+              }
+            },
+            "games_per_pair": 2
+          },
+          "participants": [
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Alpha",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Beta",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000003",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Gamma",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            }
+          ],
+          "schedule": [
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 1,
+              "game_in_encounter": 1,
+              "number": 1,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000002"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 1,
+              "game_in_encounter": 2,
+              "number": 2,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 2,
+              "game_in_encounter": 1,
+              "number": 3,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 2,
+              "game_in_encounter": 2,
+              "number": 4,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 3,
+              "game_in_encounter": 1,
+              "number": 5,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 3,
+              "game_in_encounter": 2,
+              "number": 6,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000002"
+            }
+          ]
+        },
+        "ponder": false,
+        "results": {
+          "anchor": "00000000-0000-0000-0000-000000000001",
+          "crosstable_csv": ",Alpha,Beta,Gamma\nAlpha,,1-0-1,0-2-0\nBeta,1-0-1,,1-0-1\nGamma,0-2-0,1-0-1,",
+          "fixed_ratings": [
+            {
+              "participant": "00000000-0000-0000-0000-000000000001",
+              "rating": 1500.0
+            }
+          ],
+          "games_attempted": 6,
+          "games_scheduled": 6,
+          "games_scored": 6,
+          "standings": [
+            {
+              "draws": 2,
+              "error_95": null,
+              "fixed": true,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Alpha",
+              "participant": "00000000-0000-0000-0000-000000000001",
+              "points": 2.0,
+              "rank": 1,
+              "rating": 1500.0,
+              "wins": 1
+            },
+            {
+              "draws": 0,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 2,
+              "name": "Beta",
+              "participant": "00000000-0000-0000-0000-000000000002",
+              "points": 2.0,
+              "rank": 2,
+              "rating": 1500.0,
+              "wins": 2
+            },
+            {
+              "draws": 2,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Gamma",
+              "participant": "00000000-0000-0000-0000-000000000003",
+              "points": 2.0,
+              "rank": 3,
+              "rating": 1500.0,
+              "wins": 1
+            }
+          ],
+          "standings_csv": "Rank,Engine,Version,Elo,EloDelta,Fixed,Points,Games,Wins,Draws,Losses,AvgNps\n1,Alpha,,1500.0,,yes,2.0,4,1,2,1,\n2,Beta,,1500.0,+0.0,no,2.0,4,2,0,2,\n3,Gamma,,1500.0,+0.0,no,2.0,4,1,2,1,"
+        },
+        "status": "completed",
+        "time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        }
+      },
+      "results.txt": "standings, ratings with 95% intervals:\n  1. Alpha 1500.0 (fixed) - 2/4 points (1-2-1)\n  2. Beta 1500.0 +/- 340.5 [1159.5, 1840.5] - 2/4 points (2-0-2)\n  3. Gamma 1500.0 +/- 340.5 [1159.5, 1840.5] - 2/4 points (1-2-1)\npairs, each from its engine's side; Elo by the trinomial formula with a 95% interval:\n  Alpha:\n    vs Beta: 1-0-1 of 2, 50.0%, Elo -0.0 [unbounded, unbounded]\n    vs Gamma: 0-2-0 of 2, 50.0%, Elo -0.0 [-0.0, -0.0]\n  Beta:\n    vs Alpha: 1-0-1 of 2, 50.0%, Elo -0.0 [unbounded, unbounded]\n    vs Gamma: 1-0-1 of 2, 50.0%, Elo -0.0 [unbounded, unbounded]\n  Gamma:\n    vs Alpha: 0-2-0 of 2, 50.0%, Elo -0.0 [-0.0, -0.0]\n    vs Beta: 1-0-1 of 2, 50.0%, Elo -0.0 [unbounded, unbounded]\nterminations: Checkmate 4, MaxMoves 2\n  Alpha: won Checkmate 1; drew MaxMoves 2; lost Checkmate 1\n  Beta: won Checkmate 2; drew none; lost Checkmate 2\n  Gamma: won Checkmate 1; drew MaxMoves 2; lost Checkmate 1\nfaults: none\ntime losses: none\nAlpha: 16 of 16 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 16 moves; 1 nodes per move; <n> ms per move\nBeta: 11 of 11 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 11 moves; 1 nodes per move; <n> ms per move\nGamma: 19 of 19 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 19 moves; 1 nodes per move; <n> ms per move",
+      "run-record.json": {
+        "anomalies": [],
+        "command": "tournament",
+        "config_sha256": "<volatile>",
+        "host": "<volatile>",
+        "official_sample": {
+          "committed_units": 6,
+          "completed_pairs": 3,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "scored_games": 6,
+          "unpaired_games": 0
+        },
+        "product_version": "<volatile>",
+        "progress": {
+          "command": "tournament",
+          "done": 6,
+          "elapsed_seconds": "<volatile>",
+          "fields": [
+            {
+              "label": "scored",
+              "value": "6 games"
+            },
+            {
+              "label": "standings",
+              "value": "1. Alpha 1500.0 (fixed) - 2/4 points"
+            },
+            {
+              "label": "",
+              "value": "2. Beta 1500.0 +/- 340.5 - 2/4 points"
+            },
+            {
+              "label": "",
+              "value": "3. Gamma 1500.0 +/- 340.5 - 2/4 points"
+            },
+            {
+              "label": "faults",
+              "value": "engine 0; 5 allowed"
+            },
+            {
+              "label": "rate",
+              "value": "<volatile>"
+            },
+            {
+              "label": "time remaining",
+              "value": "<volatile>"
+            }
+          ],
+          "total": 6,
+          "unit": "games"
+        },
+        "results": {
+          "faults": {
+            "faults": [],
+            "infrastructure_faults": 0,
+            "time_losses": [
+              {
+                "engine": "Alpha",
+                "games": 0
+              },
+              {
+                "engine": "Beta",
+                "games": 0
+              },
+              {
+                "engine": "Gamma",
+                "games": 0
+              }
+            ]
+          },
+          "telemetry": {
+            "engines": [
+              {
+                "annotated_moves": 16,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 16,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 16,
+                  "status": "available"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 16,
+                "engine": "Alpha",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 16,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 16,
+                  "status": "available"
+                },
+                "nodes": {
+                  "coverage": 1.0,
+                  "eligible_moves": 16,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 16,
+                  "status": "available"
+                },
+                "non_mate_depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 16,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 16,
+                  "status": "available"
+                },
+                "score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 16,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 16,
+                  "status": "available"
+                }
+              },
+              {
+                "annotated_moves": 11,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 11,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 11,
+                  "status": "available"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 11,
+                "engine": "Beta",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 11,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 11,
+                  "status": "available"
+                },
+                "nodes": {
+                  "coverage": 1.0,
+                  "eligible_moves": 11,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 11,
+                  "status": "available"
+                },
+                "non_mate_depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 11,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 11,
+                  "status": "available"
+                },
+                "score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 11,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 11,
+                  "status": "available"
+                }
+              },
+              {
+                "annotated_moves": 19,
+                "annotation_coverage": 1.0,
+                "depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 19,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 19,
+                  "status": "available"
+                },
+                "elapsed_seconds": "<volatile>",
+                "eligible_moves": 19,
+                "engine": "Gamma",
+                "harness_overhead_ms": "<volatile>",
+                "implied_nps": "<volatile>",
+                "mean_absolute_score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 19,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 19,
+                  "status": "available"
+                },
+                "nodes": {
+                  "coverage": 1.0,
+                  "eligible_moves": 19,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 19,
+                  "status": "available"
+                },
+                "non_mate_depth": {
+                  "coverage": 1.0,
+                  "eligible_moves": 19,
+                  "mean": 1.0,
+                  "median": 1.0,
+                  "samples": 19,
+                  "status": "available"
+                },
+                "score_cp": {
+                  "coverage": 1.0,
+                  "eligible_moves": 19,
+                  "mean": 0.0,
+                  "median": 0.0,
+                  "samples": 19,
+                  "status": "available"
+                }
+              }
+            ],
+            "excluded_opening_moves": 0,
+            "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
+            "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "status": "available",
+            "supported_syntaxes": [
+              "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
+              "key/value comments: depth|d=N time|t=Nms|Ns nodes|n=N",
+              "Colosseum move comments: {s=CP|#N d=N t=Nms h=Nms n=N}, {book} and {forfeit [s=CP|#N] [d=N] t=Nms [h=Nms] [n=N]} or {forfeit}; WhiteTimeMarginMs/BlackTimeMarginMs and WhiteNodeBudget/BlackNodeBudget tags"
+            ]
+          },
+          "terminations": {
+            "by_engine": [
+              {
+                "draws": {
+                  "MaxMoves": 2
+                },
+                "engine": "Alpha",
+                "losses": {
+                  "Checkmate": 1
+                },
+                "wins": {
+                  "Checkmate": 1
+                }
+              },
+              {
+                "draws": {},
+                "engine": "Beta",
+                "losses": {
+                  "Checkmate": 2
+                },
+                "wins": {
+                  "Checkmate": 2
+                }
+              },
+              {
+                "draws": {
+                  "MaxMoves": 2
+                },
+                "engine": "Gamma",
+                "losses": {
+                  "Checkmate": 1
+                },
+                "wins": {
+                  "Checkmate": 1
+                }
+              }
+            ],
+            "overall": {
+              "Checkmate": 4,
+              "MaxMoves": 2
+            }
+          },
+          "tournament": {
+            "colour_pairs": 3,
+            "format": "round-robin",
+            "pairs": [
+              {
+                "colour_pairs": 1,
+                "draws": 0,
+                "elo": -0.0,
+                "engine": "Alpha",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 1,
+                "opponent": "Beta",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 1
+              },
+              {
+                "colour_pairs": 1,
+                "draws": 2,
+                "elo": -0.0,
+                "elo_lower": -0.0,
+                "elo_upper": -0.0,
+                "engine": "Alpha",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 0,
+                "opponent": "Gamma",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 0
+              },
+              {
+                "colour_pairs": 1,
+                "draws": 0,
+                "elo": -0.0,
+                "engine": "Beta",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 1,
+                "opponent": "Alpha",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 1
+              },
+              {
+                "colour_pairs": 1,
+                "draws": 0,
+                "elo": -0.0,
+                "engine": "Beta",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 1,
+                "opponent": "Gamma",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 1
+              },
+              {
+                "colour_pairs": 1,
+                "draws": 2,
+                "elo": -0.0,
+                "elo_lower": -0.0,
+                "elo_upper": -0.0,
+                "engine": "Gamma",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 0,
+                "opponent": "Alpha",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 0
+              },
+              {
+                "colour_pairs": 1,
+                "draws": 0,
+                "elo": -0.0,
+                "engine": "Gamma",
+                "fault_scored_games": 0,
+                "games": 2,
+                "losses": 1,
+                "opponent": "Beta",
+                "pentanomial": [
+                  0,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "score": 0.5,
+                "unpaired_games": 0,
+                "wins": 1
+              }
+            ],
+            "pairs_played": 3,
+            "standings": [
+              {
+                "draws": 2,
+                "error_95": null,
+                "fixed": true,
+                "games": 4,
+                "initial_rating": 1500.0,
+                "losses": 1,
+                "name": "Alpha",
+                "participant": "00000000-0000-0000-0000-000000000001",
+                "points": 2.0,
+                "rank": 1,
+                "rating": 1500.0,
+                "wins": 1
+              },
+              {
+                "draws": 0,
+                "error_95": 340.4868738,
+                "fixed": false,
+                "games": 4,
+                "initial_rating": 1500.0,
+                "losses": 2,
+                "name": "Beta",
+                "participant": "00000000-0000-0000-0000-000000000002",
+                "points": 2.0,
+                "rank": 2,
+                "rating": 1500.0,
+                "wins": 2
+              },
+              {
+                "draws": 2,
+                "error_95": 340.4868738,
+                "fixed": false,
+                "games": 4,
+                "initial_rating": 1500.0,
+                "losses": 1,
+                "name": "Gamma",
+                "participant": "00000000-0000-0000-0000-000000000003",
+                "points": 2.0,
+                "rank": 3,
+                "rating": 1500.0,
+                "wins": 1
+              }
+            ],
+            "subjects": [
+              "Alpha",
+              "Beta",
+              "Gamma"
+            ],
+            "unpaired_games": 0
+          }
+        },
+        "schema_version": 6,
+        "started_unix_ms": "<volatile>",
+        "stats_version": 1,
+        "status": "completed",
+        "updated_unix_ms": "<volatile>",
+        "workflow": {
+          "anchor": "00000000-0000-0000-0000-000000000001",
+          "artifacts": [
+            "checkpoint.json",
+            "games.pgn",
+            "standings.csv",
+            "crosstable.csv",
+            "result.json",
+            "results.txt"
+          ],
+          "engine_processes": "per-slot",
+          "fault_policy": {
+            "max_engine_faults": 5,
+            "mode": "default-allowance"
+          },
+          "fixed_ratings": [],
+          "format": {
+            "RoundRobin": {
+              "cycles": 1
+            }
+          },
+          "games_scheduled": 6,
+          "kind": "tournament",
+          "pgn_annotation_writer": "colosseum-move-comment/3",
+          "ponder": false,
+          "progress": {
+            "every": 20,
+            "min_secs": 5,
+            "unit": "games"
+          }
+        }
+      },
+      "run.log": [
+        {
+          "attempted": 6,
+          "event": "tournament-finished",
+          "scored": 6,
+          "status": "completed"
+        }
+      ],
+      "standings.csv": "Rank,Engine,Version,Elo,EloDelta,Fixed,Points,Games,Wins,Draws,Losses,AvgNps\n1,Alpha,,1500.0,,yes,2.0,4,1,2,1,\n2,Beta,,1500.0,+0.0,no,2.0,4,2,0,2,\n3,Gamma,,1500.0,+0.0,no,2.0,4,1,2,1,"
+    },
+    "stderr": [],
+    "stdout": {
+      "report": {
+        "adjudication": {
+          "draw": null,
+          "max_moves": 6,
+          "resign": null
+        },
+        "engine_faults": 0,
+        "execution": {
+          "allocation": {
+            "cores_per_game": 1,
+            "mode": "shared"
+          },
+          "concurrency": 1,
+          "hash_memory": {
+            "engine_a_hash_mb": null,
+            "engine_b_hash_mb": null,
+            "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+            "lower_bound_mb": null,
+            "trusted_budget_mb": null
+          },
+          "placement_policy": {
+            "mode": "off"
+          },
+          "slots": [
+            {
+              "asymmetries": [],
+              "engine_a": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "engine_b": {
+                "allocation": {
+                  "mode": "unrestricted"
+                },
+                "cache_domains": [],
+                "core_classes": [],
+                "numa_nodes": [],
+                "physical_core_count": 0
+              },
+              "slot_index": 0
+            }
+          ]
+        },
+        "games": [
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 3
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 3,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 4
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 4,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 1,
+            "game_in_encounter": 1,
+            "number": 1,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "round": 1,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 3
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 3,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 4
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 4,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 1,
+            "game_in_encounter": 2,
+            "number": 2,
+            "opening": {
+              "book_index": 0,
+              "label": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "WhiteWin",
+            "round": 1,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000003",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 2,
+            "game_in_encounter": 1,
+            "number": 3,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "Draw",
+            "round": 2,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 6
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 6,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 2,
+            "game_in_encounter": 2,
+            "number": 4,
+            "opening": {
+              "book_index": 1,
+              "label": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+            },
+            "result": "Draw",
+            "round": 2,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "MaxMoves",
+            "white": "00000000-0000-0000-0000-000000000003"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000002",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 3,
+            "game_in_encounter": 1,
+            "number": 5,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "round": 3,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "black": "00000000-0000-0000-0000-000000000001",
+            "clock_accounting": {
+              "black_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "black_margin_ms": 20,
+              "black_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              },
+              "model": "go-write-to-bestmove-arrival",
+              "monotonic_resolution_ns": "<volatile>",
+              "phases": {
+                "after_bestmove_ns": "<volatile>",
+                "between_searches_ns": "<volatile>",
+                "charged_ns": "<volatile>",
+                "play_ns": "<volatile>",
+                "position_write_ns": "<volatile>",
+                "startup_ns": "<volatile>",
+                "teardown_ns": "<volatile>",
+                "uncharged_play_ns": "<volatile>"
+              },
+              "version": 2,
+              "white_charged_elapsed": {
+                "max_ns": "<volatile>",
+                "median_ns": "<volatile>",
+                "min_ns": "<volatile>",
+                "samples": 2
+              },
+              "white_margin_ms": 20,
+              "white_round_trip": {
+                "bestmove_to_consumed_ns": "<volatile>",
+                "between_info_ns": "<volatile>",
+                "go_write_ns": "<volatile>",
+                "last_info_to_bestmove_ns": "<volatile>",
+                "searches": 2,
+                "to_first_info_ns": "<volatile>"
+              }
+            },
+            "encounter": 3,
+            "game_in_encounter": 2,
+            "number": 6,
+            "opening": {
+              "book_index": 2,
+              "label": "rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            },
+            "result": "BlackWin",
+            "round": 3,
+            "scorable": true,
+            "slot": {
+              "ended_unix_us": "<volatile>",
+              "index": 0,
+              "started_unix_us": "<volatile>"
+            },
+            "termination": "Checkmate",
+            "white": "00000000-0000-0000-0000-000000000002"
+          }
+        ],
+        "infrastructure_faults": 0,
+        "master_seed": 7,
+        "master_seed_generated": false,
+        "max_engine_faults": 5,
+        "opening_policy": {
+          "available_openings": 3,
+          "first_index": 0,
+          "format": "Epd",
+          "last_index": 2,
+          "mode": "book",
+          "move_counters": {
+            "default": 3,
+            "fields": 0,
+            "opcodes": 0
+          },
+          "order": "Random",
+          "path": "book.epd",
+          "plies": 8,
+          "reuse_fraction": 0.0,
+          "reused_openings": 0,
+          "scheduled_openings": 3,
+          "start_index": 0,
+          "wrap": true
+        },
+        "plan": {
+          "design": {
+            "format": {
+              "RoundRobin": {
+                "cycles": 1
+              }
+            },
+            "games_per_pair": 2
+          },
+          "participants": [
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Alpha",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Beta",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            },
+            {
+              "initial_rating": 1500.0,
+              "participant": {
+                "id": "00000000-0000-0000-0000-000000000003",
+                "launch": {
+                  "allocated_cpus": {
+                    "mode": "unrestricted"
+                  },
+                  "arguments": [
+                    "--script=script.txt"
+                  ],
+                  "environment": {},
+                  "executable": "<fixture>",
+                  "label": "Gamma",
+                  "options": {},
+                  "working_directory": null
+                }
+              }
+            }
+          ],
+          "schedule": [
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 1,
+              "game_in_encounter": 1,
+              "number": 1,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000002"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 1,
+              "game_in_encounter": 2,
+              "number": 2,
+              "round": 1,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000003",
+              "encounter": 2,
+              "game_in_encounter": 1,
+              "number": 3,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 2,
+              "game_in_encounter": 2,
+              "number": 4,
+              "round": 2,
+              "white": "00000000-0000-0000-0000-000000000003"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000002",
+              "encounter": 3,
+              "game_in_encounter": 1,
+              "number": 5,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000001"
+            },
+            {
+              "black": "00000000-0000-0000-0000-000000000001",
+              "encounter": 3,
+              "game_in_encounter": 2,
+              "number": 6,
+              "round": 3,
+              "white": "00000000-0000-0000-0000-000000000002"
+            }
+          ]
+        },
+        "ponder": false,
+        "results": {
+          "anchor": "00000000-0000-0000-0000-000000000001",
+          "crosstable_csv": ",Alpha,Beta,Gamma\nAlpha,,1-0-1,0-2-0\nBeta,1-0-1,,1-0-1\nGamma,0-2-0,1-0-1,",
+          "fixed_ratings": [
+            {
+              "participant": "00000000-0000-0000-0000-000000000001",
+              "rating": 1500.0
+            }
+          ],
+          "games_attempted": 6,
+          "games_scheduled": 6,
+          "games_scored": 6,
+          "standings": [
+            {
+              "draws": 2,
+              "error_95": null,
+              "fixed": true,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Alpha",
+              "participant": "00000000-0000-0000-0000-000000000001",
+              "points": 2.0,
+              "rank": 1,
+              "rating": 1500.0,
+              "wins": 1
+            },
+            {
+              "draws": 0,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 2,
+              "name": "Beta",
+              "participant": "00000000-0000-0000-0000-000000000002",
+              "points": 2.0,
+              "rank": 2,
+              "rating": 1500.0,
+              "wins": 2
+            },
+            {
+              "draws": 2,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Gamma",
+              "participant": "00000000-0000-0000-0000-000000000003",
+              "points": 2.0,
+              "rank": 3,
+              "rating": 1500.0,
+              "wins": 1
+            }
+          ],
+          "standings_csv": "Rank,Engine,Version,Elo,EloDelta,Fixed,Points,Games,Wins,Draws,Losses,AvgNps\n1,Alpha,,1500.0,,yes,2.0,4,1,2,1,\n2,Beta,,1500.0,+0.0,no,2.0,4,2,0,2,\n3,Gamma,,1500.0,+0.0,no,2.0,4,1,2,1,"
+        },
+        "status": "completed",
+        "time_control": {
+          "control": {
+            "Increment": {
+              "base_ms": 3000,
+              "inc_ms": 30
+            }
+          },
+          "margin_ms": 20
+        }
+      },
+      "results": {
+        "faults": {
+          "faults": [],
+          "infrastructure_faults": 0,
+          "time_losses": [
+            {
+              "engine": "Alpha",
+              "games": 0
+            },
+            {
+              "engine": "Beta",
+              "games": 0
+            },
+            {
+              "engine": "Gamma",
+              "games": 0
+            }
+          ]
+        },
+        "telemetry": {
+          "engines": [
+            {
+              "annotated_moves": 16,
+              "annotation_coverage": 1.0,
+              "depth": {
+                "coverage": 1.0,
+                "eligible_moves": 16,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 16,
+                "status": "available"
+              },
+              "elapsed_seconds": "<volatile>",
+              "eligible_moves": 16,
+              "engine": "Alpha",
+              "harness_overhead_ms": "<volatile>",
+              "implied_nps": "<volatile>",
+              "mean_absolute_score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 16,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 16,
+                "status": "available"
+              },
+              "nodes": {
+                "coverage": 1.0,
+                "eligible_moves": 16,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 16,
+                "status": "available"
+              },
+              "non_mate_depth": {
+                "coverage": 1.0,
+                "eligible_moves": 16,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 16,
+                "status": "available"
+              },
+              "score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 16,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 16,
+                "status": "available"
+              }
+            },
+            {
+              "annotated_moves": 11,
+              "annotation_coverage": 1.0,
+              "depth": {
+                "coverage": 1.0,
+                "eligible_moves": 11,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 11,
+                "status": "available"
+              },
+              "elapsed_seconds": "<volatile>",
+              "eligible_moves": 11,
+              "engine": "Beta",
+              "harness_overhead_ms": "<volatile>",
+              "implied_nps": "<volatile>",
+              "mean_absolute_score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 11,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 11,
+                "status": "available"
+              },
+              "nodes": {
+                "coverage": 1.0,
+                "eligible_moves": 11,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 11,
+                "status": "available"
+              },
+              "non_mate_depth": {
+                "coverage": 1.0,
+                "eligible_moves": 11,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 11,
+                "status": "available"
+              },
+              "score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 11,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 11,
+                "status": "available"
+              }
+            },
+            {
+              "annotated_moves": 19,
+              "annotation_coverage": 1.0,
+              "depth": {
+                "coverage": 1.0,
+                "eligible_moves": 19,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 19,
+                "status": "available"
+              },
+              "elapsed_seconds": "<volatile>",
+              "eligible_moves": 19,
+              "engine": "Gamma",
+              "harness_overhead_ms": "<volatile>",
+              "implied_nps": "<volatile>",
+              "mean_absolute_score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 19,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 19,
+                "status": "available"
+              },
+              "nodes": {
+                "coverage": 1.0,
+                "eligible_moves": 19,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 19,
+                "status": "available"
+              },
+              "non_mate_depth": {
+                "coverage": 1.0,
+                "eligible_moves": 19,
+                "mean": 1.0,
+                "median": 1.0,
+                "samples": 19,
+                "status": "available"
+              },
+              "score_cp": {
+                "coverage": 1.0,
+                "eligible_moves": 19,
+                "mean": 0.0,
+                "median": 0.0,
+                "samples": 19,
+                "status": "available"
+              }
+            }
+          ],
+          "excluded_opening_moves": 0,
+          "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
+          "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+          "status": "available",
+          "supported_syntaxes": [
+            "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
+            "key/value comments: depth|d=N time|t=Nms|Ns nodes|n=N",
+            "Colosseum move comments: {s=CP|#N d=N t=Nms h=Nms n=N}, {book} and {forfeit [s=CP|#N] [d=N] t=Nms [h=Nms] [n=N]} or {forfeit}; WhiteTimeMarginMs/BlackTimeMarginMs and WhiteNodeBudget/BlackNodeBudget tags"
+          ]
+        },
+        "terminations": {
+          "by_engine": [
+            {
+              "draws": {
+                "MaxMoves": 2
+              },
+              "engine": "Alpha",
+              "losses": {
+                "Checkmate": 1
+              },
+              "wins": {
+                "Checkmate": 1
+              }
+            },
+            {
+              "draws": {},
+              "engine": "Beta",
+              "losses": {
+                "Checkmate": 2
+              },
+              "wins": {
+                "Checkmate": 2
+              }
+            },
+            {
+              "draws": {
+                "MaxMoves": 2
+              },
+              "engine": "Gamma",
+              "losses": {
+                "Checkmate": 1
+              },
+              "wins": {
+                "Checkmate": 1
+              }
+            }
+          ],
+          "overall": {
+            "Checkmate": 4,
+            "MaxMoves": 2
+          }
+        },
+        "tournament": {
+          "colour_pairs": 3,
+          "format": "round-robin",
+          "pairs": [
+            {
+              "colour_pairs": 1,
+              "draws": 0,
+              "elo": -0.0,
+              "engine": "Alpha",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 1,
+              "opponent": "Beta",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 1
+            },
+            {
+              "colour_pairs": 1,
+              "draws": 2,
+              "elo": -0.0,
+              "elo_lower": -0.0,
+              "elo_upper": -0.0,
+              "engine": "Alpha",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 0,
+              "opponent": "Gamma",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 0
+            },
+            {
+              "colour_pairs": 1,
+              "draws": 0,
+              "elo": -0.0,
+              "engine": "Beta",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 1,
+              "opponent": "Alpha",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 1
+            },
+            {
+              "colour_pairs": 1,
+              "draws": 0,
+              "elo": -0.0,
+              "engine": "Beta",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 1,
+              "opponent": "Gamma",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 1
+            },
+            {
+              "colour_pairs": 1,
+              "draws": 2,
+              "elo": -0.0,
+              "elo_lower": -0.0,
+              "elo_upper": -0.0,
+              "engine": "Gamma",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 0,
+              "opponent": "Alpha",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 0
+            },
+            {
+              "colour_pairs": 1,
+              "draws": 0,
+              "elo": -0.0,
+              "engine": "Gamma",
+              "fault_scored_games": 0,
+              "games": 2,
+              "losses": 1,
+              "opponent": "Beta",
+              "pentanomial": [
+                0,
+                0,
+                1,
+                0,
+                0
+              ],
+              "score": 0.5,
+              "unpaired_games": 0,
+              "wins": 1
+            }
+          ],
+          "pairs_played": 3,
+          "standings": [
+            {
+              "draws": 2,
+              "error_95": null,
+              "fixed": true,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Alpha",
+              "participant": "00000000-0000-0000-0000-000000000001",
+              "points": 2.0,
+              "rank": 1,
+              "rating": 1500.0,
+              "wins": 1
+            },
+            {
+              "draws": 0,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 2,
+              "name": "Beta",
+              "participant": "00000000-0000-0000-0000-000000000002",
+              "points": 2.0,
+              "rank": 2,
+              "rating": 1500.0,
+              "wins": 2
+            },
+            {
+              "draws": 2,
+              "error_95": 340.4868738,
+              "fixed": false,
+              "games": 4,
+              "initial_rating": 1500.0,
+              "losses": 1,
+              "name": "Gamma",
+              "participant": "00000000-0000-0000-0000-000000000003",
+              "points": 2.0,
+              "rank": 3,
+              "rating": 1500.0,
+              "wins": 1
+            }
+          ],
+          "subjects": [
+            "Alpha",
+            "Beta",
+            "Gamma"
+          ],
+          "unpaired_games": 0
+        }
+      },
+      "run_directory": "run",
+      "type": "tournament"
+    }
+  }
+]

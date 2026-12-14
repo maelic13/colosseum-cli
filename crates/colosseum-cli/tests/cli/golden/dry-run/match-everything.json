@@ -1,0 +1,286 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "6",
+    "--seed",
+    "7",
+    "--book",
+    "book.epd",
+    "--book-order",
+    "random",
+    "--book-plies",
+    "4",
+    "--book-start",
+    "1",
+    "--book-wrap",
+    "--a-label",
+    "Cand",
+    "--b-label",
+    "Base",
+    "--a-cwd",
+    "sub",
+    "--a-engine-arg=--uci",
+    "--a-env",
+    "RUST_LOG=warn",
+    "--a-option",
+    "Hash=16",
+    "--b-option",
+    "Hash=32",
+    "--b-option",
+    "Threads=1",
+    "--memory-budget-mb",
+    "512",
+    "--a-nodes",
+    "1000",
+    "--a-margin-ms",
+    "5",
+    "--b-base-ms",
+    "2000",
+    "--b-increment-ms",
+    "20",
+    "--draw-adjudication",
+    "--draw-move",
+    "30",
+    "--draw-moves",
+    "6",
+    "--draw-score-cp",
+    "8",
+    "--resign-adjudication",
+    "--one-sided-resign-adjudication",
+    "--resign-moves",
+    "4",
+    "--resign-score-cp",
+    "700",
+    "--max-moves",
+    "200",
+    "--max-engine-faults",
+    "3",
+    "--max-time-losses",
+    "2",
+    "--concurrency",
+    "2",
+    "--engine-processes",
+    "per-game",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdout": {
+    "command": "match",
+    "config_sha256": "<sha256 of resolved_configuration>",
+    "invocations": [
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [
+          "--uci"
+        ],
+        "environment": {
+          "RUST_LOG": "warn"
+        },
+        "executable": "cand",
+        "label": "Cand",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "16"
+          }
+        },
+        "working_directory": "sub"
+      },
+      {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "base",
+        "label": "Base",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "32"
+          },
+          "Threads": {
+            "kind": "string",
+            "value": "1"
+          }
+        },
+        "working_directory": null
+      }
+    ],
+    "resolved_configuration": {
+      "adjudication": {
+        "draw": {
+          "min_ply": 60,
+          "move_count": 6,
+          "score_cp": 8
+        },
+        "max_moves": 200,
+        "resign": {
+          "move_count": 4,
+          "score_cp": 700,
+          "two_sided": false
+        }
+      },
+      "command": "match",
+      "engine_a": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [
+          "--uci"
+        ],
+        "environment": {
+          "RUST_LOG": "warn"
+        },
+        "executable": "<root>/cand",
+        "label": "Cand",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "16"
+          }
+        },
+        "working_directory": "sub"
+      },
+      "engine_a_time_control": {
+        "control": {
+          "Nodes": {
+            "nodes": 1000
+          }
+        },
+        "margin_ms": 5
+      },
+      "engine_b": {
+        "allocated_cpus": {
+          "mode": "unrestricted"
+        },
+        "arguments": [],
+        "environment": {},
+        "executable": "<root>/base",
+        "label": "Base",
+        "options": {
+          "Hash": {
+            "kind": "string",
+            "value": "32"
+          },
+          "Threads": {
+            "kind": "string",
+            "value": "1"
+          }
+        },
+        "working_directory": null
+      },
+      "engine_b_time_control": {
+        "control": {
+          "Increment": {
+            "base_ms": 2000,
+            "inc_ms": 20
+          }
+        },
+        "margin_ms": 20
+      },
+      "engine_processes": "per-game",
+      "execution": {
+        "allocation": {
+          "cores_per_game": 1,
+          "mode": "shared"
+        },
+        "concurrency": 2,
+        "hash_memory": {
+          "engine_a_hash_mb": 16,
+          "engine_b_hash_mb": 32,
+          "formula": "concurrency x (engine-a Hash + engine-b Hash)",
+          "lower_bound_mb": 96,
+          "trusted_budget_mb": 512
+        },
+        "placement_policy": {
+          "mode": "off"
+        },
+        "slots": [
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 0
+          },
+          {
+            "asymmetries": [],
+            "engine_a": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "engine_b": {
+              "allocation": {
+                "mode": "unrestricted"
+              },
+              "cache_domains": [],
+              "core_classes": [],
+              "numa_nodes": [],
+              "physical_core_count": 0
+            },
+            "slot_index": 1
+          }
+        ]
+      },
+      "fault_policy": {
+        "max_engine_faults": 3,
+        "max_time_losses": 2
+      },
+      "games": 6,
+      "master_seed": 7,
+      "master_seed_generated": false,
+      "openings": {
+        "available_openings": 3,
+        "first_index": 1,
+        "format": "Epd",
+        "last_index": 0,
+        "mode": "book",
+        "move_counters": {
+          "default": 3,
+          "fields": 0,
+          "opcodes": 0
+        },
+        "order": "Random",
+        "path": "<root>/book.epd",
+        "plies": 4,
+        "reuse_fraction": 0.0,
+        "reused_openings": 0,
+        "scheduled_openings": 3,
+        "start_index": 1,
+        "wrap": true
+      },
+      "ponder": false,
+      "schema_version": 1,
+      "stats_version": 1
+    },
+    "type": "dry-run"
+  }
+}

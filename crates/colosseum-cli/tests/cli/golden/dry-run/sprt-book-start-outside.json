@@ -1,0 +1,30 @@
+{
+  "args": [
+    "sprt",
+    "cand",
+    "base",
+    "--model",
+    "normalized",
+    "--elo0",
+    "0",
+    "--elo1",
+    "5",
+    "--alpha",
+    "0.05",
+    "--beta",
+    "0.05",
+    "--max-pairs",
+    "10",
+    "--book",
+    "book.epd",
+    "--book-start",
+    "9",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: opening start index 9 is outside a book with 3 openings"
+  ],
+  "stdout": ""
+}

@@ -126,6 +126,20 @@ impl EngineLaunchSpec {
             allocated_cpus: CpuAllocation::Unrestricted,
         }
     }
+
+    /// The name an engine is reported under: its label, or else its
+    /// executable's file stem, or `engine` when the path has none.
+    #[must_use]
+    pub fn display_name(&self) -> String {
+        self.label.clone().unwrap_or_else(|| {
+            self.executable
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or("engine")
+                .to_owned()
+        })
+    }
 }
 
 /// A run-local participant; GUI library identity and UCI identity are separate.

@@ -241,11 +241,6 @@ impl RunRecorder {
         }
     }
 
-    #[must_use]
-    pub fn record(&self) -> &RunRecord {
-        &self.record
-    }
-
     /// From now on, write the record through the run's writer instead of
     /// blocking the caller on a synced rename. The caller waits for the writer
     /// before it exits, so the terminal record is durable when the process
@@ -285,6 +280,7 @@ impl RunRecorder {
         self.persist()
     }
 
+    #[cfg(test)]
     pub fn add_anomaly(
         &mut self,
         code: impl Into<String>,

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+
+use crate::digest::hex;
 use thiserror::Error;
 
 pub const MAX_EXTEND_DEPTH: usize = 16;
@@ -34,6 +36,7 @@ impl ResolvedConfig {
         &self.value
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn canonical_json(&self) -> &[u8] {
         &self.canonical_json
@@ -50,6 +53,7 @@ impl ResolvedConfig {
     }
 
     /// Resolve a string-valued path relative to the layer that declared it.
+    #[cfg(test)]
     pub fn resolve_path(&self, pointer: &str) -> Result<PathBuf, ConfigError> {
         resolved_path(&self.value, &self.origins, pointer)
     }
@@ -70,28 +74,6 @@ impl ResolvedConfig {
         )?;
         let origins = serde_json::to_vec(&self.origins).expect("origins are serializable");
         write(&directory.join("config-origins.json"), &origins)
-    }
-
-    pub(crate) fn seed(&self) -> Option<&Value> {
-        self.value.get("seed")
-    }
-
-    pub(crate) fn insert_generated_seed(&mut self, seed: u64) -> Result<(), ConfigError> {
-        let table = self
-            .value
-            .as_object_mut()
-            .ok_or(ConfigError::ResolvedRootNotObject)?;
-        table.insert("seed".into(), Value::from(seed));
-        self.origins.insert("/seed".into(), ValueOrigin::Generated);
-        self.rebuild_identity();
-        Ok(())
-    }
-
-    fn rebuild_identity(&mut self) {
-        sort_value(&mut self.value);
-        self.canonical_json =
-            serde_json::to_vec(&self.value).expect("JSON value serialization cannot fail");
-        self.sha256 = hex(&Sha256::digest(&self.canonical_json));
     }
 }
 
@@ -141,8 +123,6 @@ pub enum ConfigError {
     RelativeBuiltInPath(String),
     #[error("relative generated path {0} has no filesystem origin")]
     RelativeGeneratedPath(String),
-    #[error("resolved configuration root must be an object")]
-    ResolvedRootNotObject,
     #[error("could not canonicalize invocation directory {path}: {source}")]
     InvocationDirectory {
         path: PathBuf,
@@ -547,16 +527,6 @@ fn sort_value(value: &mut Value) {
         }
         _ => {}
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        output.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
-    }
-    output
 }
 
 fn normalize_path(path: &Path) -> PathBuf {

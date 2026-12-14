@@ -1,6 +1,33 @@
 //! The `match` command: a fixed number of games, no sequential stopping.
 
-use super::*;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use clap::Args;
+use colosseum_application::EngineLaunchSpec;
+use colosseum_core::{AdjudicationConfig, Termination, pentanomial_statistics};
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, paired_path_pointers};
+use crate::composition::durable::{
+    DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
+    log_stop, open_run, publish_final, record_run_results, settle, with_progress,
+};
+use crate::composition::shared::{
+    MachineOutput, MatchConditions, PairedProgress, Players, Z95, fault_allowance_text,
+    fault_counts_text, forfeit_allowance, print_json, print_output, publish_progress,
+    with_header_tags,
+};
+use crate::composition::stats::print_results_file;
+use crate::match_runner::FaultPolicy;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::{OFFICIAL_SAMPLE, UNSCORABLE_SAMPLE};
+use crate::{OfficialSample, RunStatus, built_in_defaults, match_runner, progress, resolve_config};
 
 #[derive(Debug, Args)]
 pub(crate) struct MatchCommand {
@@ -39,192 +66,27 @@ pub(crate) async fn run_match(
         progress_min_secs,
         conditions: command,
     } = command;
-    if command.book.is_none()
-        && (command.book_start != 0
-            || command.book_plies.is_some()
-            || command.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
-        return ExitCode::from(2);
-    }
-    let resumed_seed = command
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !command.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if command.seed.is_none() => seed,
-        _ => match resolve_master_seed(command.seed) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
-    };
-    let adjudication = resolve_adjudication(&command);
-    let fault_policy = command.fault_policy(forfeit_allowance(u64::from(games)));
-    let engine_a_time_control = match resolve_time_control(
-        "engine A",
-        command.a_movetime_ms,
-        command.a_base_ms,
-        command.a_increment_ms,
-        command.a_nodes,
-        command.a_depth,
-        command.a_margin_ms,
-    ) {
-        Ok(control) => control,
+    let prepared = match prepare_match(games, engine_a_path, engine_b_path, &command) {
+        Ok(prepared) => prepared,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
         }
     };
-    let engine_b_time_control = match resolve_time_control(
-        "engine B",
-        command.b_movetime_ms,
-        command.b_base_ms,
-        command.b_increment_ms,
-        command.b_nodes,
-        command.b_depth,
-        command.b_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = validate_ponder(
-        command.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    ) {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let mut engine_a = match resolve_match_engine(
-        engine_a_path,
-        command.a_label,
-        command.a_arguments,
-        command.a_cwd,
-        command.a_environment,
-        command.a_options,
-        command.a_buttons,
-        command.a_cores,
-    ) {
-        Ok(engine) => engine,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut engine_b = match resolve_match_engine(
-        engine_b_path,
-        command.b_label,
-        command.b_arguments,
-        command.b_cwd,
-        command.b_environment,
-        command.b_options,
-        command.b_buttons,
-        command.b_cores,
-    ) {
-        Ok(engine) => engine,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = configure_ponder(&mut engine_a, command.ponder)
-        .and_then(|()| configure_ponder(&mut engine_b, command.ponder))
-    {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let placement_policy = match resolve_placement(&command.placement, command.headroom_cores) {
-        Ok(policy) => policy,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let execution = match match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        command.concurrency as usize,
-        resolve_slot_allocation(command.cores_per_game, command.cores_per_engine),
-        placement_policy,
-        command.memory_budget_mb,
-    ) {
-        Ok(execution) => execution,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let book = command.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match command.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = command.book_plies.unwrap_or(8);
-        book
-    });
-    let openings = match match_runner::resolve_openings(
-        book,
-        command.book_start,
-        games.div_ceil(2),
-        command.book_wrap,
+    let PreparedMatch {
+        engine_a,
+        engine_b,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
         master_seed,
-    ) {
-        Ok(openings) => openings,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let current_directory = match std::env::current_dir() {
-        Ok(directory) => directory,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let resolved = match resolve_config(
-        built_in_defaults(),
-        None,
-        json!({
-            "command": "match",
-            "games": games,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        &[],
-        &current_directory,
-        &match command.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
-    ) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    } = prepared;
     if dry_run {
         Players::new(&engine_a, &engine_b).note_shared_name();
         let output = MachineOutput::DryRun {
@@ -239,60 +101,25 @@ pub(crate) async fn run_match(
         return ExitCode::SUCCESS;
     }
 
-    let opened = match &command.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &resolved, command.restart),
-        None => RunDirectory::create_unique(&current_directory, "match", &resolved),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "match",
+        command.run_directory.as_deref(),
+        command.restart,
+        &resolved,
+        &current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let completed_games = journal
+    let completed_games = opened
+        .journal
         .records
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("match output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableMatchOutput::new(
-        writer.clone(),
-        MatchOutputKind::Match,
-        &completed_games,
-    ));
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "match")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let workflow = json!({
         "kind": "match",
         "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -306,14 +133,27 @@ pub(crate) async fn run_match(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("match", "match", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableMatchOutput::new(
+        writer.clone(),
+        MatchOutputKind::Match,
+        &completed_games,
+    ));
     let progress = match_runner::MatchProgress::default();
     let resumed_games = completed_games.len();
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games as u64,
         Some(u64::from(games)),
@@ -344,29 +184,25 @@ pub(crate) async fn run_match(
         eprintln!("match run directory: {}", directory.paths().root.display());
     }
     announce_resume(&writer, resume);
-    let match_future = match_runner::run_fixed_match(request);
-    tokio::pin!(match_future);
     let mut schedule =
         ProgressSchedule::new(progress_every, progress_min_secs, resumed_games as u64)
             .on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut match_future => break result,
-            _ = poll.tick() => {
-                if schedule.due(observer.units()) {
-                    let block = match_progress_block(&observer, &schedule, &players, games, fault_policy);
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = match_runner::run_fixed_match(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut schedule,
+        || observer.units(),
+        |schedule| {
+            let block = match_progress_block(&observer, schedule, &players, games, fault_policy);
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     let final_block = match_progress_block(&observer, &schedule, &players, games, fault_policy);
-    if schedule.needs_final(final_block.done) {
-        schedule.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut schedule, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     match outcome {
         Ok(report) => {
             if let Err(error) = observer.finish(&report) {
@@ -513,9 +349,8 @@ pub(crate) fn match_progress_block(
 /// checkpoint holds that sample and the journal position it covers, so its
 /// size is the same at the first game and the thirty-thousandth.
 pub(crate) struct DurableMatchOutput {
-    pub(crate) writer: RunWriter,
+    output: DurableOutput<MatchAggregate>,
     kind: MatchOutputKind,
-    state: Mutex<MatchAggregate>,
 }
 
 /// Which command a [`DurableMatchOutput`] writes for.
@@ -530,15 +365,15 @@ pub(crate) enum MatchOutputKind {
 }
 
 struct MatchAggregate {
+    command: &'static str,
     sample: PairedProgress,
     attempted: u64,
-    cadence: CheckpointCadence,
 }
 
-impl MatchAggregate {
-    fn checkpoint(&self, command: &str) -> Value {
+impl RunAggregate for MatchAggregate {
+    fn checkpoint(&self) -> Value {
         json!({
-            "command": command,
+            "command": self.command,
             "games_attempted": self.attempted,
             "games_scored": self.sample.scored_games,
             "wins": self.sample.wins,
@@ -558,27 +393,24 @@ impl DurableMatchOutput {
         kind: MatchOutputKind,
         games: &[match_runner::MatchGame],
     ) -> Self {
-        Self {
-            writer,
-            kind,
-            state: Mutex::new(MatchAggregate {
-                sample: PairedProgress::from_games(games),
-                attempted: games.len() as u64,
-                cadence: CheckpointCadence::new(),
-            }),
-        }
-    }
-
-    fn command(&self) -> &'static str {
-        match self.kind {
+        let command = match kind {
             MatchOutputKind::Calibration => "calibrate",
             MatchOutputKind::Match => "match",
+        };
+        let aggregate = MatchAggregate {
+            command,
+            sample: PairedProgress::from_games(games),
+            attempted: games.len() as u64,
+        };
+        Self {
+            output: DurableOutput::new(writer, "match", aggregate),
+            kind,
         }
     }
 
     /// Games committed, cheaply, for deciding whether a block is due.
     pub(crate) fn units(&self) -> u64 {
-        self.state.lock().map_or(0, |state| match self.kind {
+        self.output.read(0, |state| match self.kind {
             MatchOutputKind::Calibration => state.sample.paired_games(),
             MatchOutputKind::Match => state.attempted,
         })
@@ -586,24 +418,16 @@ impl DurableMatchOutput {
 
     /// The running sample and the games attempted, for a progress block.
     pub(crate) fn sample(&self) -> (PairedProgress, u64) {
-        self.state.lock().map_or_else(
-            |_| (PairedProgress::default(), 0),
-            |state| (state.sample.clone(), state.attempted),
+        self.output.read((PairedProgress::default(), 0), |state| {
+            (state.sample.clone(), state.attempted)
+        })
+    }
+
+    pub(crate) fn final_writes(&self, result: Vec<u8>, event: &Value) -> Result<(), String> {
+        self.output.finish(
+            |writer| writer.replace(writer.root().join("result.json"), result),
+            event,
         )
-    }
-
-    fn final_writes(&self, result: Vec<u8>, event: &Value) -> Result<(), String> {
-        let state = self.state.lock().map_err(|_| "match state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint(self.command()))?;
-        drop(state);
-        self.writer
-            .replace(self.writer_root().join("result.json"), result)?;
-        log_event(&self.writer, event);
-        Ok(())
-    }
-
-    fn writer_root(&self) -> PathBuf {
-        self.writer.root().to_path_buf()
     }
 
     pub(crate) fn finish(&self, report: &match_runner::FixedMatchReport) -> Result<(), String> {
@@ -614,18 +438,6 @@ impl DurableMatchOutput {
                 "status": report.status,
                 "attempted": report.games_attempted,
                 "scored": report.games_completed,
-            }),
-        )
-    }
-
-    pub(crate) fn finish_calibration(&self, report: &CalibrationReport) -> Result<(), String> {
-        self.final_writes(
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-            &json!({
-                "event": "calibration-finished",
-                "status": report.status,
-                "attempted": report.fixed_match.games_attempted,
-                "scored": report.fixed_match.games_completed,
             }),
         )
     }
@@ -646,20 +458,17 @@ impl match_runner::MatchObserver for DurableMatchOutput {
                 &[("ColosseumSample", UNSCORABLE_SAMPLE)],
             )
         };
-        log_fault(&self.writer, &record);
-        self.writer.game(record, moves)?;
-        let mut state = self.state.lock().map_err(|_| "match state lock poisoned")?;
-        let pairs_before = state.sample.pairs;
-        state.sample.add_game(game);
-        state.attempted += 1;
-        let units = match self.kind {
-            MatchOutputKind::Calibration => u64::from(state.sample.pairs - pairs_before),
-            MatchOutputKind::Match => 1,
-        };
-        if state.cadence.record(units) {
-            self.writer.checkpoint(state.checkpoint(self.command()))?;
-        }
-        Ok(())
+        self.output.append(record, moves)?;
+        self.output.advance(|state| {
+            let pairs_before = state.sample.pairs;
+            state.sample.add_game(game);
+            state.attempted += 1;
+            let units = match self.kind {
+                MatchOutputKind::Calibration => u64::from(state.sample.pairs - pairs_before),
+                MatchOutputKind::Match => 1,
+            };
+            (units, ())
+        })
     }
 }
 
@@ -734,11 +543,86 @@ pub(crate) fn abnormal_games(games: &[match_runner::MatchGame]) -> String {
         .join(", ")
 }
 
+/// What `match` resolves before it opens a run directory.
+struct PreparedMatch {
+    engine_a: EngineLaunchSpec,
+    engine_b: EngineLaunchSpec,
+    engine_a_time_control: match_runner::ConfiguredTimeControl,
+    engine_b_time_control: match_runner::ConfiguredTimeControl,
+    adjudication: AdjudicationConfig,
+    fault_policy: match_runner::FaultPolicy,
+    execution: match_runner::MatchExecutionPlan,
+    master_seed: u64,
+    master_seed_generated: bool,
+    openings: match_runner::MatchOpenings,
+    current_directory: PathBuf,
+    resolved: crate::ResolvedConfig,
+}
+
+fn prepare_match(
+    games: u32,
+    engine_a_path: PathBuf,
+    engine_b_path: PathBuf,
+    command: &MatchConditions,
+) -> Result<PreparedMatch, String> {
+    let shared = command.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
+    let fault_policy = command.fault_policy(forfeit_allowance(u64::from(games)));
+    let (engine_a_time_control, engine_b_time_control) = command.time_controls()?;
+    let (engine_a, engine_b) = command.engines(engine_a_path, engine_b_path)?;
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let openings = shared.openings(games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
+    let resolved = resolve_config(
+        built_in_defaults(),
+        None,
+        json!({
+            "command": "match",
+            "games": games,
+            "engine_a": &engine_a,
+            "engine_b": &engine_b,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        &[],
+        &current_directory,
+        &paired_path_pointers(command.book.is_some()),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(PreparedMatch {
+        engine_a,
+        engine_b,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
+        master_seed,
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    use colosseum_core::{GameResult, Termination};
     use colosseum_engine::{ClockAccountingReport, EngineFaultKind, GameFault, GameSide};
 
-    use super::*;
+    use crate::match_runner;
 
     fn game(
         number: u32,

@@ -1,6 +1,40 @@
 //! The `calibrate` command: identical-binary symmetry on this machine.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use clap::Args;
+use colosseum_application::{
+    CalibrationBinaries, CalibrationDesign, CalibrationInterval, CalibrationStatus,
+    EngineLaunchSpec, classify_calibration,
+};
+use colosseum_application::{
+    DEFAULT_CALIBRATION_CONFIDENCE, DEFAULT_CALIBRATION_GAMES, DEFAULT_CALIBRATION_TOLERANCE_NELO,
+};
+use colosseum_core::{
+    AdjudicationConfig, EloModel, PentanomialVector, fixed_n_achieved_resolution,
+};
+use serde::Serialize;
+use serde_json::json;
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, paired_path_pointers};
+use crate::composition::durable::{
+    DurableSession, ResultsFailure, ResumeFacts, announce_resume, log_stop, open_run,
+    publish_final, record_run_results, settle, with_progress,
+};
+use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
+use crate::composition::shared::{
+    MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
+    fault_allowance_text, fault_counts_text, forfeit_allowance, print_json, print_output,
+    publish_progress,
+};
+use crate::composition::stats::print_results_file;
+use crate::match_runner::FaultPolicy;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::{OfficialSample, RunStatus, built_in_defaults, match_runner, progress, resolve_config};
 
 #[derive(Debug, Args)]
 pub(crate) struct CalibrationCommand {
@@ -42,6 +76,19 @@ pub(crate) struct CalibrationReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) statistics_unavailable: Option<String>,
     pub(crate) fixed_match: match_runner::FixedMatchReport,
+}
+impl DurableMatchOutput {
+    pub(crate) fn finish_calibration(&self, report: &CalibrationReport) -> Result<(), String> {
+        self.final_writes(
+            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+            &json!({
+                "event": "calibration-finished",
+                "status": report.status,
+                "attempted": report.fixed_match.games_attempted,
+                "scored": report.fixed_match.games_completed,
+            }),
+        )
+    }
 }
 
 pub(crate) struct PreparedCalibration {
@@ -92,64 +139,25 @@ pub(crate) async fn run_calibration(
     }
 
     let conditions = &command.conditions;
-    let opened = match &conditions.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &prepared.resolved, conditions.restart),
-        None => RunDirectory::create_unique(
-            &prepared.current_directory,
-            "calibrate",
-            &prepared.resolved,
-        ),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "calibrate",
+        conditions.run_directory.as_deref(),
+        conditions.restart,
+        &prepared.resolved,
+        &prepared.current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let completed_games = journal
+    let completed_games = opened
+        .journal
         .records
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("calibration output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableMatchOutput::new(
-        writer.clone(),
-        MatchOutputKind::Calibration,
-        &completed_games,
-    ));
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "calibrate")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let workflow = json!({
         "kind": "calibration",
         "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -166,17 +174,30 @@ pub(crate) async fn run_calibration(
         "master_seed": prepared.master_seed,
         "master_seed_generated": prepared.master_seed_generated,
         "openings": prepared.openings.report(),
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("calibrate", "calibration", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableMatchOutput::new(
+        writer.clone(),
+        MatchOutputKind::Calibration,
+        &completed_games,
+    ));
     let progress = match_runner::MatchProgress::default();
     // Progress counts the games in complete pairs: the sample the interval
     // is computed over.
     let resumed_games = PairedProgress::from_games(&completed_games).paired_games();
     let games_planned = u64::from(prepared.design.games / 2) * 2;
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games,
         Some(games_planned),
@@ -210,33 +231,30 @@ pub(crate) async fn run_calibration(
         );
     }
     announce_resume(&writer, resume);
-    let calibration_future = match_runner::run_fixed_match(request);
-    tokio::pin!(calibration_future);
     let mut schedule = ProgressSchedule::new(
         command.progress_every,
         command.progress_min_secs,
         resumed_games,
     )
     .on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut calibration_future => break result,
-            _ = poll.tick() => {
-                if schedule.due(observer.units()) {
-                    let block = calibration_progress_block(
-                        &observer.sample().0,
-                        &schedule,
-                        &players,
-                        games_planned,
-                        prepared.fault_policy,
-                    );
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = match_runner::run_fixed_match(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut schedule,
+        || observer.units(),
+        |schedule| {
+            let block = calibration_progress_block(
+                &observer.sample().0,
+                schedule,
+                &players,
+                games_planned,
+                prepared.fault_policy,
+            );
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     let final_block = calibration_progress_block(
         &observer.sample().0,
         &schedule,
@@ -244,10 +262,9 @@ pub(crate) async fn run_calibration(
         games_planned,
         prepared.fault_policy,
     );
-    if schedule.needs_final(final_block.done) {
-        schedule.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut schedule, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     let fixed_match = match outcome {
         Ok(report) => report,
         Err(error) => {
@@ -370,103 +387,22 @@ pub(crate) fn prepare_calibration(
     let design = CalibrationDesign::new(command.games, command.confidence, command.tolerance_nelo)
         .map_err(|error| error.to_string())?;
     let conditions = &command.conditions;
-    if conditions.book.is_none()
-        && (conditions.book_start != 0
-            || conditions.book_plies.is_some()
-            || conditions.book_order != BookOrderArg::Sequential)
-    {
-        return Err("book order/start/plies require --book".into());
-    }
-    let resumed_seed = conditions
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !conditions.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if conditions.seed.is_none() => seed,
-        _ => resolve_master_seed(conditions.seed)?,
-    };
-    let adjudication = resolve_adjudication(conditions);
+    let shared = conditions.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
     let fault_policy = conditions.fault_policy(forfeit_allowance(u64::from(design.games)));
-    let engine_a_time_control = resolve_time_control(
-        "engine A",
-        conditions.a_movetime_ms,
-        conditions.a_base_ms,
-        conditions.a_increment_ms,
-        conditions.a_nodes,
-        conditions.a_depth,
-        conditions.a_margin_ms,
-    )?;
-    let engine_b_time_control = resolve_time_control(
-        "engine B",
-        conditions.b_movetime_ms,
-        conditions.b_base_ms,
-        conditions.b_increment_ms,
-        conditions.b_nodes,
-        conditions.b_depth,
-        conditions.b_margin_ms,
-    )?;
-    validate_ponder(
-        conditions.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    )?;
-    let mut engine_a = resolve_match_engine(
-        command.engine_a.clone(),
-        conditions.a_label.clone(),
-        conditions.a_arguments.clone(),
-        conditions.a_cwd.clone(),
-        conditions.a_environment.clone(),
-        conditions.a_options.clone(),
-        conditions.a_buttons.clone(),
-        conditions.a_cores.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    let mut engine_b = resolve_match_engine(
-        command.engine_b.clone(),
-        conditions.b_label.clone(),
-        conditions.b_arguments.clone(),
-        conditions.b_cwd.clone(),
-        conditions.b_environment.clone(),
-        conditions.b_options.clone(),
-        conditions.b_buttons.clone(),
-        conditions.b_cores.clone(),
-    )
-    .map_err(|error| error.to_string())?;
-    configure_ponder(&mut engine_a, conditions.ponder)?;
-    configure_ponder(&mut engine_b, conditions.ponder)?;
+    let (engine_a_time_control, engine_b_time_control) = conditions.time_controls()?;
+    let (engine_a, engine_b) =
+        conditions.engines(command.engine_a.clone(), command.engine_b.clone())?;
     let binaries = CalibrationBinaries::new(
         executable_sha256(&engine_a.executable)?,
         executable_sha256(&engine_b.executable)?,
     )
     .map_err(|error| error.to_string())?;
-    let placement = resolve_placement(&conditions.placement, conditions.headroom_cores)?;
-    let execution = match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        conditions.concurrency as usize,
-        resolve_slot_allocation(conditions.cores_per_game, conditions.cores_per_engine),
-        placement,
-        conditions.memory_budget_mb,
-    )
-    .map_err(|error| error.to_string())?;
-    let book = conditions.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match conditions.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = conditions.book_plies.unwrap_or(8);
-        book
-    });
-    let openings = match_runner::resolve_openings(
-        book,
-        conditions.book_start,
-        design.games.div_ceil(2),
-        conditions.book_wrap,
-        master_seed,
-    )
-    .map_err(|error| error.to_string())?;
-    let current_directory = std::env::current_dir().map_err(|error| error.to_string())?;
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let openings = shared.openings(design.games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
     let resolved = resolve_config(
         built_in_defaults(),
         None,
@@ -489,14 +425,7 @@ pub(crate) fn prepare_calibration(
         }),
         &[],
         &current_directory,
-        &match conditions.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
+        &paired_path_pointers(conditions.book.is_some()),
     )
     .map_err(|error| error.to_string())?;
     Ok(PreparedCalibration {
@@ -594,25 +523,9 @@ pub(crate) fn calibration_sample(
                 "calibration game schedule is not a complete colour-reversed prefix".into(),
             );
         }
-        sample.record_pair(
-            result_for_engine_a(first.white, first.result),
-            result_for_engine_a(second.white, second.result),
-        );
+        sample.record_pair(first.result_for_a(), second.result_for_a());
     }
     Ok(sample)
-}
-
-pub(crate) fn result_for_engine_a(
-    white: match_runner::MatchSide,
-    result: GameResult,
-) -> PairGameResult {
-    match (white, result) {
-        (_, GameResult::Draw) => PairGameResult::Draw,
-        (match_runner::MatchSide::A, GameResult::WhiteWin)
-        | (match_runner::MatchSide::B, GameResult::BlackWin) => PairGameResult::Win,
-        (match_runner::MatchSide::A, GameResult::BlackWin)
-        | (match_runner::MatchSide::B, GameResult::WhiteWin) => PairGameResult::Loss,
-    }
 }
 
 pub(crate) fn calibration_exit_code(status: CalibrationStatus) -> u8 {
@@ -661,9 +574,16 @@ pub(crate) fn print_calibration(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    use std::time::Duration;
     use std::time::Instant;
 
-    use super::*;
+    use colosseum_core::PairGameResult;
+
+    use crate::composition::shared::{PairedProgress, Players};
+    use crate::match_runner::FaultPolicy;
+    use crate::progress::ProgressSchedule;
 
     #[test]
     fn a_calibration_block_reports_its_paired_sample() {

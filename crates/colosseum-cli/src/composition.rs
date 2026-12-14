@@ -5,75 +5,37 @@
 //! boundary, not a rewrite: the generated command reference is
 //! byte-identical to the one the single file produced.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::{
-    EngineArgs, OfficialSample, RunDirectory, RunRecord, RunRecorder, RunStatus, built_in_defaults,
-    load_spsa_tune, parse_cpu_list, persist_and_verify_spsa_schedule,
-    read_and_verify_spsa_schedule, resolve_config,
-};
-use crate::{
-    capabilities, match_runner, self_test, sprt_runner, spsa_driver, suite_driver,
-    tournament_driver, uci_stub,
-};
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
-use colosseum_application::{
-    CalibrationBinaries, CalibrationDesign, CalibrationInterval, CalibrationStatus, CheckEngine,
-    CompareNps, CompletePair, ComplianceReport, ComplianceStatus, DEFAULT_CALIBRATION_CONFIDENCE,
-    DEFAULT_CALIBRATION_GAMES, DEFAULT_CALIBRATION_TOLERANCE_NELO,
-    DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_ITERATIONS, EngineInspection, EngineLaunchSpec,
-    FixedPlanObjective, FixedPlanReport, FixedPlanRequest, InspectEngine, MeasureNps,
-    NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsReport,
-    NpsRequest, NpsScalingInput, NpsScalingReport, NpsStatePolicy, PlanTournament, RateTournament,
-    RuntimeParticipant, SPSA_TUNE_RESULT_SCHEMA_VERSION, SprtDesign, SprtLengthPlanReport,
-    SprtLengthPlanRequest, SprtParameters, SpsaBoundTune, SpsaCenterSample, SpsaEstimator,
-    SpsaEstimatorPolicy, SpsaGateHashStatus, SpsaPlanReport, SpsaRunSettings, SpsaStatusReport,
-    SpsaTimingInput, SpsaTune, SpsaTuneAudit, SpsaTuneParameter, SpsaTuneResult,
-    SpsaTuneResultError, SpsaTuneWarning, SpsaWaveShape, TournamentCompletedGame, TournamentDesign,
-    TournamentFixedRating, TournamentParticipant, TournamentPlan, UciOptionSchema, UciOptionValue,
-    classify_calibration, diagnose_spsa, plan_fixed, plan_sprt_length, plan_spsa, scaling_hash_mb,
-    spsa_wave_shape, summarize_nps_scaling,
-};
-use colosseum_core::{
-    AdjudicationConfig, DrawAdjudication, EloModel, GameResult, OpeningBook, OpeningFormat,
-    OpeningOrder, PairGameResult, ParticipantId, PentanomialSprtResult, PentanomialVector,
-    ResignAdjudication, SprtDecision, SpsaDerivedKnob, SpsaEndSpec, SpsaIteration,
-    SpsaScheduleArtifact, Termination, TimeControl, fixed_n_achieved_resolution, pentanomial_sprt,
-    pentanomial_statistics, round_half_away_from_zero,
-};
-use colosseum_engine::{
-    CpuPlacementPlan, CpuPlacementPolicy, SlotAllocation, audit_opening_book,
-    detect_allowed_cpu_set, detect_cpu_characteristics, detect_cpu_topology, fen_after,
-    load_openings_named, plan_cpu_placement,
-};
-use colosseum_uci::{AffinityUciSessionFactory, UciSessionFactory};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+use clap::{CommandFactory, Parser, Subcommand};
 
 use crate::cancellation::{Cancellation, DEFAULT_STOP_GRACE_SECONDS};
-use crate::match_runner::{FaultPolicy, MatchFaultCounts, record_fault};
-use crate::progress::{self, ProgressBlock, ProgressSchedule, ProgressUnit};
-use crate::run_writer::RunWriter;
-
-// The sample classes a written game may carry are the reader's vocabulary:
-// naming them once is what keeps a writer from drifting from the replay that
-// honours it.
-use crate::stats_replay::{
-    INVALID_SAMPLE, OFFICIAL_SAMPLE, POST_TERMINAL_SAMPLE, UNSCORABLE_SAMPLE,
+use crate::composition::book::{BookCommand, run_book};
+use crate::composition::calibrate::{CalibrationCommand, run_calibration};
+use crate::composition::capabilities_command::run_capabilities;
+use crate::composition::engine::{EngineCommand, run_engine};
+use crate::composition::match_command::{MatchCommand, run_match};
+use crate::composition::nps::{NpsCommand, run_nps};
+use crate::composition::self_test_command::run_self_test;
+use crate::composition::sprt::{SprtCommand, run_sprt};
+use crate::composition::spsa::{
+    SpsaAction, SpsaCommand, run_spsa_command, run_spsa_history, run_spsa_plan, run_spsa_read,
+    run_spsa_status,
 };
-use crate::versioned_artifact::require_schema_version;
+use crate::composition::stats::{StatsCommand, run_stats};
+use crate::composition::status_command::run_status;
+use crate::composition::tournament::{
+    TournamentAction, TournamentCommand, TournamentFormatArg, TournamentPlanCommand,
+    run_tournament_command, run_tournament_plan,
+};
+use crate::{suite_driver, uci_stub};
 
 mod book;
 mod calibrate;
 mod capabilities_command;
+mod conditions;
 mod durable;
 mod engine;
 mod match_command;
@@ -82,26 +44,9 @@ mod self_test_command;
 mod shared;
 mod sprt;
 mod spsa;
-mod spsa_read_command;
 mod stats;
 mod status_command;
 mod tournament;
-
-use book::*;
-use calibrate::*;
-use capabilities_command::*;
-use durable::*;
-use engine::*;
-use match_command::*;
-use nps::*;
-use self_test_command::*;
-use shared::*;
-use sprt::*;
-use spsa::*;
-use spsa_read_command::*;
-use stats::*;
-use status_command::*;
-use tournament::*;
 
 /// A durable run that stopped cleanly on request rather than reaching its
 /// terminal state. Its run directory resumes; nothing about it is a failure.
@@ -288,6 +233,21 @@ mod commit_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use clap::Parser;
+    use colosseum_application::{CalibrationStatus, DEFAULT_SPSA_ITERATIONS};
+    use colosseum_core::GameResult;
+    use colosseum_core::{Termination, TimeControl};
+
+    use crate::composition::calibrate::calibration_exit_code;
+    use crate::composition::durable::{iterations_from_journal, pairs_from_journal};
+    use crate::composition::nps::parse_scaling_threads;
+    use crate::composition::shared::{forfeit_allowance, paired_game_entry, resolve_time_control};
+    use crate::composition::sprt::sprt_exit_code;
+    use crate::composition::spsa::spsa_iterations;
+    use crate::match_runner::FaultPolicy;
+    use crate::stats_replay::{OFFICIAL_SAMPLE, UNSCORABLE_SAMPLE};
+    use crate::{match_runner, sprt_runner};
 
     #[test]
     fn an_unscorable_game_keeps_its_iteration_so_replay_keeps_the_whole_iteration() {

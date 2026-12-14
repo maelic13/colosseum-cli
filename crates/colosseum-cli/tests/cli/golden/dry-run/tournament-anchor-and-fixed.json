@@ -1,0 +1,23 @@
+{
+  "args": [
+    "tournament",
+    "run",
+    "--engine",
+    "cand",
+    "--engine",
+    "base",
+    "--engine",
+    "twin",
+    "--anchor",
+    "2",
+    "--fixed",
+    "2:2400",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: --anchor and --fixed both pin engine 2; --anchor uses its --rating while --fixed asks for 2400, so name it once"
+  ],
+  "stdout": ""
+}

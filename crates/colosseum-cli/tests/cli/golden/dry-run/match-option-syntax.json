@@ -1,0 +1,18 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "4",
+    "--a-option",
+    "NoEquals",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: UCI option must use NAME=VALUE syntax"
+  ],
+  "stdout": ""
+}

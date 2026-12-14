@@ -115,6 +115,17 @@ How the suite is laid out:
 - No test asserts a wall-clock upper bound, a throughput or a memory figure,
   or depends on which CPUs the host has; measured time is checked only from
   below.
+- The golden tests (`tests/cli/golden.rs`) pin what a change to how the CLI
+  is put together must leave alone: each game-playing command's dry run —
+  resolved configuration, what it prints, exit code, and a configuration
+  hash checked against the configuration's canonical bytes — and each
+  driver's run directory with times, durations, timing-derived figures,
+  figures only some platforms record, offsets, PGN line breaks and hashes
+  over time-bearing bytes removed. The expected files are
+  `tests/cli/golden/`; after an intended change,
+  `COLOSSEUM_BLESS=1 cargo test -p colosseum-cli --test cli golden` rewrites
+  them, and the diff is the review. A failing comparison writes the actual
+  output under `target/tmp/golden/`.
 
 The phase acceptance manifests under `docs/fixtures/` record the evidence as
 it stood when each phase closed. Test files and names they cite predate the

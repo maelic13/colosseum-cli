@@ -1,0 +1,16 @@
+{
+  "args": [
+    "calibrate",
+    "cand",
+    "twin",
+    "--book-start",
+    "1",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: book order/start/plies require --book"
+  ],
+  "stdout": ""
+}

@@ -1,6 +1,45 @@
 //! The `sprt` command: a finite pair-atomic sequential test, and `--apply`.
 
-use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use clap::{Args, ValueEnum};
+use colosseum_application::{
+    CompletePair, EngineLaunchSpec, SPSA_TUNE_RESULT_SCHEMA_VERSION, SprtDesign, SprtParameters,
+    SpsaGateHashStatus, SpsaTuneResult, SpsaTuneResultError, UciOptionValue,
+};
+use colosseum_core::{
+    AdjudicationConfig, EloModel, PentanomialSprtResult, SprtDecision, pentanomial_sprt,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::cancellation::Cancellation;
+use crate::composition::CANCELLED_EXIT_CODE;
+use crate::composition::conditions::{current_directory, paired_path_pointers};
+use crate::composition::durable::{
+    DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
+    log_stop, open_run, pairs_from_journal, publish_final, record_run_results, settle,
+    with_progress,
+};
+use crate::composition::shared::{
+    MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
+    fault_allowance_text, fault_counts_text, match_engine_overrides_requested, paired_game_entry,
+    print_json, print_output, publish_progress, with_header_tags,
+};
+use crate::composition::stats::print_results_file;
+use crate::match_runner::FaultPolicy;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::run_writer::RunWriter;
+use crate::stats_replay::{OFFICIAL_SAMPLE, POST_TERMINAL_SAMPLE};
+use crate::versioned_artifact::require_schema_version;
+use crate::{
+    OfficialSample, RunStatus, built_in_defaults, match_runner, progress, resolve_config,
+    sprt_runner,
+};
 
 #[derive(Debug, Args)]
 pub(crate) struct SprtCommand {
@@ -176,260 +215,32 @@ pub(crate) async fn run_sprt(
     dry_run: bool,
     cancellation: Cancellation,
 ) -> ExitCode {
-    let design = match resolve_sprt_design(&command) {
-        Ok(design) => design,
+    let prepared = match prepare_sprt(&command) {
+        Ok(prepared) => prepared,
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
         }
     };
-    let engine_a_path = command.engine_a.clone();
-    let engine_b_path = command.engine_b.clone();
-    let apply_path = command.apply.clone();
-    let apply_executable = command.apply_executable.clone();
-    let allow_executable_mismatch = command.allow_executable_mismatch;
     let progress_every = command.progress_every;
     let progress_min_secs = command.progress_min_secs;
     let command = command.conditions;
-    if command.book.is_none()
-        && (command.book_start != 0
-            || command.book_plies.is_some()
-            || command.book_order != BookOrderArg::Sequential)
-    {
-        eprintln!("configuration error: book order/start/plies require --book");
-        return ExitCode::from(2);
-    }
-    let resumed_seed = command
-        .run_directory
-        .as_deref()
-        .filter(|path| path.exists() && !command.restart)
-        .and_then(read_stored_seed);
-    let (master_seed, master_seed_generated) = match resumed_seed {
-        Some(seed) if command.seed.is_none() => seed,
-        _ => match resolve_master_seed(command.seed) {
-            Ok(seed) => seed,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        },
-    };
-    let adjudication = resolve_adjudication(&command);
-    // A forfeit is scored as the loss it is; the test is void only when the
-    // faults outrun 0.5% of the games played, and never fewer than three.
-    let fault_policy = command.sequential_fault_policy();
-    let engine_a_time_control = match resolve_time_control(
-        "engine A",
-        command.a_movetime_ms,
-        command.a_base_ms,
-        command.a_increment_ms,
-        command.a_nodes,
-        command.a_depth,
-        command.a_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let engine_b_time_control = match resolve_time_control(
-        "engine B",
-        command.b_movetime_ms,
-        command.b_base_ms,
-        command.b_increment_ms,
-        command.b_nodes,
-        command.b_depth,
-        command.b_margin_ms,
-    ) {
-        Ok(control) => control,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Err(error) = validate_ponder(
-        command.ponder,
-        &[engine_a_time_control, engine_b_time_control],
-    ) {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    let (mut engine_a, mut engine_b, apply_record) = if let Some(apply_path) = apply_path {
-        if engine_a_path.is_some() || engine_b_path.is_some() {
-            eprintln!(
-                "configuration error: positional engine paths must be omitted with --apply; use --apply-executable to relocate the recorded executable"
-            );
-            return ExitCode::from(2);
-        }
-        if match_engine_overrides_requested(&command) {
-            eprintln!(
-                "configuration error: per-side labels, process controls, UCI options and cores are not allowed with --apply; the gate arms come from the SPSA artifact"
-            );
-            return ExitCode::from(2);
-        }
-        match load_spsa_apply(
-            &apply_path,
-            apply_executable.as_deref(),
-            allow_executable_mismatch,
-        ) {
-            Ok(resolved) => resolved,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        }
-    } else {
-        let (Some(engine_a_path), Some(engine_b_path)) = (engine_a_path, engine_b_path) else {
-            eprintln!(
-                "configuration error: SPRT requires two engine paths or --apply <SPSA result.json>"
-            );
-            return ExitCode::from(2);
-        };
-        let engine_a = match resolve_match_engine(
-            engine_a_path,
-            command.a_label.clone(),
-            command.a_arguments.clone(),
-            command.a_cwd.clone(),
-            command.a_environment.clone(),
-            command.a_options.clone(),
-            command.a_buttons.clone(),
-            command.a_cores.clone(),
-        ) {
-            Ok(engine) => engine,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        };
-        let engine_b = match resolve_match_engine(
-            engine_b_path,
-            command.b_label.clone(),
-            command.b_arguments.clone(),
-            command.b_cwd.clone(),
-            command.b_environment.clone(),
-            command.b_options.clone(),
-            command.b_buttons.clone(),
-            command.b_cores.clone(),
-        ) {
-            Ok(engine) => engine,
-            Err(error) => {
-                eprintln!("configuration error: {error}");
-                return ExitCode::from(2);
-            }
-        };
-        (engine_a, engine_b, None)
-    };
-    if let Err(error) = configure_ponder(&mut engine_a, command.ponder)
-        .and_then(|()| configure_ponder(&mut engine_b, command.ponder))
-    {
-        eprintln!("configuration error: {error}");
-        return ExitCode::from(2);
-    }
-    if apply_record
-        .as_ref()
-        .is_some_and(|record| record.identity.status == SpsaGateHashStatus::MismatchOverridden)
-    {
-        let record = apply_record.as_ref().expect("record was just matched");
-        eprintln!(
-            "WARNING: SPSA apply executable SHA-256 mismatch explicitly overridden (expected {}, actual {})",
-            record.identity.expected_sha256, record.identity.actual_sha256
-        );
-    }
-    let placement_policy = match resolve_placement(&command.placement, command.headroom_cores) {
-        Ok(policy) => policy,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let execution = match match_runner::plan_execution(
-        &engine_a,
-        &engine_b,
-        command.concurrency as usize,
-        resolve_slot_allocation(command.cores_per_game, command.cores_per_engine),
-        placement_policy,
-        command.memory_budget_mb,
-    ) {
-        Ok(execution) => execution,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let book = command.book.clone().map(|path| {
-        let mut book = OpeningBook::new(path);
-        book.order = match command.book_order {
-            BookOrderArg::Sequential => OpeningOrder::Sequential,
-            BookOrderArg::Random => OpeningOrder::Random,
-        };
-        book.plies = command.book_plies.unwrap_or(8);
-        book
-    });
-    let games = match design.max_pairs.checked_mul(2) {
-        Some(games) => games,
-        None => {
-            eprintln!("configuration error: max-pairs is too large to schedule");
-            return ExitCode::from(2);
-        }
-    };
-    let openings = match match_runner::resolve_openings(
-        book,
-        command.book_start,
-        games.div_ceil(2),
-        command.book_wrap,
+    let PreparedSprt {
+        design,
+        engine_a,
+        engine_b,
+        apply_record,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
         master_seed,
-    ) {
-        Ok(openings) => openings,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let current_directory = match std::env::current_dir() {
-        Ok(directory) => directory,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let resolved = match resolve_config(
-        built_in_defaults(),
-        None,
-        json!({
-            "command": "sprt",
-            "design": design,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "apply": &apply_record,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        &[],
-        &current_directory,
-        &match command.book {
-            Some(_) => vec![
-                "/engine_a/executable".into(),
-                "/engine_b/executable".into(),
-                "/openings/path".into(),
-            ],
-            None => vec!["/engine_a/executable".into(), "/engine_b/executable".into()],
-        },
-    ) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
-    };
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    } = prepared;
     if dry_run {
         Players::new(&engine_a, &engine_b).note_shared_name();
         print_output(
@@ -446,29 +257,20 @@ pub(crate) async fn run_sprt(
         return ExitCode::SUCCESS;
     }
 
-    let opened = match &command.run_directory {
-        Some(path) => RunDirectory::open_explicit(path, &resolved, command.restart),
-        None => RunDirectory::create_unique(&current_directory, "sprt", &resolved),
-    };
-    let opened = match opened {
+    let opened = match open_run(
+        "sprt",
+        command.run_directory.as_deref(),
+        command.restart,
+        &resolved,
+        &current_directory,
+    )
+    .await
+    {
         Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(failure) => return failure.exit(),
     };
-    if let Some(archived) = &opened.archived {
-        eprintln!("archived previous run at {}", archived.display());
-    }
-    let directory = Arc::new(opened.directory);
-    let journal = match open_journal(&directory, opened.resumed).await {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("resume failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    if journal
+    if opened
+        .journal
         .records
         .iter()
         .any(|record| record.sample == POST_TERMINAL_SAMPLE)
@@ -479,30 +281,8 @@ pub(crate) async fn run_sprt(
     // The official prefix is whatever the journal's pairs replay to. The
     // schedule admits them in pair order and refuses a prefix that crossed a
     // boundary it did not record, so nothing about it is taken on trust.
-    let official_pairs = pairs_from_journal(&journal.records, OFFICIAL_SAMPLE);
-    let clock = journal.clock();
-    let writer = match RunWriter::start(Arc::clone(&directory), journal.resume).await {
-        Ok(writer) => writer.on_clock(clock),
-        Err(error) => {
-            eprintln!("SPRT output failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    let observer = Arc::new(DurableSprtOutput::new(writer.clone(), &official_pairs));
-    colosseum_engine::incidents::set_dir(directory.paths().root.join("failed-games"));
-    let mut recorder = match if opened.resumed {
-        RunRecorder::resume(&directory)
-    } else {
-        RunRecorder::begin(&directory, "sprt")
-    } {
-        Ok(recorder) => recorder,
-        Err(error) => {
-            eprintln!("run record failed: {error}");
-            return ExitCode::from(3);
-        }
-    };
-    recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(json!({
+    let official_pairs = pairs_from_journal(&opened.journal.records, OFFICIAL_SAMPLE);
+    let workflow = json!({
         "kind": "sprt",
         "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
         "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
@@ -518,10 +298,19 @@ pub(crate) async fn run_sprt(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
-    })) {
-        eprintln!("run record failed: {error}");
-        return ExitCode::from(3);
-    }
+    });
+    let session = match opened.start("sprt", "SPRT", workflow).await {
+        Ok(session) => session,
+        Err(failure) => return failure.exit(),
+    };
+    let DurableSession {
+        directory,
+        resumed,
+        clock,
+        writer,
+        mut recorder,
+    } = session;
+    let observer = Arc::new(DurableSprtOutput::new(writer.clone(), &official_pairs));
     if !machine {
         eprintln!("SPRT run directory: {}", directory.paths().root.display());
         eprintln!("SPRT test: {}", sprt_test_line(design));
@@ -530,7 +319,7 @@ pub(crate) async fn run_sprt(
     // Every count an operator reads is in games; a pair is two of them.
     let resumed_games = official_pairs.len() as u64 * 2;
     let resume = ResumeFacts::of(
-        opened.resumed,
+        resumed,
         ProgressUnit::Games,
         resumed_games,
         Some(u64::from(design.max_pairs) * 2),
@@ -558,32 +347,29 @@ pub(crate) async fn run_sprt(
         cancellation: cancellation.clone(),
         observer: Some(observer.clone()),
     };
-    let schedule_future = sprt_runner::run_pair_schedule(request);
-    tokio::pin!(schedule_future);
     let mut progress =
         ProgressSchedule::new(progress_every, progress_min_secs, resumed_games).on_clock(clock);
-    let mut poll =
-        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
-    let outcome = loop {
-        tokio::select! {
-            result = &mut schedule_future => break result,
-            _ = poll.tick() => {
-                if progress.due(observer.units()) {
-                    let (sample, post_terminal) = observer.sample();
-                    let block = sprt_progress_block(
-                        &sample,
-                        post_terminal,
-                        &progress,
-                        design,
-                        &players,
-                        false,
-                        fault_policy,
-                    );
-                    publish_progress(&block, &writer, &mut recorder);
-                }
-            }
-        }
-    };
+    let running = sprt_runner::run_pair_schedule(request);
+    tokio::pin!(running);
+    let outcome = with_progress(
+        running,
+        &mut progress,
+        || observer.units(),
+        |progress| {
+            let (sample, post_terminal) = observer.sample();
+            let block = sprt_progress_block(
+                &sample,
+                post_terminal,
+                progress,
+                design,
+                &players,
+                false,
+                fault_policy,
+            );
+            publish_progress(&block, &writer, &mut recorder);
+        },
+    )
+    .await;
     if let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }
@@ -597,10 +383,9 @@ pub(crate) async fn run_sprt(
         true,
         fault_policy,
     );
-    if progress.needs_final(final_block.done) {
-        progress.mark(final_block.done);
-        publish_progress(&final_block, &writer, &mut recorder);
-    }
+    publish_final(&mut progress, &final_block, |block| {
+        publish_progress(block, &writer, &mut recorder);
+    });
     match outcome {
         Ok(schedule) => {
             let status = schedule.status();
@@ -704,6 +489,122 @@ pub(crate) fn sprt_exit_code(status: sprt_runner::SprtStatus) -> u8 {
         sprt_runner::SprtStatus::Invalid => 5,
         sprt_runner::SprtStatus::Cancelled => CANCELLED_EXIT_CODE,
     }
+}
+/// What `sprt` resolves before it opens a run directory.
+struct PreparedSprt {
+    design: SprtDesign,
+    engine_a: EngineLaunchSpec,
+    engine_b: EngineLaunchSpec,
+    apply_record: Option<sprt_runner::SprtApplyRecord>,
+    engine_a_time_control: match_runner::ConfiguredTimeControl,
+    engine_b_time_control: match_runner::ConfiguredTimeControl,
+    adjudication: AdjudicationConfig,
+    fault_policy: match_runner::FaultPolicy,
+    execution: match_runner::MatchExecutionPlan,
+    master_seed: u64,
+    master_seed_generated: bool,
+    openings: match_runner::MatchOpenings,
+    current_directory: PathBuf,
+    resolved: crate::ResolvedConfig,
+}
+
+fn prepare_sprt(command: &SprtCommand) -> Result<PreparedSprt, String> {
+    let design = resolve_sprt_design(command)?;
+    let conditions = &command.conditions;
+    let shared = conditions.shared();
+    shared.require_book_for_book_flags()?;
+    let (master_seed, master_seed_generated) = shared.master_seed()?;
+    let adjudication = shared.adjudication();
+    // A forfeit is scored as the loss it is; the test is void only when the
+    // faults outrun 0.5% of the games played, and never fewer than three.
+    let fault_policy = conditions.sequential_fault_policy();
+    let (engine_a_time_control, engine_b_time_control) = conditions.time_controls()?;
+    let (mut engine_a, mut engine_b, apply_record) = if let Some(apply_path) = &command.apply {
+        if command.engine_a.is_some() || command.engine_b.is_some() {
+            return Err(
+                "positional engine paths must be omitted with --apply; use --apply-executable to relocate the recorded executable"
+                    .into(),
+            );
+        }
+        if match_engine_overrides_requested(conditions) {
+            return Err(
+                "per-side labels, process controls, UCI options and cores are not allowed with --apply; the gate arms come from the SPSA artifact"
+                    .into(),
+            );
+        }
+        load_spsa_apply(
+            apply_path,
+            command.apply_executable.as_deref(),
+            command.allow_executable_mismatch,
+        )?
+    } else {
+        let (Some(engine_a_path), Some(engine_b_path)) =
+            (command.engine_a.clone(), command.engine_b.clone())
+        else {
+            return Err("SPRT requires two engine paths or --apply <SPSA result.json>".into());
+        };
+        let engine_a = conditions.engine(match_runner::MatchSide::A, engine_a_path)?;
+        let engine_b = conditions.engine(match_runner::MatchSide::B, engine_b_path)?;
+        (engine_a, engine_b, None)
+    };
+    conditions.configure_ponder(&mut engine_a, &mut engine_b)?;
+    if let Some(record) = apply_record
+        .as_ref()
+        .filter(|record| record.identity.status == SpsaGateHashStatus::MismatchOverridden)
+    {
+        eprintln!(
+            "WARNING: SPSA apply executable SHA-256 mismatch explicitly overridden (expected {}, actual {})",
+            record.identity.expected_sha256, record.identity.actual_sha256
+        );
+    }
+    let execution = shared.execution(&engine_a, &engine_b)?;
+    let games = design
+        .max_pairs
+        .checked_mul(2)
+        .ok_or("max-pairs is too large to schedule")?;
+    let openings = shared.openings(games.div_ceil(2), master_seed)?;
+    let current_directory = current_directory()?;
+    let resolved = resolve_config(
+        built_in_defaults(),
+        None,
+        json!({
+            "command": "sprt",
+            "design": design,
+            "engine_a": &engine_a,
+            "engine_b": &engine_b,
+            "apply": &apply_record,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": conditions.ponder,
+            "engine_processes": conditions.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        &[],
+        &current_directory,
+        &paired_path_pointers(conditions.book.is_some()),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(PreparedSprt {
+        design,
+        engine_a,
+        engine_b,
+        apply_record,
+        engine_a_time_control,
+        engine_b_time_control,
+        adjudication,
+        fault_policy,
+        execution,
+        master_seed,
+        master_seed_generated,
+        openings,
+        current_directory,
+        resolved,
+    })
 }
 
 /// The test as the command line or run file states it: every one of the
@@ -862,17 +763,15 @@ fn pairs_to_bound(result: &PentanomialSprtResult) -> Option<u64> {
 /// journal lines and two appended PGN games, and a checkpoint of the official
 /// sample it has reached. The pairs themselves are the driver's to keep.
 pub(crate) struct DurableSprtOutput {
-    pub(crate) writer: RunWriter,
-    state: Mutex<SprtAggregate>,
+    output: DurableOutput<SprtAggregate>,
 }
 
 struct SprtAggregate {
     sample: PairedProgress,
     post_terminal: usize,
-    cadence: CheckpointCadence,
 }
 
-impl SprtAggregate {
+impl RunAggregate for SprtAggregate {
     fn checkpoint(&self) -> Value {
         json!({
             "command": "sprt",
@@ -893,29 +792,25 @@ impl DurableSprtOutput {
         writer: RunWriter,
         official_pairs: &[CompletePair<match_runner::MatchGame>],
     ) -> Self {
+        let aggregate = SprtAggregate {
+            sample: PairedProgress::from_pairs(official_pairs),
+            post_terminal: 0,
+        };
         Self {
-            writer,
-            state: Mutex::new(SprtAggregate {
-                sample: PairedProgress::from_pairs(official_pairs),
-                post_terminal: 0,
-                cadence: CheckpointCadence::new(),
-            }),
+            output: DurableOutput::new(writer, "SPRT", aggregate),
         }
     }
 
     /// Official games, cheaply, for deciding whether a block is due.
     pub(crate) fn units(&self) -> u64 {
-        self.state
-            .lock()
-            .map_or(0, |state| state.sample.paired_games())
+        self.output.read(0, |state| state.sample.paired_games())
     }
 
     /// The official sample and the post-terminal count, for a progress block.
     pub(crate) fn sample(&self) -> (PairedProgress, usize) {
-        self.state.lock().map_or_else(
-            |_| (PairedProgress::default(), 0),
-            |state| (state.sample.clone(), state.post_terminal),
-        )
+        self.output.read((PairedProgress::default(), 0), |state| {
+            (state.sample.clone(), state.post_terminal)
+        })
     }
 
     fn commit_pair(
@@ -925,40 +820,34 @@ impl DurableSprtOutput {
     ) -> Result<(), String> {
         for game in [&pair.first, &pair.second] {
             let (record, sample) = paired_game_entry(game, class, None);
-            log_fault(&self.writer, &record);
             let moves = with_header_tags(game.pgn.trim_end(), &[("ColosseumSample", sample)]);
-            self.writer.game(record, moves)?;
+            self.output.append(record, moves)?;
         }
-        let mut state = self.state.lock().map_err(|_| "SPRT state lock poisoned")?;
-        if class == OFFICIAL_SAMPLE {
-            state.sample.add_pair(pair);
-        } else {
-            state.post_terminal += 1;
-        }
-        if state.cadence.record(1) {
-            self.writer.checkpoint(state.checkpoint())?;
-        }
-        Ok(())
+        self.output.advance(|state| {
+            if class == OFFICIAL_SAMPLE {
+                state.sample.add_pair(pair);
+            } else {
+                state.post_terminal += 1;
+            }
+            (1, ())
+        })
     }
 
     pub(crate) fn finish(&self, report: &sprt_runner::SprtReport) -> Result<(), String> {
-        let state = self.state.lock().map_err(|_| "SPRT state lock poisoned")?;
-        self.writer.checkpoint(state.checkpoint())?;
-        drop(state);
-        self.writer.replace(
-            self.writer.root().join("result.json"),
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-        )?;
-        log_event(
-            &self.writer,
+        self.output.finish(
+            |writer| {
+                writer.replace(
+                    writer.root().join("result.json"),
+                    serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
+                )
+            },
             &json!({
                 "event": "sprt-finished",
                 "status": report.status,
                 "official_pairs": report.schedule.official_pairs.len(),
                 "post_terminal_pairs": report.schedule.post_terminal_pairs.len(),
             }),
-        );
-        Ok(())
+        )
     }
 }
 
@@ -1099,6 +988,8 @@ pub(crate) fn print_sprt(
 mod remaining_tests {
     use super::*;
 
+    use colosseum_core::{PairGameResult, PentanomialVector};
+
     #[test]
     fn a_test_whose_llr_has_crossed_its_bound_has_nothing_left_to_run() {
         // 241 pairs of a clear gain, as the qualification verdict had when
@@ -1122,9 +1013,11 @@ mod remaining_tests {
 
 #[cfg(test)]
 mod progress_block_tests {
+    use super::*;
+
     use std::time::Instant;
 
-    use super::*;
+    use colosseum_core::PairGameResult;
 
     /// Ten drawn pairs and ten won pairs: a sample with variance that stays
     /// inside the Wald bounds of a [0, 10] normalized test.

@@ -15,6 +15,7 @@ mod engine_check;
 mod engine_processes;
 mod engine_setup_faults;
 mod game_phases;
+mod golden;
 mod graceful_stop;
 mod journal_recovery;
 mod match_schedule;

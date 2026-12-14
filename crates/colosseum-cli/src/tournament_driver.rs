@@ -17,7 +17,8 @@ use crate::cancellation::Cancellation;
 use crate::journal::GameRecord;
 use crate::match_runner::{
     ConfiguredTimeControl, EngineProcesses, FaultPolicy, FixedMatchRequest, MatchExecutionPlan,
-    MatchOpenings, MatchProgress, OpeningAssignment, SlotEngines, run_fixed_match,
+    MatchOpenings, MatchProgress, OpeningAssignment, SlotEngines, Slots, SlotsEnded,
+    run_fixed_match, run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +244,17 @@ fn encounter_identity(
     }
 }
 
+/// What the tournament's slot loop works through: the games still to play,
+/// per slot the participants whose engines its last game left (`[white,
+/// black]`; the slot's next game is launched only after that one ended),
+/// the games played, and whether one failed the harness.
+struct TournamentLoop {
+    pending: VecDeque<TournamentScheduleGame>,
+    kept_from: Vec<[Option<ParticipantId>; 2]>,
+    games: Vec<TournamentGame>,
+    infrastructure_error: bool,
+}
+
 pub async fn run_tournament(
     request: TournamentRunRequest,
 ) -> Result<TournamentReport, TournamentRunError> {
@@ -278,33 +290,41 @@ pub async fn run_tournament(
             )
         })
         .collect::<HashMap<_, _>>();
-    let mut pending = request
+    let pending = request
         .plan
         .schedule
         .iter()
         .filter(|game| !seen.contains(&game.number))
         .cloned()
         .collect::<VecDeque<_>>();
-    let mut games = request.completed_games;
-    let mut workers = tokio::task::JoinSet::new();
-    let mut infrastructure_error = false;
-    let mut cancelled = false;
-    let mut pool = request
-        .execution
-        .slot_pool()
-        .map_err(|error| TournamentRunError::Game(error.to_string()))?;
+    let mut state = TournamentLoop {
+        pending,
+        kept_from: vec![[None, None]; request.execution.slots.len()],
+        games: request.completed_games,
+        infrastructure_error: false,
+    };
+    let slots = Slots {
+        pool: request
+            .execution
+            .slot_pool()
+            .map_err(|error| TournamentRunError::Game(error.to_string()))?,
+        concurrency: request.execution.concurrency,
+        abandon: Some(&request.cancellation),
+    };
     let kept_engines =
         SlotEngines::for_mode(request.engine_processes, request.execution.slots.len());
-    // Per slot, the participants whose engines its last game left, `[white,
-    // black]`; the slot's next game is launched only after that one ended.
-    let mut kept_from = vec![[None, None]; request.execution.slots.len()];
-    while (!pending.is_empty() && !request.cancellation.stopping()) || !workers.is_empty() {
-        while !infrastructure_error
-            && !request.cancellation.stopping()
-            && !pending.is_empty()
-            && workers.len() < request.execution.concurrency
-        {
-            let scheduled = pending.pop_front().expect("pending is not empty");
+    let ponder = request.ponder;
+    let ended = run_on_slots(
+        &mut state,
+        slots,
+        |state| {
+            if state.infrastructure_error
+                || request.cancellation.stopping()
+                || state.pending.is_empty()
+            {
+                return Ok(None);
+            }
+            let scheduled = state.pending.pop_front().expect("pending is not empty");
             let white = participants
                 .get(&scheduled.white)
                 .cloned()
@@ -313,13 +333,13 @@ pub async fn run_tournament(
                 .get(&scheduled.black)
                 .cloned()
                 .ok_or(TournamentRunError::MissingParticipant(scheduled.black))?;
-            let position = pool
-                .take()
-                .expect("a tournament keeps no more games live than it has slots");
-            debug_assert_eq!(pool.held(), workers.len() + 1);
+            Ok(Some((scheduled, white, black)))
+        },
+        |state, (scheduled, white, black), position| {
             let slot = request.execution.slots[position].clone();
             let slot_index = slot.slot_index;
-            let previous = kept_from
+            let previous = state
+                .kept_from
                 .get_mut(slot_index)
                 .map(|kept| std::mem::replace(kept, [Some(scheduled.white), Some(scheduled.black)]))
                 .unwrap_or_default();
@@ -335,7 +355,7 @@ pub async fn run_tournament(
             let time_control = request.time_control;
             let adjudication = request.adjudication;
             let master_seed = request.master_seed;
-            let game = async move {
+            async move {
                 if let Some(store) = &kept_engines {
                     let engines = store.take(slot_index).await;
                     let assigned =
@@ -350,7 +370,7 @@ pub async fn run_tournament(
                     engine_a_time_control: time_control,
                     engine_b_time_control: time_control,
                     adjudication,
-                    ponder: request.ponder,
+                    ponder,
                     // The tournament owns the kept engines, when it keeps
                     // them; a one-game match without them starts its own.
                     engine_processes: EngineProcesses::PerGame,
@@ -408,38 +428,35 @@ pub async fn run_tournament(
                     pgn,
                     slot: game.slot,
                 })
-            };
-            workers.spawn(async move { (position, game.await) });
-        }
-        let joined = tokio::select! {
-            joined = workers.join_next() => joined,
-            () = request.cancellation.abandon() => {
-                workers.abort_all();
-                cancelled = true;
-                break;
             }
-        };
-        let Some(joined) = joined else {
-            break;
-        };
-        let (position, game) =
-            joined.map_err(|error| TournamentRunError::Worker(error.to_string()))?;
-        // The one-game match returned: its engines have exited, or are kept
-        // ready for the slot's next game.
-        pool.give_back(position);
-        let game = game.map_err(TournamentRunError::Game)?;
-        infrastructure_error |= matches!(game.fault, Some(GameFault::Infrastructure { .. }));
-        if let Some(observer) = &request.observer {
-            observer
-                .game_completed(&game)
-                .map_err(TournamentRunError::Output)?;
-        }
-        // Committed; the driver keeps the summary.
-        let mut game = game;
-        game.pgn = String::new();
-        request.cancellation.record_committed_unit();
-        games.push(game);
-    }
+        },
+        |state, game| {
+            // The one-game match returned: its engines have exited, or are
+            // kept ready for the slot's next game.
+            let game = game.map_err(TournamentRunError::Game)?;
+            state.infrastructure_error |=
+                matches!(game.fault, Some(GameFault::Infrastructure { .. }));
+            if let Some(observer) = &request.observer {
+                observer
+                    .game_completed(&game)
+                    .map_err(TournamentRunError::Output)?;
+            }
+            // Committed; the driver keeps the summary.
+            let mut game = game;
+            game.pgn = String::new();
+            request.cancellation.record_committed_unit();
+            state.games.push(game);
+            Ok(())
+        },
+        |error| TournamentRunError::Worker(error.to_string()),
+    )
+    .await?;
+    let TournamentLoop {
+        mut games,
+        infrastructure_error,
+        ..
+    } = state;
+    let cancelled = ended == SlotsEnded::Abandoned;
     if let Some(engines) = &kept_engines {
         engines.shutdown().await;
     }

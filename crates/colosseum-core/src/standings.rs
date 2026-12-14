@@ -118,6 +118,26 @@ pub enum PairGameResult {
 }
 
 impl PairGameResult {
+    /// A game's result from White's perspective.
+    #[must_use]
+    pub const fn for_white(result: crate::GameResult) -> Self {
+        match result {
+            crate::GameResult::WhiteWin => Self::Win,
+            crate::GameResult::BlackWin => Self::Loss,
+            crate::GameResult::Draw => Self::Draw,
+        }
+    }
+
+    /// The same game from the other engine's perspective.
+    #[must_use]
+    pub const fn reversed(self) -> Self {
+        match self {
+            Self::Win => Self::Loss,
+            Self::Draw => Self::Draw,
+            Self::Loss => Self::Win,
+        }
+    }
+
     /// This game's score in half-points from the recorded engine's perspective.
     #[must_use]
     pub const fn points_twice(self) -> u8 {
@@ -325,6 +345,26 @@ fn record_h2h(record: &mut HeadToHead, result: GameResult, is_white: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_reads_from_white_and_reverses_for_black() {
+        for (result, white, black) in [
+            (
+                GameResult::WhiteWin,
+                PairGameResult::Win,
+                PairGameResult::Loss,
+            ),
+            (
+                GameResult::BlackWin,
+                PairGameResult::Loss,
+                PairGameResult::Win,
+            ),
+            (GameResult::Draw, PairGameResult::Draw, PairGameResult::Draw),
+        ] {
+            assert_eq!(PairGameResult::for_white(result), white);
+            assert_eq!(PairGameResult::for_white(result).reversed(), black);
+        }
+    }
 
     fn outcome(w: EngineId, b: EngineId, result: GameResult) -> GameOutcome {
         GameOutcome {

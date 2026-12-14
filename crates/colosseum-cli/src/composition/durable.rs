@@ -3,10 +3,23 @@
 
 use std::time::Instant;
 
-use super::*;
+use crate::composition::shared::{PROGRESS_POLL, log_event};
+use crate::composition::stats::{RESULTS_FILE, run_results_lines};
 use crate::journal::{self, GameRecord, JournalAnchor, JournalResume, LoadMode, LoadedJournal};
 use crate::progress::RunClock;
+use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
 use crate::run_writer::{RUN_ELAPSED_FIELD, RunWriter};
+use crate::stats_replay::OFFICIAL_SAMPLE;
+use crate::{RunDirectory, RunRecorder, match_runner};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use colosseum_application::CompletePair;
+use serde::Serialize;
+use serde_json::{Value, json};
 
 /// Units committed between two checkpoints at most.
 pub(crate) const CHECKPOINT_EVERY_UNITS: u64 = 50;
@@ -328,6 +341,255 @@ pub(crate) fn iterations_from_journal(
         .collect()
 }
 
+/// What a durable run's observer has committed, as its checkpoint records it.
+pub(crate) trait RunAggregate {
+    /// The checkpoint payload. It is constant in size, so its cost does not
+    /// grow with the run.
+    fn checkpoint(&self) -> Value;
+}
+
+/// What every durable command's observer writes while it runs: each
+/// committed game as its fault (if any) in `run.log`, then its journal line
+/// and its PGN game; a checkpoint of the aggregate whenever the cadence
+/// says one is due; and at the end a checkpoint, the run's result files and
+/// its last event. The aggregate, the unit and the PGN tags are the
+/// command's.
+pub(crate) struct DurableOutput<A> {
+    pub(crate) writer: RunWriter,
+    /// Names the command in the error of a poisoned lock.
+    name: &'static str,
+    state: Mutex<(A, CheckpointCadence)>,
+}
+
+impl<A: RunAggregate> DurableOutput<A> {
+    pub(crate) fn new(writer: RunWriter, name: &'static str, aggregate: A) -> Self {
+        Self {
+            writer,
+            name,
+            state: Mutex::new((aggregate, CheckpointCadence::new())),
+        }
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, (A, CheckpointCadence)>, String> {
+        self.state
+            .lock()
+            .map_err(|_| format!("{} state lock poisoned", self.name))
+    }
+
+    /// A figure of the aggregate, or `default` when its lock is poisoned.
+    pub(crate) fn read<T>(&self, default: T, read: impl FnOnce(&A) -> T) -> T {
+        self.state.lock().map_or(default, |state| read(&state.0))
+    }
+
+    /// Change the aggregate without committing anything.
+    pub(crate) fn update<T>(&self, update: impl FnOnce(&mut A) -> T) -> Result<T, String> {
+        Ok(update(&mut self.lock()?.0))
+    }
+
+    /// One committed game: its fault, if any, in `run.log`, then its journal
+    /// line and PGN game.
+    pub(crate) fn append(&self, record: GameRecord, moves: String) -> Result<(), String> {
+        log_fault(&self.writer, &record);
+        self.writer.game(record, moves)
+    }
+
+    /// Fold what was just committed into the aggregate, `update` giving the
+    /// units it adds, and write a checkpoint when one is due.
+    pub(crate) fn advance<T>(&self, update: impl FnOnce(&mut A) -> (u64, T)) -> Result<T, String> {
+        let mut state = self.lock()?;
+        let (units, value) = update(&mut state.0);
+        if state.1.record(units) {
+            self.writer.checkpoint(state.0.checkpoint())?;
+        }
+        Ok(value)
+    }
+
+    /// Fold what was just committed into the aggregate and write a
+    /// checkpoint at once, whatever the cadence.
+    pub(crate) fn advance_and_checkpoint<T>(
+        &self,
+        update: impl FnOnce(&mut A) -> T,
+    ) -> Result<T, String> {
+        let mut state = self.lock()?;
+        let value = update(&mut state.0);
+        self.writer.checkpoint(state.0.checkpoint())?;
+        Ok(value)
+    }
+
+    /// The final writes: a checkpoint, then the run's result files, which
+    /// `write` replaces through the writer, then `event` in `run.log`.
+    pub(crate) fn finish(
+        &self,
+        write: impl FnOnce(&RunWriter) -> Result<(), String>,
+        event: &Value,
+    ) -> Result<(), String> {
+        let state = self.lock()?;
+        self.writer.checkpoint(state.0.checkpoint())?;
+        drop(state);
+        write(&self.writer)?;
+        log_event(&self.writer, event);
+        Ok(())
+    }
+}
+
+/// Why a durable run could not start, as the line it prints and its exit code.
+pub(crate) struct StartFailure {
+    message: String,
+    code: u8,
+}
+
+impl StartFailure {
+    /// A run directory that cannot hold this configuration: exit 2.
+    pub(crate) fn configuration(error: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("configuration error: {error}"),
+            code: 2,
+        }
+    }
+
+    /// A run directory that cannot be resumed, with the command's exit code.
+    pub(crate) fn resume(error: impl std::fmt::Display, code: u8) -> Self {
+        Self {
+            message: format!("resume failed: {error}"),
+            code,
+        }
+    }
+
+    /// Print the line and give the exit code.
+    pub(crate) fn exit(self) -> ExitCode {
+        eprintln!("{}", self.message);
+        ExitCode::from(self.code)
+    }
+}
+
+/// A run directory opened for a durable command, its journal read.
+pub(crate) struct OpenedRun {
+    pub(crate) directory: Arc<RunDirectory>,
+    pub(crate) resumed: bool,
+    pub(crate) journal: OpenedJournal,
+}
+
+/// The run directory a durable command writes, its writer on the run's clock
+/// and its run record, begun or resumed.
+pub(crate) struct DurableSession {
+    pub(crate) directory: Arc<RunDirectory>,
+    pub(crate) resumed: bool,
+    pub(crate) clock: RunClock,
+    pub(crate) writer: RunWriter,
+    pub(crate) recorder: RunRecorder,
+}
+
+/// Open `--dir`, or a fresh directory named after `command`, archiving an
+/// earlier run on `--restart` and saying so, then read a resumed run's
+/// journal.
+pub(crate) async fn open_run(
+    command: &str,
+    run_directory: Option<&Path>,
+    restart: bool,
+    resolved: &crate::ResolvedConfig,
+    current_directory: &Path,
+) -> Result<OpenedRun, StartFailure> {
+    let opened = match run_directory {
+        Some(path) => RunDirectory::open_explicit(path, resolved, restart),
+        None => RunDirectory::create_unique(current_directory, command, resolved),
+    }
+    .map_err(StartFailure::configuration)?;
+    if let Some(archived) = &opened.archived {
+        eprintln!("archived previous run at {}", archived.display());
+    }
+    let directory = Arc::new(opened.directory);
+    let journal = open_journal(&directory, opened.resumed)
+        .await
+        .map_err(|error| StartFailure::resume(error, 3))?;
+    Ok(OpenedRun {
+        directory,
+        resumed: opened.resumed,
+        journal,
+    })
+}
+
+impl OpenedRun {
+    /// Start the run's writer where its journal ends, send failed-game
+    /// incidents into the directory, begin or resume the run record through
+    /// the writer, and record `workflow`. A writer that cannot start is
+    /// `<output> output failed`, a record that refuses is `run record
+    /// failed`; both exit 3.
+    pub(crate) async fn start(
+        self,
+        command: &str,
+        output: &str,
+        workflow: Value,
+    ) -> Result<DurableSession, StartFailure> {
+        let clock = self.journal.clock();
+        let writer = RunWriter::start(Arc::clone(&self.directory), self.journal.resume)
+            .await
+            .map_err(|error| StartFailure {
+                message: format!("{output} output failed: {error}"),
+                code: 3,
+            })?
+            .on_clock(clock);
+        colosseum_engine::incidents::set_dir(self.directory.paths().root.join("failed-games"));
+        let record_failed = |error: crate::run_record::RunRecordError| StartFailure {
+            message: format!("run record failed: {error}"),
+            code: 3,
+        };
+        let mut recorder = if self.resumed {
+            RunRecorder::resume(&self.directory)
+        } else {
+            RunRecorder::begin(&self.directory, command)
+        }
+        .map_err(record_failed)?;
+        recorder.write_through(writer.clone());
+        recorder.set_workflow(workflow).map_err(record_failed)?;
+        Ok(DurableSession {
+            directory: self.directory,
+            resumed: self.resumed,
+            clock,
+            writer,
+            recorder,
+        })
+    }
+}
+
+/// Drive `run` to its end, calling `publish` whenever `schedule` says a
+/// progress block is due for the units `units` reports.
+///
+/// `run` is pinned where the caller keeps it: a command's run is a large
+/// future, and moving it into this one would hold it twice on the stack the
+/// whole command runs on.
+pub(crate) async fn with_progress<F: std::future::Future>(
+    mut run: std::pin::Pin<&mut F>,
+    schedule: &mut ProgressSchedule,
+    units: impl Fn() -> u64,
+    mut publish: impl FnMut(&ProgressSchedule),
+) -> F::Output {
+    let mut poll =
+        tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_POLL, PROGRESS_POLL);
+    loop {
+        tokio::select! {
+            result = run.as_mut() => return result,
+            _ = poll.tick() => {
+                if schedule.due(units()) {
+                    publish(schedule);
+                }
+            }
+        }
+    }
+}
+
+/// Publish the final block unless the last one already showed where the
+/// run ended.
+pub(crate) fn publish_final(
+    schedule: &mut ProgressSchedule,
+    block: &ProgressBlock,
+    publish: impl FnOnce(&ProgressBlock),
+) {
+    if schedule.needs_final(block.done) {
+        schedule.mark(block.done);
+        publish(block);
+    }
+}
+
 /// Wait for every write the run has made, and say so if one failed.
 pub(crate) async fn settle(writer: &RunWriter) -> Result<(), String> {
     writer.barrier().await.map(|_| ())
@@ -340,9 +602,6 @@ pub(crate) enum ResultsFailure {
     /// The run record refused them.
     Record(String),
 }
-
-/// The run-directory file a finished run's results are written to as text.
-pub(crate) const RESULTS_FILE: &str = "results.txt";
 
 /// Read a run's results back from its directory, once every game it wrote is
 /// there, and keep them in its run record before the record turns terminal.
@@ -387,6 +646,12 @@ pub(crate) async fn record_run_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use serde_json::json;
+
     use crate::match_runner::SlotOccupancy;
     use crate::run_writer::tests::{directory, record};
 

@@ -1,0 +1,28 @@
+{
+  "args": [
+    "sprt",
+    "cand",
+    "base",
+    "--model",
+    "normalized",
+    "--elo0",
+    "0",
+    "--elo1",
+    "5",
+    "--alpha",
+    "0.05",
+    "--beta",
+    "0.05",
+    "--max-pairs",
+    "10",
+    "--book-order",
+    "random",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: book order/start/plies require --book"
+  ],
+  "stdout": ""
+}

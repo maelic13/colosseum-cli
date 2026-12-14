@@ -1,6 +1,38 @@
 //! Resolvers and output shared by more than one command.
 
-use super::*;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::{Args, ValueEnum};
+use colosseum_application::{
+    CompletePair, ComplianceReport, EngineInspection, EngineLaunchSpec, FixedPlanReport,
+    NpsExperimentReport, NpsReport, NpsScalingReport, SprtLengthPlanReport, SpsaPlanReport,
+    SpsaWaveShape, TournamentPlan, UciOptionValue,
+};
+use colosseum_core::{PairGameResult, PentanomialVector, TimeControl, pentanomial_statistics};
+use colosseum_engine::{CpuPlacementPolicy, SlotAllocation};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::Digest;
+use sha2::Sha256;
+
+use crate::composition::book::{BookHashReport, BookSliceReport, BookStatsReport};
+use crate::composition::calibrate::CalibrationReport;
+use crate::composition::durable::ResumeFacts;
+use crate::composition::spsa::{
+    SpsaHistoryReport, SpsaRailWarning, SpsaReadReport, SpsaReport, SpsaStatusOutput,
+};
+use crate::match_runner::{FaultPolicy, MatchFaultCounts, record_fault};
+use crate::progress::ProgressBlock;
+use crate::run_writer::RunWriter;
+use crate::stats_replay::UNSCORABLE_SAMPLE;
+use crate::{
+    EngineArgs, RunRecord, RunRecorder, built_in_defaults, capabilities, match_runner,
+    parse_cpu_list, progress, resolve_config, self_test, sprt_runner, tournament_driver,
+};
 
 #[derive(Debug, Args)]
 pub(crate) struct MatchConditions {
@@ -511,7 +543,7 @@ pub(crate) enum MachineOutput<'a> {
 pub(crate) fn executable_sha256(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path)
         .map_err(|error| format!("cannot hash executable {}: {error}", path.display()))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(crate::digest::hex(&Sha256::digest(bytes)))
 }
 
 pub(crate) fn read_stored_seed(root: &Path) -> Option<(u64, bool)> {
@@ -547,22 +579,6 @@ pub(crate) fn resolve_placement(
         explicit => parse_cpu_list(explicit)
             .map(|cpus| CpuPlacementPolicy::Explicit { cpus })
             .map_err(|error| error.to_string()),
-    }
-}
-
-pub(crate) fn resolve_adjudication(command: &MatchConditions) -> AdjudicationConfig {
-    AdjudicationConfig {
-        max_moves: command.max_moves,
-        draw: command.draw_adjudication.then_some(DrawAdjudication {
-            min_ply: command.draw_move.saturating_mul(2),
-            move_count: command.draw_moves,
-            score_cp: command.draw_score_cp,
-        }),
-        resign: command.resign_adjudication.then_some(ResignAdjudication {
-            move_count: command.resign_moves,
-            score_cp: command.resign_score_cp,
-            two_sided: !command.one_sided_resign_adjudication,
-        }),
     }
 }
 
@@ -642,15 +658,7 @@ pub(crate) fn configure_ponder(engine: &mut EngineLaunchSpec, ponder: bool) -> R
 /// The name a progress block calls an engine: its label when it has one, and
 /// the executable's file stem otherwise, which is what the PGN roster uses.
 pub(crate) fn engine_display_name(engine: &EngineLaunchSpec) -> String {
-    engine.label.clone().unwrap_or_else(|| {
-        engine
-            .executable
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .filter(|value| !value.is_empty())
-            .unwrap_or("engine")
-            .to_owned()
-    })
+    engine.display_name()
 }
 
 /// The sample class to write for one game of a counted group.
@@ -805,7 +813,7 @@ impl PairedProgress {
     /// already in. The order games arrive in does not matter.
     pub(crate) fn add_game(&mut self, game: &match_runner::MatchGame) {
         record_fault(&mut self.faults, game.white, game.fault.as_ref());
-        let result = result_for_engine_a(game.white, game.result);
+        let result = game.result_for_a();
         if game.scorable {
             self.scored_games += 1;
             match result {
@@ -910,30 +918,6 @@ pub(crate) fn resolve_slot_allocation(
             cores_per_game: cores_per_game.unwrap_or(1) as usize,
         },
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_match_engine(
-    executable: PathBuf,
-    label: Option<String>,
-    arguments: Vec<OsString>,
-    cwd: Option<PathBuf>,
-    environment: Vec<String>,
-    options: Vec<String>,
-    buttons: Vec<String>,
-    cores: Option<String>,
-) -> Result<EngineLaunchSpec, crate::EngineArgsError> {
-    EngineArgs {
-        executable,
-        label,
-        arguments,
-        cwd,
-        environment,
-        options,
-        buttons,
-        cores,
-    }
-    .resolve()
 }
 
 pub(crate) fn print_output(output: &MachineOutput<'_>, machine: bool) {

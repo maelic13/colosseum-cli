@@ -5,7 +5,6 @@
 //! how many processes each side ran, which options each process was sent and
 //! how often a new game was announced.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::thread;
@@ -69,11 +68,11 @@ fn commands(log: &Path) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// How many processes wrote a log: each shakes hands once, before anything
+/// else. Their identifiers do not tell, because the system may give a new
+/// process the identifier of one that has exited.
 fn processes(log: &[(u32, String)]) -> usize {
-    log.iter()
-        .map(|(pid, _)| *pid)
-        .collect::<BTreeSet<_>>()
-        .len()
+    count(log, "uci")
 }
 
 fn count(log: &[(u32, String)], command: &str) -> usize {
@@ -271,7 +270,12 @@ fn a_tournament_slot_keeps_its_engines_across_games_unless_asked_not_to() {
     let root = tempfile::tempdir().unwrap();
     let play = |mode: &str| {
         let (mut command, logs) = tournament_command(root.path(), mode, 2, 2, 3, mode);
-        succeeded(&command.output().unwrap());
+        let output = command.output().unwrap();
+        succeeded(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let games = report["report"]["games"].as_array().unwrap();
+        assert_eq!(games.len(), 6, "{report}");
+        assert!(games.iter().all(|game| game["fault"].is_null()), "{report}");
         logs.iter().map(|log| commands(log)).collect::<Vec<_>>()
     };
 
@@ -283,7 +287,7 @@ fn a_tournament_slot_keeps_its_engines_across_games_unless_asked_not_to() {
         assert_eq!(count(&log, "ucinewgame"), 6);
     }
     for log in play("per-game") {
-        assert_eq!(processes(&log), 6);
+        assert_eq!(processes(&log), 6, "{log:?}");
     }
 
     let resolved: Value = serde_json::from_slice(

@@ -1,0 +1,18 @@
+{
+  "args": [
+    "match",
+    "cand",
+    "base",
+    "--games",
+    "8",
+    "--book",
+    "book.epd",
+    "--dry-run",
+    "--json"
+  ],
+  "exit": 2,
+  "stderr": [
+    "configuration error: this schedule needs 4 openings but only 3 remain from --book-start 0 in a book of 3; it is short by 1. Supply a larger book, lower --book-start, shorten the schedule, or pass --book-wrap to reuse openings deliberately"
+  ],
+  "stdout": ""
+}
