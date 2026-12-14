@@ -9,7 +9,6 @@ use crate::composition::shared::{
     resolve_placement, resolve_slot_allocation, resolve_time_control, validate_ponder,
 };
 use crate::{EngineArgs, match_runner};
-/// The flags `match`, `sprt`, `calibrate`, `spsa` and `tournament run` share.
 use std::path::{Path, PathBuf};
 
 use colosseum_application::EngineLaunchSpec;
@@ -17,6 +16,7 @@ use colosseum_core::{
     AdjudicationConfig, DrawAdjudication, OpeningBook, OpeningOrder, ResignAdjudication,
 };
 
+/// The flags `match`, `sprt`, `calibrate`, `spsa` and `tournament run` share.
 pub(crate) struct SharedFlags<'a> {
     pub(crate) book: Option<&'a Path>,
     pub(crate) book_order: BookOrderArg,

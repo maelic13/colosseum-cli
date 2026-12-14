@@ -11,7 +11,6 @@ use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
 use crate::run_writer::{RUN_ELAPSED_FIELD, RunWriter};
 use crate::stats_replay::OFFICIAL_SAMPLE;
 use crate::{RunDirectory, RunRecorder, match_runner};
-/// Units committed between two checkpoints at most.
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -22,6 +21,7 @@ use colosseum_application::CompletePair;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+/// Units committed between two checkpoints at most.
 pub(crate) const CHECKPOINT_EVERY_UNITS: u64 = 50;
 /// Time between two checkpoints at most, while units are being committed.
 pub(crate) const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(5);

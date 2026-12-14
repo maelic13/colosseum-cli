@@ -4,7 +4,6 @@ use crate::composition::shared::executable_sha256;
 use crate::composition::spsa::StoredSpsaWorkflow;
 use crate::versioned_artifact::require_schema_version;
 use crate::{RunRecord, RunStatus};
-/// The tune a new one was seeded from: where it is, and which result.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +14,7 @@ use colosseum_application::{
 use serde::Serialize;
 use serde_json::Value;
 
+/// The tune a new one was seeded from: where it is, and which result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SpsaSeedSource {
     pub(crate) run_directory: PathBuf,

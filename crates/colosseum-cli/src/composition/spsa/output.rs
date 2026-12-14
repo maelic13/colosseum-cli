@@ -9,10 +9,6 @@ use crate::progress::{ProgressBlock, ProgressUnit};
 use crate::run_writer::RunWriter;
 use crate::stats_replay::{INVALID_SAMPLE, OFFICIAL_SAMPLE};
 use crate::{RunRecorder, RunStatus, match_runner, spsa_driver};
-/// What a tune writes while it runs: each finished iteration's games as
-/// journal lines and appended PGN games, and a checkpoint of the iteration it
-/// reached and the centres it stands on. It keeps only the last iteration,
-/// for the progress block, and the fault count.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -20,6 +16,10 @@ use colosseum_application::{CompletePair, SpsaRunSettings};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+/// What a tune writes while it runs: each finished iteration's games as
+/// journal lines and appended PGN games, and a checkpoint of the iteration it
+/// reached and the centres it stands on. It keeps only the last iteration,
+/// for the progress block, and the fault count.
 pub(crate) struct DurableSpsaOutput {
     output: DurableOutput<SpsaAggregate>,
     pub(crate) recorder: Mutex<Option<RunRecorder>>,
