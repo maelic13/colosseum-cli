@@ -1735,7 +1735,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 15 | — |
 | 3 | — |
 | 4 | — |
 | 5 | — |
@@ -1743,7 +1742,7 @@ row; a finished step leaves the table in the commit that finishes it.
 | 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 2–8 and 13–16, and the maintainer's release |
+| 9 | steps 3–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -2420,7 +2419,8 @@ Facts from those phases that still govern new work:
   test, faults outranking a stop as in `match_status`; `stop_boundaries.rs`
   stops a whole tournament on its last game, which is `completed` with
   exit 0.
-- **15 `spsa` totals every fault class — `I1`.** Found in step 2, taken by
+- **15 `spsa` totals every fault class — `I1`, DONE 2026-12-14.** Found in
+  step 2, taken by
   the maintainer on 2026-11-22. The SPSA observer adds an iteration's
   faults to the run's field by field and leaves out `infrastructure`, which
   `MatchFaultCounts::absorb` includes. Nothing shows it today, because a
@@ -2429,7 +2429,10 @@ Facts from those phases that still govern new work:
   `absorb`, so a fault class added later is not dropped. No output changes,
   so no changelog entry. Test: the observer's totals after a committed and
   an invalid iteration equal `absorb`'s. Small enough to share step 13's
-  branch.
+  branch. Done: both of the observer's sums are `absorb`, and
+  `composition/spsa.rs` commits an iteration and an invalid one holding
+  every class, an infrastructure fault in each, to a real run directory and
+  compares the totals.
 - **16 Durable, extendable cohort NPS reads — `R2`, then `I2`.** An engine
   project's request of 2026-12-04. Projects keep their own NPS harnesses
   beside the CLI because `nps` cannot run their two-step workflow: a frozen

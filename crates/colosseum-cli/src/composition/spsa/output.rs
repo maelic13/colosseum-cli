@@ -237,10 +237,7 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         let faults = self.commit_games(iteration.iteration, pairs, OFFICIAL_SAMPLE)?;
         let completed = self.output.advance(|state| {
             state.completed += 1;
-            state.faults.engine_a += faults.engine_a;
-            state.faults.engine_b += faults.engine_b;
-            state.faults.time_losses_a += faults.time_losses_a;
-            state.faults.time_losses_b += faults.time_losses_b;
+            state.faults.absorb(faults);
             // The last iteration's summary: the block needs its score and
             // coefficients, not its games.
             state.last = Some(iteration.clone());
@@ -257,10 +254,7 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         let faults = self.commit_games(iteration.iteration, pairs, INVALID_SAMPLE)?;
         // An invalidated iteration ends the tune: record it at once.
         let completed = self.output.advance_and_checkpoint(|state| {
-            state.faults.engine_a += faults.engine_a;
-            state.faults.engine_b += faults.engine_b;
-            state.faults.time_losses_a += faults.time_losses_a;
-            state.faults.time_losses_b += faults.time_losses_b;
+            state.faults.absorb(faults);
             state.invalid = Some(iteration.iteration);
             state.completed
         })?;
