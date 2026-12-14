@@ -171,7 +171,7 @@ conclusion: an SPRT that stopped before a boundary or its cap reports
 `cancelled` rather than `inconclusive`.
 
 An interrupt that arrives once the last unit has been scored takes nothing
-away. A match that played every requested game is `completed`, and a schedule
-that reached its cap is capped `inconclusive` with exit `4`, because both had
-already earned that verdict. See [run directories](run-directories.md) for how
-stopping works.
+away. A match or tournament that played every requested game is `completed`,
+and an SPRT that reached its cap is capped `inconclusive` with exit `4`,
+because each had already earned that verdict. See
+[run directories](run-directories.md) for how stopping works.

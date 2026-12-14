@@ -238,7 +238,7 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
     let slots = Slots {
         pool: execution.slot_pool()?,
         concurrency: execution.concurrency,
-        abandon: Some(&cancellation),
+        abandon: &cancellation,
     };
     run_on_slots(
         &mut report,

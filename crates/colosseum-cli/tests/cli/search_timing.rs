@@ -7,9 +7,11 @@
 //! way. Each delay must land in its own phase, in the session's stamps, the
 //! journal's per-side maxima, the PGN's `h=` and the forfeit forensic.
 //!
-//! Only lower bounds are asserted on measured time: a busy host can add to a
-//! delay, never take from it. The phase arithmetic itself is unit-tested in
-//! `colosseum-uci` with synthetic stamps.
+//! Only lower bounds are asserted on measured time, and the exact ones on time
+//! since the `go`: a busy host can add to that, never take from it. A single
+//! phase it can shorten, by stamping the line that starts it late, which moves
+//! the difference to the phase before. The phase arithmetic itself is
+//! unit-tested in `colosseum-uci` with synthetic stamps.
 
 use std::path::Path;
 use std::process::Command;
@@ -40,13 +42,25 @@ fn ms(value: u64) -> Duration {
     Duration::from_millis(value)
 }
 
-/// A delay the fixture slept is at least that long: timer granularity and a
-/// busy host can add to it, never subtract.
-fn assert_injected(label: &str, measured: Duration, injected: u64) {
-    assert!(
-        measured >= ms(injected.saturating_sub(2)),
-        "{label}: injected {injected} ms, measured {measured:?}"
-    );
+/// Each phase holds its injected delay: the phases up to and including it,
+/// which run from the `go`, hold every delay so far, give or take the timer's
+/// granularity, and it holds at least half of its own, so no delay sits in
+/// another phase.
+fn assert_injected(go_write: Duration, phases: [(&str, Duration, u64); 3]) {
+    let mut since_go = go_write;
+    let mut injected_so_far = 0;
+    for (label, measured, injected) in phases {
+        since_go += measured;
+        injected_so_far += injected;
+        assert!(
+            since_go >= ms(injected_so_far.saturating_sub(2)),
+            "to the end of {label}: injected {injected_so_far} ms, measured {since_go:?}"
+        );
+        assert!(
+            measured >= ms(injected / 2),
+            "{label}: injected {injected} ms, measured {measured:?}"
+        );
+    }
 }
 
 #[test]
@@ -87,19 +101,24 @@ fn each_injected_delay_lands_in_its_own_phase() {
         let timing = engine.take_search_timing().expect("the search was timed");
         assert!(engine.take_search_timing().is_none(), "taken once");
 
-        assert!(timing.phase(RoundTripPhase::GoWrite).is_some());
+        let phase = |phase| timing.phase(phase).unwrap();
+        let tail = phase(RoundTripPhase::LastInfoToBestmove);
         assert_injected(
-            "to first info",
-            timing.phase(RoundTripPhase::ToFirstInfo).unwrap(),
-            FIRST_INFO_MS,
+            phase(RoundTripPhase::GoWrite),
+            [
+                (
+                    "to first info",
+                    phase(RoundTripPhase::ToFirstInfo),
+                    FIRST_INFO_MS,
+                ),
+                (
+                    "between info",
+                    phase(RoundTripPhase::BetweenInfo),
+                    BETWEEN_INFO_MS,
+                ),
+                ("last info to bestmove", tail, AFTER_INFO_MS),
+            ],
         );
-        assert_injected(
-            "between info",
-            timing.phase(RoundTripPhase::BetweenInfo).unwrap(),
-            BETWEEN_INFO_MS,
-        );
-        let tail = timing.phase(RoundTripPhase::LastInfoToBestmove).unwrap();
-        assert_injected("last info to bestmove", tail, AFTER_INFO_MS);
         // The game task took nothing off the channel for the block after the
         // last info, so the block is behind that info's stamp: in the tail if
         // the answer came late, and otherwise after the answer, where it is
@@ -241,20 +260,27 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
     let game = journalled_game(&run);
     let a = &game["clock"]["white_round_trip"];
     assert!(a["searches"].as_u64().unwrap() > 0, "{game}");
+    // Maxima over the side's searches: their sum is at least any one
+    // search's.
     assert_injected(
-        "to first info",
-        millis(&a["to_first_info_ns"]),
-        FIRST_INFO_MS,
-    );
-    assert_injected(
-        "between info",
-        millis(&a["between_info_ns"]),
-        BETWEEN_INFO_MS,
-    );
-    assert_injected(
-        "last info to bestmove",
-        millis(&a["last_info_to_bestmove_ns"]),
-        AFTER_INFO_MS,
+        millis(&a["go_write_ns"]),
+        [
+            (
+                "to first info",
+                millis(&a["to_first_info_ns"]),
+                FIRST_INFO_MS,
+            ),
+            (
+                "between info",
+                millis(&a["between_info_ns"]),
+                BETWEEN_INFO_MS,
+            ),
+            (
+                "last info to bestmove",
+                millis(&a["last_info_to_bestmove_ns"]),
+                AFTER_INFO_MS,
+            ),
+        ],
     );
     // Engine B was not delayed, and is journalled on its own side.
     let b = &game["clock"]["black_round_trip"];
@@ -342,7 +368,14 @@ fn a_forfeit_forensic_prints_the_last_searches_and_when_the_late_answer_came() {
     // The late answer was waited for and timed: the search that forfeited
     // counts, and its tail phase holds the late answer.
     let a = &forfeit["clock"]["white_round_trip"];
-    assert_injected("late tail", millis(&a["last_info_to_bestmove_ns"]), LATE_MS);
+    assert_injected(
+        millis(&a["go_write_ns"]),
+        [
+            ("to first info", millis(&a["to_first_info_ns"]), 0),
+            ("between info", millis(&a["between_info_ns"]), 0),
+            ("late tail", millis(&a["last_info_to_bestmove_ns"]), LATE_MS),
+        ],
+    );
 
     let forensic = std::fs::read_dir(run.join("failed-games"))
         .unwrap()

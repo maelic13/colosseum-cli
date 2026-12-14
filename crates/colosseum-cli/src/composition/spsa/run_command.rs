@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use colosseum_application::{
     DEFAULT_SPSA_GAMES_PER_ITERATION, EngineLaunchSpec, InspectEngine, RuntimeParticipant,
-    SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, spsa_wave_shape,
+    SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, SpsaTuneResultError,
+    spsa_wave_shape,
 };
 use colosseum_core::{AdjudicationConfig, ParticipantId, SpsaEndSpec, SpsaScheduleArtifact};
 use colosseum_uci::UciSessionFactory;
@@ -412,6 +413,13 @@ pub(crate) async fn run_spsa_command(
             &history,
         ) {
             Ok(result) => Some(result),
+            // Stopped before there was anything to take values from: no
+            // iteration is committed, or none of the final window's is. The
+            // run is as resumable as any other stopped one.
+            Err(
+                SpsaTuneResultError::NoCompletedIteration
+                | SpsaTuneResultError::FinalWindowNotReached { .. },
+            ) if status == spsa_driver::SpsaStatus::Cancelled => None,
             Err(error) => {
                 eprintln!("SPSA result failed: {error}");
                 return ExitCode::from(3);

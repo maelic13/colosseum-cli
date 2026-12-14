@@ -264,7 +264,9 @@ Completion writes the vector as `tuned-options.txt` (ready-to-paste UCI
 `--stop-after-iteration N` asks for a clean stop once `N` iterations are
 committed. The stop lands on an iteration boundary, so nothing partial is
 discarded; the run writes its checkpoint, is recorded as `cancelled`, exits
-with code `6`, and still emits a gate candidate from what it completed. The
+with code `6`, and still emits a gate candidate from what it completed, unless
+no iteration is committed yet or a `--final-window-percent` window has not
+started. The
 stored horizon is untouched: resuming the same `--dir` continues towards the
 original number of iterations. Use it to take a look at a long tune, or to
 stop one at a planned point without pretending it finished. While a stop

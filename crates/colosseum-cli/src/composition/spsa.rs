@@ -29,6 +29,9 @@ pub(crate) use status::*;
 pub(crate) use trajectory::*;
 
 #[cfg(test)]
+mod abandon_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -181,6 +184,136 @@ mod tests {
             faults: MatchFaultCounts::default(),
             invalid: None,
         }
+    }
+
+    /// The observer's running fault totals are the sum of its iterations', the
+    /// invalid one's included, whatever the fault class.
+    #[tokio::test]
+    async fn the_observer_totals_every_fault_class_of_its_iterations() {
+        use crate::match_runner::{MatchGame, MatchSide, OpeningAssignment};
+        use crate::spsa_driver::SpsaObserver;
+        use colosseum_application::CompletePair;
+        use colosseum_engine::{EngineFaultKind, GameFault, GameSide};
+
+        let engine = |side, kind| GameFault::Engine {
+            side,
+            kind,
+            message: "stub".into(),
+        };
+        let infrastructure = || GameFault::Infrastructure {
+            operation: "artifact".into(),
+            message: "disk full".into(),
+        };
+        // Engine A is White in every game.
+        let pair = |pair_id: u32, faults: [GameFault; 2]| {
+            let [first, second] = faults;
+            let game = |number: u32, fault: GameFault| MatchGame {
+                number,
+                white: MatchSide::A,
+                result: colosseum_core::GameResult::Draw,
+                scorable: true,
+                termination: colosseum_core::Termination::MaxMoves,
+                clock_accounting: colosseum_engine::ClockAccountingReport {
+                    model: "test".into(),
+                    version: 1,
+                    white_margin_ms: 0,
+                    black_margin_ms: 0,
+                    monotonic_resolution_ns: 1,
+                    white_charged_elapsed: None,
+                    black_charged_elapsed: None,
+                    white_round_trip: None,
+                    black_round_trip: None,
+                    phases: None,
+                },
+                opening: OpeningAssignment {
+                    book_index: None,
+                    label: "startpos".into(),
+                },
+                fault: Some(fault),
+                error: None,
+                pgn: "[Event \"stub\"]\n\n*\n\n".into(),
+                slot: None,
+            };
+            CompletePair {
+                pair_id,
+                first: game(pair_id * 2 - 1, first),
+                second: game(pair_id * 2, second),
+            }
+        };
+        let committed_pairs = [
+            pair(
+                1,
+                [
+                    engine(GameSide::White, EngineFaultKind::Timeout),
+                    engine(GameSide::Black, EngineFaultKind::Crash),
+                ],
+            ),
+            pair(
+                2,
+                [
+                    infrastructure(),
+                    engine(GameSide::Black, EngineFaultKind::Timeout),
+                ],
+            ),
+        ];
+        let invalid_pairs = [pair(
+            3,
+            [
+                engine(GameSide::White, EngineFaultKind::Crash),
+                infrastructure(),
+            ],
+        )];
+        let counted = |pairs: &[CompletePair<MatchGame>]| {
+            let mut counts = MatchFaultCounts::default();
+            for game in pairs.iter().flat_map(|pair| [&pair.first, &pair.second]) {
+                crate::match_runner::record_fault(&mut counts, game.white, game.fault.as_ref());
+            }
+            counts
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let config = crate::resolve_config(
+            crate::built_in_defaults(),
+            None,
+            serde_json::json!({"command": "spsa"}),
+            &[],
+            root.path(),
+            &[],
+        )
+        .unwrap();
+        let directory = std::sync::Arc::new(
+            crate::RunDirectory::open_explicit(&root.path().join("run"), &config, false)
+                .unwrap()
+                .directory,
+        );
+        let recorder = crate::RunRecorder::begin(&directory, "spsa").unwrap();
+        let writer =
+            crate::run_writer::RunWriter::start(directory, crate::journal::JournalResume::fresh())
+                .await
+                .unwrap();
+        let settings = SpsaRunSettings::new(5_000, 4).unwrap();
+        let output = DurableSpsaOutput::new(writer.clone(), &[], None, recorder, settings).unwrap();
+
+        let committed = aggregate(1).last.unwrap();
+        let invalid = spsa_driver::SpsaInvalidIteration {
+            iteration: 1,
+            centers_before: committed.centers_after.clone(),
+            prepared: committed.prepared.clone(),
+            faults: counted(&invalid_pairs),
+            reason: "stub".into(),
+            games: spsa_driver::SpsaJournalGames { first: 5, last: 6 },
+        };
+        output
+            .iteration_committed(&committed, &committed_pairs)
+            .unwrap();
+        output.iteration_invalid(&invalid, &invalid_pairs).unwrap();
+        writer.barrier().await.unwrap();
+
+        let mut expected = counted(&committed_pairs);
+        expected.absorb(counted(&invalid_pairs));
+        assert_eq!(expected.infrastructure, 2);
+        let (_, _, totals) = output.snapshot();
+        assert_eq!(totals, expected);
     }
 
     /// A checkpoint is what every commit of a tune writes, so its cost must
