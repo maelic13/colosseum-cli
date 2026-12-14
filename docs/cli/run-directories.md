@@ -191,9 +191,15 @@ Either way the run is recoverable, and every command stops the same way:
 `match`, `sprt`, `calibrate`, `spsa`, `tournament run` and `suite` share one
 cancellation path rather than each inventing its own. A stop syncs the journal
 and writes the checkpoint, so every committed game is kept; work that had not
-been committed is simply replayed when you resume the same `--dir`. For SPSA that means the mini-match in flight
-is replayed as a whole, which is what keeps a gain schedule from advancing on a
-partial iteration.
+been committed is simply replayed when you resume the same `--dir`.
+
+For SPSA the unit in flight is the whole mini-match: an iteration counts only
+when all its games are played. After one Ctrl-C the tune plays the rest of the
+current mini-match, and commits the iteration if it ends within the grace
+period. Otherwise, or on a second Ctrl-C, the mini-match is abandoned, none of
+its games are kept, and a resume plays it again from its start. If your
+mini-matches take longer than 30 seconds, a longer `--stop-grace-secs` lets the
+last one count.
 
 The grace period is one bounded period, measured from the interrupt rather
 than from each game that finishes inside it, so a busy run with several slots

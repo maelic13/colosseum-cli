@@ -1735,7 +1735,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 13 | — |
 | 14 | — |
 | 15 | — |
 | 3 | — |
@@ -2374,7 +2373,8 @@ Facts from those phases that still govern new work:
   The changelog names what refuses a resume: an interrupted EPD-book run
   started by an earlier version, and an SPRT run started with a preset.
   **Exit:** the release published from `master`, its archives smoked.
-- **13 `spsa` abandons its mini-match when asked — `I2`.** Found in step 2,
+- **13 `spsa` abandons its mini-match when asked — `I2`, DONE
+  2026-12-14.** Found in step 2,
   taken by the maintainer on 2026-11-22. A stopped tune plays its
   mini-match to the end: `play_mini_match` runs its games through the slot
   loop without the run's cancellation, so neither the end of
@@ -2387,7 +2387,26 @@ Facts from those phases that still govern new work:
   on the driver with a slow fixture engine: the grace period ending, and a
   second interrupt, each end the run within the grace with none of the
   mini-match's games in the journal; the resumed run ends at the centres of
-  an uninterrupted run with the same seed.
+  an uninterrupted run with the same seed. Done:
+  - `play_mini_match` passes the cancellation to the slot loop and returns
+    nothing when it abandoned the games, which the driver reports as it
+    reports a stop between iterations. All four drivers now pass one, so the
+    loop's option of none is removed.
+  - The first interrupt does not stop the launches within the mini-match:
+    cutting them would doom it at once, so its remaining games are played
+    and the grace period covers the whole of it, as
+    `docs/cli/run-directories.md` now says.
+  - Abandoning the first mini-match exposed a defect of its own: a tune
+    stopped with no iteration committed, or before its final window, had no
+    result to compute and exited 3, recorded `aborted`. It is `cancelled`
+    without tuned values.
+  - Evidence: `composition/spsa/abandon_tests.rs` runs the whole command on
+    a real run directory, its abandoned mini-match played by the fixture
+    engine at ten minutes a move: the grace period's end and a second
+    interrupt, after two iterations, and an interrupt in the first. Each
+    run is `cancelled`, exit 6, with only the committed iterations' games in
+    the journal, and resumes to the uninterrupted run's iterations and
+    centres, on synthetic games whose results move them.
 - **14 A tournament stopped on its last game is `completed` — `I1`.** Found
   in step 2, taken by the maintainer on 2026-11-22. An interrupt that
   arrives while a tournament's last game is being joined reports it

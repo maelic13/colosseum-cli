@@ -21,15 +21,16 @@ use thiserror::Error;
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
     FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, PairGameSettings,
-    Slots, pair_game_numbers, play_pair_game, record_fault, run_on_slots,
+    Slots, SlotsEnded, pair_game_numbers, play_pair_game, record_fault, run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpsaStatus {
     Completed,
-    /// Stopped cleanly at an iteration boundary. The stored horizon is
-    /// untouched, so the same run directory resumes where it left off.
+    /// Stopped on request, at the last committed iteration: a mini-match the
+    /// stop abandoned counts for nothing. The stored horizon is untouched, so
+    /// the same run directory resumes where it left off.
     Cancelled,
     Invalid,
 }
@@ -299,7 +300,20 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
         let staged_stop = request
             .stop_after_iteration
             .is_some_and(|limit| state.completed_iterations() >= limit);
-        if request.cancellation.stopping() || staged_stop {
+        let pairs = if request.cancellation.stopping() || staged_stop {
+            None
+        } else {
+            play_mini_match(
+                iteration,
+                request.settings,
+                game_settings,
+                &request.execution,
+                &request.progress,
+                &request.cancellation,
+            )
+            .await?
+        };
+        let Some(pairs) = pairs else {
             return Ok(SpsaDriverReport {
                 status: SpsaStatus::Cancelled,
                 settings: request.settings,
@@ -307,15 +321,7 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
                 invalid_iteration: None,
                 final_centers: state.centers().to_vec(),
             });
-        }
-        let pairs = play_mini_match(
-            iteration,
-            request.settings,
-            game_settings,
-            &request.execution,
-            &request.progress,
-        )
-        .await?;
+        };
         let faults = fault_counts(&pairs);
         if faults.infrastructure > 0 || pairs.iter().any(pair_is_unscorable) {
             return Err(SpsaDriverError::InfrastructureMiniMatch { iteration });
@@ -498,13 +504,21 @@ fn arm_launches(
     Ok((plus, minus))
 }
 
+/// Play one iteration's games, or `None` when the cancellation abandoned them.
+///
+/// A stop does not cut the mini-match at once: an iteration counts only when
+/// every game of it was played, so its remaining games are still launched
+/// and the whole mini-match has the grace period to finish in. One that does
+/// not is dropped, its finished games included, and a resume plays the
+/// iteration again from its start.
 async fn play_mini_match(
     iteration: u32,
     settings: SpsaRunSettings,
     game_settings: PairGameSettings,
     execution: &MatchExecutionPlan,
     progress: &SpsaProgress,
-) -> Result<Vec<CompletePair<MatchGame>>, SpsaDriverError> {
+    cancellation: &Cancellation,
+) -> Result<Option<Vec<CompletePair<MatchGame>>>, SpsaDriverError> {
     let pairs_per_iteration = settings.pairs_per_iteration();
     let first_pair = iteration
         .checked_mul(pairs_per_iteration)
@@ -526,13 +540,12 @@ async fn play_mini_match(
     let mut next_game = first_game;
     let mut halves = std::collections::BTreeMap::<u32, MatchGame>::new();
     let mut pairs = Vec::with_capacity(pairs_per_iteration as usize);
-    // A mini-match is never abandoned part-way: its games finish.
     let slots = Slots {
         pool: execution.slot_pool()?,
         concurrency: execution.concurrency,
-        abandon: None,
+        abandon: cancellation,
     };
-    run_on_slots(
+    let ended = run_on_slots(
         &mut pairs,
         slots,
         |_| {
@@ -570,6 +583,9 @@ async fn play_mini_match(
         |error| SpsaDriverError::Worker(error.to_string()),
     )
     .await?;
+    if ended == SlotsEnded::Abandoned {
+        return Ok(None);
+    }
     if pairs.len() != pairs_per_iteration as usize {
         return Err(SpsaDriverError::IncompleteMiniMatch {
             iteration,
@@ -577,7 +593,7 @@ async fn play_mini_match(
             completed_pairs: pairs.len() as u32,
         });
     }
-    Ok(pairs)
+    Ok(Some(pairs))
 }
 
 /// The tuning state after the summarised iterations, recomputed from their

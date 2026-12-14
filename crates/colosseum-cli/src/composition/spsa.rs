@@ -29,6 +29,9 @@ pub(crate) use status::*;
 pub(crate) use trajectory::*;
 
 #[cfg(test)]
+mod abandon_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

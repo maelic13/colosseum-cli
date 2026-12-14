@@ -74,9 +74,8 @@ pub(crate) enum SlotsEnded {
 pub(crate) struct Slots<'a> {
     pub(crate) pool: SlotPool,
     pub(crate) concurrency: usize,
-    /// Abandon the units in flight when this cancellation says to; `None`
-    /// lets them finish.
-    pub(crate) abandon: Option<&'a Cancellation>,
+    /// Abandon the units in flight when this cancellation says to.
+    pub(crate) abandon: &'a Cancellation,
 }
 
 /// Run units on slots: the one loop every driver shares.
@@ -88,9 +87,9 @@ pub(crate) struct Slots<'a> {
 /// — its engines have exited, or are kept ready for the slot's next unit —
 /// and is handed to `done` on the loop task, in the order units are joined.
 /// The loop ends when nothing is in flight and nothing is to be launched,
-/// or, with `abandon`, when the cancellation abandons the units in flight:
-/// one cancellation path, which stops launching, then gives the units in
-/// flight their bounded grace before aborting them.
+/// or when the cancellation abandons the units in flight: one cancellation
+/// path, which gives them their bounded grace before aborting them. Whether a
+/// stop still launches units is `next`'s to say.
 pub(crate) async fn run_on_slots<S, U, O, E, F>(
     state: &mut S,
     slots: Slots<'_>,
@@ -124,15 +123,12 @@ where
         if workers.is_empty() {
             return Ok(SlotsEnded::Drained);
         }
-        let joined = match abandon {
-            Some(cancellation) => tokio::select! {
-                joined = workers.join_next() => joined,
-                () = cancellation.abandon() => {
-                    workers.abort_all();
-                    return Ok(SlotsEnded::Abandoned);
-                }
-            },
-            None => workers.join_next().await,
+        let joined = tokio::select! {
+            joined = workers.join_next() => joined,
+            () = abandon.abandon() => {
+                workers.abort_all();
+                return Ok(SlotsEnded::Abandoned);
+            }
         };
         let Some(joined) = joined else {
             return Ok(SlotsEnded::Drained);

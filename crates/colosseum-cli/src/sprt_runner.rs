@@ -127,7 +127,7 @@ pub async fn run_pair_schedule(
     let slots = Slots {
         pool: request.execution.slot_pool()?,
         concurrency: request.execution.concurrency,
-        abandon: Some(&request.cancellation),
+        abandon: &request.cancellation,
     };
     let ended = run_on_slots(
         &mut accumulator,

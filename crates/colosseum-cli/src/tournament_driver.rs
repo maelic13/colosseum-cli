@@ -309,7 +309,7 @@ pub async fn run_tournament(
             .slot_pool()
             .map_err(|error| TournamentRunError::Game(error.to_string()))?,
         concurrency: request.execution.concurrency,
-        abandon: Some(&request.cancellation),
+        abandon: &request.cancellation,
     };
     let kept_engines =
         SlotEngines::for_mode(request.engine_processes, request.execution.slots.len());

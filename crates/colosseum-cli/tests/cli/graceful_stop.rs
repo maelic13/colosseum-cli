@@ -522,6 +522,53 @@ fn an_spsa_tune_stops_cleanly_between_iterations_and_resumes_the_schedule() {
     );
 }
 
+/// A tune stopped before it has values to give — no iteration committed, or
+/// its final window not reached — is cancelled like any other stopped tune.
+#[test]
+fn a_tune_stopped_before_it_has_values_is_cancelled_without_a_tuned_result() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = root.path().join("tune.toml");
+    std::fs::write(
+        &tune,
+        "[[parameters]]\nname = \"Hash\"\ninitial = 16\nmin = 1\nmax = 1024\nc_end = 1.0\n",
+    )
+    .unwrap();
+    for (name, units, estimator) in [
+        ("no-iteration", "0", &[][..]),
+        ("window-not-reached", "1", &["--final-window-percent", "25"]),
+    ] {
+        let run = root.path().join(name);
+        let invoke = |stop: &[&str]| {
+            cli()
+                .args(stop)
+                .arg("spsa")
+                .arg(probed_engine())
+                .arg("--tune")
+                .arg(&tune)
+                .args(["--r-end", "0.002", "--iterations", "4"])
+                .args(["--games-per-iteration", "2", "--depth", "1"])
+                .args(["--seed", "7", "--__synthetic-games"])
+                .args(estimator)
+                .arg("--dir")
+                .arg(&run)
+                .output()
+                .unwrap()
+        };
+        let stopped = invoke(&["--__stop-after-units", units]);
+        assert_eq!(stopped.status.code(), Some(CANCELLED), "{name}");
+        let stopped = json(stopped);
+        assert_eq!(stopped["report"]["driver"]["status"], "cancelled");
+        assert!(stopped["report"].get("tuned_result").is_none(), "{stopped}");
+        assert_eq!(record(&run)["status"], "cancelled", "{name}");
+        assert!(!run.join("tuned-options.txt").exists(), "{name}");
+
+        let resumed = invoke(&[]);
+        assert!(resumed.status.success(), "{name}");
+        let resumed = json(resumed);
+        assert!(resumed["report"]["tuned_result"].is_object(), "{resumed}");
+    }
+}
+
 fn log_events(run: &Path, event: &str) -> Vec<Value> {
     std::fs::read_to_string(run.join("run.log"))
         .unwrap()
