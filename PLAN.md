@@ -2690,6 +2690,30 @@ Facts from those phases that still govern new work:
   `spsa-defaults` shows the default, and `runs/spsa-overlap.json` pins a
   default tune stopped and resumed. The tests of the synchronous abandon and
   of the wave model name `--overlap 0`.
+- **18 A sibling-free `nps` scaling sweep — `I1`, DONE 2026-12-15.** Found
+  while closing step 5: `nps --scale-threads` pins an N-thread point to N
+  whole physical cores with both SMT siblings, on its own path rather than
+  `--placement auto`, so the operating system may put two of the engine's
+  threads on one core and the speedup measures their placement. The
+  maintainer asked for it at once (2026-12-15). Each point now holds the
+  first N cores of the pool with one logical CPU each, through the same
+  `SiblingPolicy` as step 5 (`scaling_placement_policy`,
+  `scaling_point_cpus`); larger points still extend smaller ones, the pool
+  still includes CPU 0 (headroom 0, as before), and the report's
+  `pinned_physical_cores` is unchanged. The sweep keeps no run directory,
+  so no resume is affected; its resolved CPUs change, and speedups read
+  before are not comparable, which the changelog says.
+  - Tests: `nps.rs` on an eight-core SMT topology, the 1-, 4- and 8-thread
+    points on CPUs 0, 0–3 and 0–7 and no sibling.
+  - This host's dry run of `--scale-threads 1,2,4,8`: CPUs 0 / 0,2 /
+    0,2,4,6 / 0,2,…,14.
+  - This host, idle, Rarog `e164-pext-pgo`, `--scale-threads 1,4`, Hash
+    256 fixed-total, 20 M nodes, five repetitions over startpos and a
+    middlegame FEN: sibling-free 2.43 and 9.24 Mnps, speedup **3.81**; the
+    `master` build at `566cca9`, with siblings, 2.41 and 9.22 Mnps, 3.83. A
+    lone sweep on an idle host was not packed before either, as step 5's
+    six games were not; the change removes the possibility rather than a
+    loss measured here.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file

@@ -379,7 +379,7 @@ pub(crate) async fn run_nps_scaling(
         &topology,
         &allowed,
         &characteristics,
-        &CpuPlacementPolicy::auto(0),
+        &scaling_placement_policy(),
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -412,11 +412,7 @@ pub(crate) async fn run_nps_scaling(
     let hash_policy: NpsHashPolicy = command.hash_policy.into();
     let mut jobs = Vec::new();
     for (job_index, thread_count) in threads.iter().copied().enumerate() {
-        let selected = &cores[..thread_count as usize];
-        let cpus = selected
-            .iter()
-            .flat_map(|core| core.logical_cpus.iter().copied())
-            .collect::<Vec<_>>();
+        let cpus = scaling_point_cpus(&cores, thread_count);
         let point_hash = match scaling_hash_mb(hash_policy, command.hash_mb, thread_count) {
             Ok(value) => value,
             Err(error) => {
@@ -601,6 +597,27 @@ pub(crate) async fn run_nps_scaling(
     ExitCode::SUCCESS
 }
 
+/// The placement a scaling sweep divides between its points: every allowed
+/// physical core, one logical CPU of each and no SMT sibling. An engine's
+/// threads beside each other's siblings do only part of a core's work each,
+/// so a point holding both siblings of its cores would measure where the
+/// operating system put the threads, not how the engine scales.
+pub(crate) fn scaling_placement_policy() -> CpuPlacementPolicy {
+    CpuPlacementPolicy::auto(0).for_multi_threaded_engines()
+}
+
+/// The logical CPUs of one point: the first `threads` cores of the sweep's
+/// pool, one logical CPU each, so larger points extend smaller ones.
+pub(crate) fn scaling_point_cpus(
+    cores: &[colosseum_engine::PhysicalCore],
+    threads: u32,
+) -> Vec<colosseum_application::LogicalCpuId> {
+    cores[..threads as usize]
+        .iter()
+        .flat_map(|core| core.logical_cpus.iter().copied())
+        .collect()
+}
+
 pub(crate) fn parse_scaling_threads(value: &str) -> Result<Vec<u32>, String> {
     let mut threads = value
         .split(',')
@@ -709,4 +726,56 @@ pub(crate) fn nps_build_label(path: &Path, arm: &str, ordinal: usize) -> String 
     path.file_name()
         .and_then(|name| name.to_str())
         .map_or_else(|| format!("{arm}-{ordinal}"), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use colosseum_engine::{
+        AllowedCpuSet, AllowedCpuSource, CpuCharacteristics, CpuTopology, PhysicalCore,
+        SiblingMapping, TopologySource,
+    };
+
+    /// Each point of a sweep on an SMT host holds one logical CPU per
+    /// physical core, as many as its threads, and larger points extend the
+    /// smaller ones.
+    #[test]
+    fn a_scaling_point_holds_one_logical_cpu_per_core_and_no_sibling() {
+        // Core `i` owns CPUs `i` and `i + 8`.
+        let topology = CpuTopology {
+            source: TopologySource::LinuxThreadSiblingsList,
+            physical_core_count: 8,
+            logical_cpu_count: 16,
+            sibling_mapping: SiblingMapping::Known {
+                cores: (0..8)
+                    .map(|cpu| PhysicalCore {
+                        logical_cpus: vec![cpu.into(), (cpu + 8).into()],
+                    })
+                    .collect(),
+            },
+        };
+        let allowed = AllowedCpuSet::Known {
+            source: AllowedCpuSource::LinuxSchedulerAffinity,
+            cpus: (0..16).map(Into::into).collect(),
+        };
+        let characteristics = CpuCharacteristics::unknown(&topology).unwrap();
+        let CpuPlacementPlan::WholePhysicalCores { cores, .. } = plan_cpu_placement(
+            &topology,
+            &allowed,
+            &characteristics,
+            &scaling_placement_policy(),
+        )
+        .unwrap() else {
+            panic!("a sweep plans whole physical cores");
+        };
+        let numbers = |threads| {
+            scaling_point_cpus(&cores, threads)
+                .iter()
+                .map(|cpu| cpu.number)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(1), vec![0]);
+        assert_eq!(numbers(4), vec![0, 1, 2, 3]);
+        assert_eq!(numbers(8), (0..8).collect::<Vec<_>>());
+    }
 }

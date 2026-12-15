@@ -29,6 +29,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **15** `spsa` totals every fault class — DONE 2026-12-14
 - [ ] **16** Durable, extendable cohort NPS reads — **R2, then I2**
 - [x] **17** `spsa` overlaps by default — DONE 2026-12-15
+- [x] **18** A sibling-free `nps` scaling sweep — DONE 2026-12-15
 
 ## Refused
 
@@ -70,7 +71,7 @@ class and the model *Current model mapping* below gives it.
 | | |
 |---|---|
 | Branch / versions | `master` holds **CLI 0.5.0** (2026-10-29), the latest release, and the unreleased 0.6.0 work; releases are plain `vX.Y.Z` tags (`v0.1.0`–`v0.5.0` re-tagged from `cli-v`). This repository is CLI-only since the split, 2026-11-14: `maelic13/colosseum-cli`, with the desktop application in `maelic13/colosseum`. Work lands on `master` as one squash pull request per piece |
-| What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11, steps 1–5 and 17 and the refactor's fixes, 13–15, for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, moves-per-period controls and the standard `TimeControl` tag, `spsa --overlap` (a tune's slots kept full across iteration boundaries, by default since step 17, at the smallest overlap that fills them), `auto` placement with one logical CPU per physical core for engines running more than one thread, and the CLI kept general — figures, not verdicts |
+| What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11, steps 1–5, 17 and 18 and the refactor's fixes, 13–15, for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, moves-per-period controls and the standard `TimeControl` tag, `spsa --overlap` (a tune's slots kept full across iteration boundaries, by default since step 17, at the smallest overlap that fills them), `auto` placement with one logical CPU per physical core for engines running more than one thread and in `nps` scaling sweeps, and the CLI kept general — figures, not verdicts |
 | What is missing | Rarog's remaining requests, steps 6–8; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
 | Validation engines | Two independently developed UCI engines in different languages and build systems. Any two UCI engines would serve; nothing depends on which |
 | Platform status | Windows/Linux/macOS ☑ required debug and optimized CI on every pull request into `master` · Windows x86-64/ARM64, Linux x86-64 and macOS ARM64 release archives ☑ built, packaged and smoked as a candidate on every pull request, exactly as a tag builds them |
