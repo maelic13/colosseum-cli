@@ -105,6 +105,20 @@ its games — are unchanged. `0`, the default, is the synchronous tune exactly
 as without the option. One iteration of overlap usually fills the slots when
 games per iteration is at least the slot count; a smaller mini-match needs
 more, until `(L + 1) ×` games per iteration is about twice the slots.
+`spsa plan --overlap L` and `spsa --overlap L --dry-run` report this in place
+of the wave shape, which describes the synchronous tune: as `overlap_shape`,
+the `L + 1` iterations and `(L + 1) ×` games per iteration that may be in
+flight, whether that is at least twice the slots, and the smallest overlap
+that is:
+
+```text
+overlap: 1; up to 2 iterations in flight, 60 games, at least twice the 15 slots, so they can stay full
+estimated wall time: 0.2..0.3 hours (680..1190 seconds; 510 games on 15 slots kept full)
+```
+
+With an overlap that holds twice the slots, the plan's wall time is the games
+times the seconds per game over the slots; with one that does not, the plan
+gives no estimate.
 
 Where the arms of iteration `k` stand depends on `k` and `L` alone, never on
 which games finished first or where a run was stopped, so an overlapped tune

@@ -20,7 +20,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   records the updates behind its arms as `center_updates` in `games.jsonl`
   and as the PGN tag `ColosseumSpsaCenterUpdates`. `spsa status`, `history`,
   `read` and the final report state the overlap, and arm-clamp counts are
-  taken on the centres the arms stood on
+  taken on the centres the arms stood on. `spsa plan --overlap L` and the
+  dry run report the iterations and games an overlap keeps in flight and the
+  smallest overlap that holds twice the slots, in place of the wave shape
 - Time controls with a number of moves per period, such as 40 moves in 10
   seconds, repeating: `--a-moves-per-period 40 --a-base-ms 10000` and the
   same for B, or `--moves-per-period` in `spsa` and `tournament run`, with

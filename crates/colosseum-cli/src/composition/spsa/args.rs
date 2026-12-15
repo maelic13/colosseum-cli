@@ -160,6 +160,10 @@ pub(crate) struct SpsaPlanCommand {
     /// Number of games expected to run concurrently within each iteration.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) concurrency: u32,
+    /// Plan a tune run with this overlap: the games in flight it allows
+    /// stand in place of the wave shape, which describes overlap 0.
+    #[arg(long, value_name = "L", default_value_t = 0)]
+    pub(crate) overlap: u32,
     /// Compare cost and first/final gain values at another horizon; repeatable.
     #[arg(long = "compare-iterations", value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) comparison_horizons: Vec<u32>,

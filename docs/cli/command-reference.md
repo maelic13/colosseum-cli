@@ -831,6 +831,11 @@ Options:
 
           [default: 1]
 
+      --overlap <L>
+          Plan a tune run with this overlap: the games in flight it allows stand in place of the wave shape, which describes overlap 0
+
+          [default: 0]
+
       --compare-iterations <COMPARISON_HORIZONS>
           Compare cost and first/final gain values at another horizon; repeatable
 

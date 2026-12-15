@@ -7,7 +7,7 @@ use std::sync::Arc;
 use colosseum_application::{
     DEFAULT_SPSA_GAMES_PER_ITERATION, EngineLaunchSpec, InspectEngine, RuntimeParticipant,
     SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, SpsaTuneResultError,
-    spsa_wave_shape,
+    spsa_overlap_shape, spsa_wave_shape,
 };
 use colosseum_core::{AdjudicationConfig, ParticipantId, SpsaEndSpec, SpsaScheduleArtifact};
 use colosseum_uci::UciSessionFactory;
@@ -94,10 +94,17 @@ pub(crate) async fn run_spsa_command(
                 config_sha256: resolved.sha256(),
                 resolved_configuration: resolved.value(),
                 invocations: vec![&engine],
-                wave_shape: Some(spsa_wave_shape(
-                    settings.games_per_iteration,
-                    conditions.concurrency,
-                )),
+                // The wave shape describes the synchronous tune; an overlap
+                // states what it keeps in flight instead.
+                wave_shape: (settings.overlap == 0)
+                    .then(|| spsa_wave_shape(settings.games_per_iteration, conditions.concurrency)),
+                overlap_shape: (settings.overlap > 0).then(|| {
+                    spsa_overlap_shape(
+                        settings.games_per_iteration,
+                        settings.overlap,
+                        conditions.concurrency,
+                    )
+                }),
                 rail_warnings: Some(rail_warnings),
             },
             machine,

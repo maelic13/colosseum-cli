@@ -131,6 +131,7 @@ pub(crate) async fn run_calibration(
                 resolved_configuration: prepared.resolved.value(),
                 invocations: vec![&prepared.engine_a, &prepared.engine_b],
                 wave_shape: None,
+                overlap_shape: None,
                 rail_warnings: None,
             },
             machine,

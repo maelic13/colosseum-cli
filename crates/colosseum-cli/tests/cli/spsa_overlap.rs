@@ -538,3 +538,99 @@ fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slot
         fills[0]
     );
 }
+
+/// `spsa plan` and the dry run state, for an overlap, the iterations and
+/// games it keeps in flight and the smallest overlap that holds twice the
+/// slots, in place of the wave shape; the wall time at full slots is games
+/// times seconds over slots.
+#[test]
+fn the_plan_and_the_dry_run_size_an_overlap() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let plan = |extra: &[&str], json: bool| {
+        let mut command = cli();
+        if json {
+            command.arg("--json");
+        }
+        let output = command
+            .args(["spsa", "plan", "--tune"])
+            .arg(&tune)
+            .args([
+                "--r-end",
+                "0.002",
+                "--total-games",
+                "510",
+                "--games-per-iteration",
+                "30",
+                "--concurrency",
+                "15",
+                "--seconds-per-game-low",
+                "20",
+                "--seconds-per-game-high",
+                "35",
+            ])
+            .args(extra)
+            .output()
+            .unwrap();
+        succeeded(&output);
+        output.stdout
+    };
+    let value: Value = serde_json::from_slice(&plan(&["--overlap", "1"], true)).unwrap();
+    let report = &value["report"];
+    assert!(report.get("wave_shape").is_none(), "{report}");
+    assert!(report["wall_time"].is_null(), "{report}");
+    let shape = &report["overlap_shape"];
+    assert_eq!(shape["iterations_in_flight"], 2);
+    assert_eq!(shape["games_in_flight"], 60);
+    assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 1);
+    assert_eq!(shape["reaches_twice_the_slots"], true);
+    assert_eq!(shape["wall_time"]["lower_seconds"], 680.0);
+    assert_eq!(shape["wall_time"]["upper_seconds"], 1_190.0);
+    let text = String::from_utf8(plan(&["--overlap", "1"], false)).unwrap();
+    assert!(
+        text.contains("overlap: 1; up to 2 iterations in flight, 60 games, at least twice the 15 slots")
+            && text.contains("estimated wall time: 0.2..0.3 hours (680..1190 seconds; 510 games on 15 slots kept full)")
+            && !text.contains("waves:"),
+        "{text}"
+    );
+    // Synchronous, the plan keeps its wave shape and no overlap shape.
+    let synchronous: Value = serde_json::from_slice(&plan(&[], true)).unwrap();
+    assert!(synchronous["report"]["wave_shape"].is_object());
+    assert!(synchronous["report"].get("overlap_shape").is_none());
+
+    let dry_run = |extra: &[&str]| -> Value {
+        let output = cli()
+            .args(["spsa", "candidate", "--tune"])
+            .arg(&tune)
+            .args([
+                "--r-end",
+                "0.002",
+                "--games-per-iteration",
+                "8",
+                "--concurrency",
+                "15",
+                "--seed",
+                "7",
+                "--dry-run",
+                "--json",
+            ])
+            .args(extra)
+            .output()
+            .unwrap();
+        succeeded(&output);
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let overlapped = dry_run(&["--overlap", "2"]);
+    assert!(overlapped.get("wave_shape").is_none(), "{overlapped}");
+    assert_eq!(
+        overlapped["resolved_configuration"]["settings"]["overlap"],
+        2
+    );
+    let shape = &overlapped["overlap_shape"];
+    assert_eq!(shape["games_in_flight"], 24);
+    assert_eq!(shape["reaches_twice_the_slots"], false);
+    assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 3);
+    let synchronous = dry_run(&[]);
+    assert!(synchronous["wave_shape"].is_object());
+    assert!(synchronous.get("overlap_shape").is_none());
+}

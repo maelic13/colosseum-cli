@@ -140,6 +140,10 @@ pub struct SpsaHorizonComparison {
     pub pairs: u64,
     pub checkpoint_publications: u32,
     pub wall_time: Option<SpsaWallTimeEstimate>,
+    /// With an overlap, in place of `wall_time`: the estimate at full slots,
+    /// when the overlap fills them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap_wall_time: Option<SpsaOverlapWallTime>,
     pub knobs: Vec<SpsaHorizonKnob>,
 }
 
@@ -165,9 +169,16 @@ pub struct SpsaPlanReport {
     /// The durable store retains current and previous checkpoint generations.
     pub checkpoint_generations_retained: u32,
     pub schedule_artifacts: u32,
+    /// The synchronous tune's estimate, by waves; absent with an overlap,
+    /// which `overlap_shape` estimates instead.
     pub wall_time: Option<SpsaWallTimeEstimate>,
-    /// How one iteration's games fill the slots.
-    pub wave_shape: SpsaWaveShape,
+    /// How one iteration's games fill the slots in a synchronous tune;
+    /// absent with an overlap, which `overlap_shape` describes instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave_shape: Option<SpsaWaveShape>,
+    /// What an overlapped tune keeps in flight on the slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap_shape: Option<SpsaOverlapShape>,
     pub knobs: Vec<SpsaKnobPlan>,
     pub horizon_comparisons: Vec<SpsaHorizonComparison>,
     pub interpretation: String,
@@ -197,6 +208,65 @@ pub struct SpsaWaveShape {
     pub suggested_games_per_iteration: Vec<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+}
+
+/// What a tune run at an overlap `L` can keep in flight, for `slots` slots.
+///
+/// Slots are refilled across iteration boundaries while the iterations in
+/// flight hold games to give them: at most `L + 1` iterations, `(L + 1) × G`
+/// games. On recorded game lengths, `(L + 1) × G` of at least twice the slots
+/// kept every slot busy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpsaOverlapShape {
+    pub overlap: u32,
+    pub slots: u32,
+    pub games_per_iteration: u32,
+    /// `L + 1`: iterations whose games may be playing at once.
+    pub iterations_in_flight: u64,
+    /// `(L + 1) × G`: the games those iterations hold.
+    pub games_in_flight: u64,
+    /// The smallest overlap, at least 1, whose iterations in flight hold at
+    /// least twice the slots' games. At least 1: a synchronous tune refills
+    /// no slot across an iteration boundary, whatever its mini-match holds.
+    pub smallest_overlap_for_twice_the_slots: u32,
+    /// Whether `games_in_flight` is at least twice the slots.
+    pub reaches_twice_the_slots: bool,
+    /// The wall time at full slots, from a supplied game duration, when the
+    /// overlap reaches twice the slots: games times seconds over slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_time: Option<SpsaOverlapWallTime>,
+}
+
+/// The wall time of an overlapped tune that fills its slots.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpsaOverlapWallTime {
+    pub slots: u32,
+    pub lower_seconds: f64,
+    pub upper_seconds: f64,
+    pub basis: SpsaTimingBasis,
+    pub assumption: String,
+}
+
+/// The overlap shape of `games_per_iteration` games at `overlap` on `slots`
+/// slots, without a wall time.
+#[must_use]
+pub fn spsa_overlap_shape(games_per_iteration: u32, overlap: u32, slots: u32) -> SpsaOverlapShape {
+    let slots = slots.max(1);
+    let games = u64::from(games_per_iteration.max(1));
+    let iterations_in_flight = u64::from(overlap) + 1;
+    let games_in_flight = iterations_in_flight * u64::from(games_per_iteration);
+    let twice_the_slots = 2 * u64::from(slots);
+    let smallest = twice_the_slots.div_ceil(games).saturating_sub(1).max(1);
+    SpsaOverlapShape {
+        overlap,
+        slots,
+        games_per_iteration,
+        iterations_in_flight,
+        games_in_flight,
+        smallest_overlap_for_twice_the_slots: u32::try_from(smallest).unwrap_or(u32::MAX),
+        reaches_twice_the_slots: games_in_flight >= twice_the_slots,
+        wall_time: None,
+    }
 }
 
 /// The wave shape of `games_per_iteration` games on `slots` slots.
@@ -292,7 +362,8 @@ pub fn plan_spsa(
         if iterations == settings.iterations || !seen.insert(iterations) {
             continue;
         }
-        let comparison_settings = SpsaRunSettings::new(iterations, settings.games_per_iteration)?;
+        let comparison_settings = SpsaRunSettings::new(iterations, settings.games_per_iteration)?
+            .with_overlap(settings.overlap);
         let comparison = build_schedule(
             tune,
             comparison_settings,
@@ -306,6 +377,7 @@ pub fn plan_spsa(
             pairs: comparison.total_pairs,
             checkpoint_publications: iterations,
             wall_time: comparison.wall_time,
+            overlap_wall_time: comparison.overlap_wall_time,
             knobs: comparison
                 .knobs
                 .into_iter()
@@ -331,7 +403,12 @@ pub fn plan_spsa(
         checkpoint_generations_retained: 2,
         schedule_artifacts: 1,
         wall_time: primary.wall_time,
-        wave_shape: spsa_wave_shape(settings.games_per_iteration, concurrency),
+        wave_shape: (settings.overlap == 0)
+            .then(|| spsa_wave_shape(settings.games_per_iteration, concurrency)),
+        overlap_shape: (settings.overlap > 0).then(|| SpsaOverlapShape {
+            wall_time: primary.overlap_wall_time,
+            ..spsa_overlap_shape(settings.games_per_iteration, settings.overlap, concurrency)
+        }),
         knobs: primary.knobs,
         horizon_comparisons,
         interpretation: "factual schedule and workload arithmetic; timing assumes supplied end-to-end game durations and is not a chess-convergence forecast".into(),
@@ -343,6 +420,7 @@ struct BuiltSchedule {
     total_games: u64,
     total_pairs: u64,
     wall_time: Option<SpsaWallTimeEstimate>,
+    overlap_wall_time: Option<SpsaOverlapWallTime>,
     knobs: Vec<SpsaKnobPlan>,
 }
 
@@ -374,9 +452,22 @@ fn build_schedule(
     let total_pairs = u64::from(settings.iterations)
         .checked_mul(u64::from(settings.pairs_per_iteration()))
         .ok_or(SpsaPlanError::CountOverflow)?;
-    let wall_time = timing
-        .map(|basis| estimate_wall_time(settings, concurrency, basis))
-        .transpose()?;
+    // The wave model describes the synchronous tune. An overlapped one is
+    // estimated at full slots, and only when its overlap fills them.
+    let (wall_time, overlap_wall_time) = if settings.overlap == 0 {
+        let wall_time = timing
+            .map(|basis| estimate_wall_time(settings, concurrency, basis))
+            .transpose()?;
+        (wall_time, None)
+    } else {
+        let fills = spsa_overlap_shape(settings.games_per_iteration, settings.overlap, concurrency)
+            .reaches_twice_the_slots;
+        let overlap_wall_time = timing
+            .filter(|_| fills)
+            .map(|basis| estimate_filled_wall_time(total_games, concurrency, basis))
+            .transpose()?;
+        (None, overlap_wall_time)
+    };
     let knobs = artifact
         .knobs
         .iter()
@@ -416,7 +507,28 @@ fn build_schedule(
         total_games,
         total_pairs,
         wall_time,
+        overlap_wall_time,
         knobs,
+    })
+}
+
+fn estimate_filled_wall_time(
+    total_games: u64,
+    slots: u32,
+    basis: SpsaTimingBasis,
+) -> Result<SpsaOverlapWallTime, SpsaPlanError> {
+    let (lower, upper) = basis.bounds();
+    let lower_seconds = total_games as f64 * lower / f64::from(slots);
+    let upper_seconds = total_games as f64 * upper / f64::from(slots);
+    if !lower_seconds.is_finite() || !upper_seconds.is_finite() {
+        return Err(SpsaPlanError::TimingOverflow);
+    }
+    Ok(SpsaOverlapWallTime {
+        slots,
+        lower_seconds,
+        upper_seconds,
+        basis,
+        assumption: "the overlap keeps every slot busy: games times seconds per game over slots; supplied durations include the complete game workload".into(),
     })
 }
 
@@ -597,6 +709,93 @@ mod tests {
 #[cfg(test)]
 mod wave_tests {
     use super::*;
+
+    /// `L + 1` iterations and `(L + 1) × G` games in flight, against twice
+    /// the slots; the smallest overlap that reaches it, never 0.
+    #[test]
+    fn an_overlap_shape_states_what_is_in_flight_against_twice_the_slots() {
+        let shape = spsa_overlap_shape(30, 1, 15);
+        assert_eq!(
+            (
+                shape.iterations_in_flight,
+                shape.games_in_flight,
+                shape.smallest_overlap_for_twice_the_slots,
+                shape.reaches_twice_the_slots
+            ),
+            (2, 60, 1, true)
+        );
+        // The decision's shapes: 16 × 15 needs 1, 8 × 15 needs 3, 2 × 15
+        // needs 14 and 32 × 60 needs 3.
+        for (games, slots, smallest) in [(16, 15, 1), (8, 15, 3), (2, 15, 14), (32, 60, 3)] {
+            let shape = spsa_overlap_shape(games, 1, slots);
+            assert_eq!(shape.smallest_overlap_for_twice_the_slots, smallest);
+            assert_eq!(shape.reaches_twice_the_slots, smallest <= 1);
+            let reached = spsa_overlap_shape(games, smallest, slots);
+            assert!(reached.reaches_twice_the_slots);
+            assert!(reached.games_in_flight >= 2 * u64::from(slots));
+        }
+    }
+
+    /// With an overlap the plan states the overlap shape in place of the wave
+    /// shape and, when the overlap fills the slots, estimates games times
+    /// seconds over slots; the synchronous plan is as it was.
+    #[test]
+    fn an_overlapped_plan_replaces_the_wave_shape_and_estimates_at_full_slots() {
+        let tune = SpsaTune {
+            parameters: vec![crate::SpsaTuneParameter {
+                name: "Hash".into(),
+                initial: 16,
+                min: 1,
+                max: 1024,
+                c_end: 1.0,
+            }],
+        };
+        let timing = SpsaTimingInput::Range {
+            lower_seconds_per_game: 20.0,
+            upper_seconds_per_game: 35.0,
+        };
+        let synchronous = SpsaRunSettings::new(17, 30).unwrap();
+        let plan = plan_spsa(&tune, synchronous, 0.002, 15, Some(timing.clone()), &[34]).unwrap();
+        assert!(plan.wave_shape.is_some() && plan.overlap_shape.is_none());
+        assert!(plan.wall_time.is_some());
+
+        let plan = plan_spsa(
+            &tune,
+            synchronous.with_overlap(1),
+            0.002,
+            15,
+            Some(timing.clone()),
+            &[34],
+        )
+        .unwrap();
+        assert!(plan.wave_shape.is_none() && plan.wall_time.is_none());
+        let shape = plan.overlap_shape.unwrap();
+        assert!(shape.reaches_twice_the_slots);
+        let wall = shape.wall_time.unwrap();
+        // 510 games of 20..35 seconds on 15 slots.
+        assert_eq!((wall.lower_seconds, wall.upper_seconds), (680.0, 1_190.0));
+        let comparison = &plan.horizon_comparisons[0];
+        assert!(comparison.wall_time.is_none());
+        assert_eq!(
+            comparison.overlap_wall_time.as_ref().unwrap().lower_seconds,
+            1_360.0
+        );
+
+        // An overlap that does not fill the slots gets no estimate.
+        let small = plan_spsa(
+            &tune,
+            SpsaRunSettings::new(17, 8).unwrap().with_overlap(1),
+            0.002,
+            15,
+            Some(timing),
+            &[],
+        )
+        .unwrap();
+        let shape = small.overlap_shape.unwrap();
+        assert!(!shape.reaches_twice_the_slots);
+        assert_eq!(shape.smallest_overlap_for_twice_the_slots, 3);
+        assert!(shape.wall_time.is_none() && small.wall_time.is_none());
+    }
 
     #[test]
     fn a_mini_match_that_fills_its_waves_needs_no_advice() {
