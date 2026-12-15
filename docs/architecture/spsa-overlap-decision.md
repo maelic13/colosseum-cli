@@ -13,7 +13,8 @@ deviation is a change to this document first.
 everything: one perturbation, one gain, one mini-match, one update. A tune
 run with `--overlap L` plays iteration `k` around the centre that is `L`
 updates old and applies its update, in iteration order, to the newest
-centre. `L = 0` is the tune as it is today, and stays the default.
+centre. `L = 0` is the tune as it was. It was the default when this was
+decided; the default is 1 since the same day (*The default*, below).
 
 A per-pair update is not a second mechanism. It is this one at two games an
 iteration, with an overlap large enough to fill the slots; nothing more is
@@ -185,8 +186,8 @@ back when it need not have been.
 
   This is item (ad)'s first requirement. It is evidence about the
   arithmetic, on a model. Item (ad)'s second, the recovery tune in both
-  modes gated by `sprt --apply`, is real games and is still owed before the
-  default may change.
+  modes gated by `sprt --apply`, is real games; it was owed before the
+  default might change, and is now run after it (*The default*).
 
 ### What it is worth
 
@@ -333,7 +334,30 @@ and ran items 6 and 7.
   it. The like-for-like reading is the alternated one, and it is the 1.24
   RAR-M88 said was available.
 
-Item (ad)'s recovery tune in both modes, gated by `sprt --apply`, is still
-owed before the default may change. Ranking two real tunes is its job: a
-coordinate's floor at these lengths is several Elo and the study's largest
-difference is a hundredth of one.
+## The default (2026-12-15)
+
+**`--overlap 1` is the default of a new tune** (requests step 17), by the
+maintainer's decision on the day the step closed, taken before item (ad)'s
+recovery tune and not after it as this document and the Phase 10 record
+required.
+
+- *For it.* The lag's cost is nil in the argument, in the study and in the
+  update sizes of a recorded tune; the mechanism is verified from outside
+  the code; the gain is a quarter more games an hour on every tune; and
+  `--overlap 0` is one flag away.
+- *What it accepts.* The evidence about the fit is an argument and a model.
+  A tune that ends a fraction of an Elo worse would not come back as a
+  report, so "fix it when reported" covers operation, not fit.
+- *What is still run.* The recovery tune at overlap 1 against the recorded
+  synchronous one (Phase 10 qualification, section 4: 56 Elo detuned, 1,500
+  iterations, the gate at +57.7 ± 22.4), and the engine projects' first
+  overlapped tunes, read by their own readers. It can show a gross failure,
+  not rank two healthy tunes: a coordinate's floor at these lengths is
+  several Elo and the study's largest difference is a hundredth of one. A
+  cost found there returns the default to 0.
+- *Not chosen.* A default that follows the slot count (the smallest overlap
+  that fills them): the same command would then be a different tune on
+  another machine. The dry run and `spsa plan` name that overlap instead.
+
+A run directory keeps the tune it was started as: one with no overlap
+recorded is synchronous and resumes synchronous.

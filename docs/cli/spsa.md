@@ -71,21 +71,10 @@ naming the nearest budgets that it does; `--total-games` and `--iterations`
 are mutually exclusive, and the budget is stored in the run's resolved
 configuration.
 
-**Make games per iteration a multiple of the slot count.** Every game of an
-iteration takes whichever slot is free, the two games of a pair included, so
-an iteration runs as waves of as many games as there are slots, and the update
-waits for the last wave. A last wave that is not full leaves slots idle: 32
-games on 14 slots is two full waves and a third of 4 games while 10 slots
-wait, about 76% of the machine. 28, 42 or 56 games on 14 slots, or 30 or 60 on
-15, fill every wave. `spsa plan` and `spsa --dry-run` report the wave shape for
-the concurrency you give them and name those multiples when the request is not
-one.
-
-**Overlapping iterations.** By default every game of an iteration finishes
-before the next iteration starts, so each iteration waits for its slowest
-game and the other slots stand idle meanwhile. `--overlap L` (run-file key
-`overlap`) lets the games of the next `L` iterations start while an iteration
-is still playing:
+**Iterations overlap by default.** Every game takes whichever slot is free,
+the two games of a pair included. With `--overlap L` (run-file key `overlap`;
+the default is 1) the games of the next `L` iterations start while an
+iteration is still playing, so no slot waits for an iteration's slowest game:
 
 - the arms of iteration `k` are built on the centres after `k - L` updates
   (the starting values, for the first `L` iterations), so they stand up to
@@ -101,15 +90,20 @@ It trades how current the arms are for slot time. One update moves a centre
 by a small fraction of its perturbation, so arms one or two updates old
 measure nearly what the newest would; the signs, the gain schedule, game
 numbering, openings and the unit of every report and stop — an iteration of
-its games — are unchanged. `0`, the default, is the synchronous tune exactly
-as without the option. One iteration of overlap usually fills the slots when
-games per iteration is at least the slot count; a smaller mini-match needs
-more, until `(L + 1) ×` games per iteration is about twice the slots.
-`spsa plan --overlap L` and `spsa --overlap L --dry-run` report this in place
-of the wave shape, which describes the synchronous tune: as `overlap_shape`,
-the `L + 1` iterations and `(L + 1) ×` games per iteration that may be in
-flight, whether that is at least twice the slots, and the smallest overlap
-that is:
+its games — are unchanged. `--overlap 0` is the synchronous tune: every game
+of an iteration finishes before the next iteration starts, exactly as in
+versions without the option.
+
+**Games per iteration against the slot count.** With an overlap, games per
+iteration need not be a multiple of the slot count. The slots stay full while
+the iterations in flight hold enough games: at the default overlap of 1, when
+games per iteration is at least the slot count (30 or 32 games on 15 slots
+both do). A smaller mini-match needs a larger overlap, until `(L + 1) ×`
+games per iteration is about twice the slots: 8 games an iteration on 15
+slots want `--overlap 3`. `spsa plan` and `spsa --dry-run` report this as
+`overlap_shape`: the `L + 1` iterations and `(L + 1) ×` games per iteration
+that may be in flight, whether that is at least twice the slots, and the
+smallest overlap that is:
 
 ```text
 overlap: 1; up to 2 iterations in flight, 60 games, at least twice the 15 slots, so they can stay full
@@ -119,6 +113,15 @@ estimated wall time: 0.2..0.3 hours (680..1190 seconds; 510 games on 15 slots ke
 With an overlap that holds twice the slots, the plan's wall time is the games
 times the seconds per game over the slots; with one that does not, the plan
 gives no estimate.
+
+At `--overlap 0` the slot count matters more: an iteration runs as waves of as
+many games as there are slots, and the update waits for the last wave. A last
+wave that is not full leaves slots idle: 32 games on 14 slots is two full
+waves and a third of 4 games while 10 slots wait, about 76% of the machine.
+28, 42 or 56 games on 14 slots, or 30 or 60 on 15, fill every wave, and even
+then each wave lasts as long as its slowest game. `spsa plan --overlap 0` and
+`spsa --overlap 0 --dry-run` report the wave shape for the concurrency you
+give them and name those multiples when the request is not one.
 
 Where the arms of iteration `k` stand depends on `k` and `L` alone, never on
 which games finished first or where a run was stopped, so an overlapped tune
@@ -152,20 +155,21 @@ colosseum-cli spsa plan --tune tune.toml --r-end 0.002 \
 ```
 
 `spsa plan` is offline. It validates the tune-file invariants, reports total
-iterations/games/pairs and durable checkpoint publications, the wave shape of
-one iteration at `--concurrency` (games per wave, waves, slots idle in the
-last wave and expected occupancy, with a warning when games per iteration is
-not a multiple of the slot count), and emits every knob's exact `c/a/r`
-trajectory plus the first perturbation below half a UCI integer unit, if one
-exists:
+iterations/games/pairs and durable checkpoint publications, what the overlap
+keeps in flight at `--concurrency` (`--overlap`, default 1, as above), and
+emits every knob's exact `c/a/r` trajectory plus the first perturbation below
+half a UCI integer unit, if one exists. With `--overlap 0` it reports the wave
+shape of one iteration instead (games per wave, waves, slots idle in the last
+wave and expected occupancy, with a warning when games per iteration is not a
+multiple of the slot count):
 
 ```text
 waves: 32 games per iteration on 14 slots run as 3 waves of up to 14 games; the last runs 4 games with 10 slots idle; expected occupancy 76%
 warning: 32 games per iteration is not a multiple of 14 slots: the last wave of each iteration runs 4 games while 10 slots idle, for 76% expected occupancy; 28, 42, 56 games per iteration fill every wave
 ```
 
-`spsa --dry-run` carries the same shape as `wave_shape` beside the resolved
-configuration. It also lists, as `rail_warnings`, every knob whose first
+`spsa --dry-run` carries the same shape, `overlap_shape` or at `--overlap 0`
+`wave_shape`, beside the resolved configuration. It also lists, as `rail_warnings`, every knob whose first
 arms, `initial ± c_0`, already leave its range, and prints a warning for each:
 
 ```text
@@ -179,11 +183,12 @@ can check. Repeated `--compare-iterations` values show how
 the first/final gains and cost change when the horizon changes.
 
 A wall-time range is emitted only from explicit end-to-end game-duration
-evidence, in hours: iterations times waves per iteration at the resolved
-`--concurrency`, times the seconds a game takes. Supply a low/high seconds-per-game assumption as above, or repeat
-`--pilot-game-seconds` with observed complete-game durations. Iterations remain
-sequential, and the games of one mini-match run as waves of `--concurrency`
-games, each game on whichever slot is free; the estimate counts those waves. This is workload arithmetic, not a prediction that a chess
+evidence, in hours. Supply a low/high seconds-per-game assumption as above, or
+repeat `--pilot-game-seconds` with observed complete-game durations. With an
+overlap that keeps the slots full it is the games times the seconds a game
+takes, over the slots. At `--overlap 0` iterations are sequential and the
+games of one mini-match run as waves of `--concurrency` games, so it is
+iterations times waves per iteration times the seconds a game takes. This is workload arithmetic, not a prediction that a chess
 tune will converge; curvature, sensitivity, interactions, noise and distance
 from the optimum remain unknown.
 

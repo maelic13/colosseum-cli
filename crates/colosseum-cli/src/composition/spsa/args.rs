@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use colosseum_application::DEFAULT_SPSA_GAMES_PER_ITERATION;
 use colosseum_application::EngineLaunchSpec;
+use colosseum_application::{DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_OVERLAP};
 
 use crate::composition::shared::BookOrderArg;
 use crate::composition::shared::parse_positive_seconds;
@@ -54,8 +54,9 @@ pub(crate) struct SpsaCommand {
     /// Let the games of the next L iterations start while an iteration is
     /// still playing, so no slot waits for an iteration's slowest game. The
     /// arms of iteration k stand on the centres after k - L updates; updates
-    /// are still applied whole and in order. 0, the default, is the
-    /// synchronous tune. A run keeps the overlap it was started with.
+    /// are still applied whole and in order. The default is 1; 0 is the
+    /// synchronous tune, in which each iteration finishes before the next
+    /// starts. A run keeps the overlap it was started with.
     #[arg(long, value_name = "L")]
     pub(crate) overlap: Option<u32>,
 
@@ -162,7 +163,7 @@ pub(crate) struct SpsaPlanCommand {
     pub(crate) concurrency: u32,
     /// Plan a tune run with this overlap: the games in flight it allows
     /// stand in place of the wave shape, which describes overlap 0.
-    #[arg(long, value_name = "L", default_value_t = 0)]
+    #[arg(long, value_name = "L", default_value_t = DEFAULT_SPSA_OVERLAP)]
     pub(crate) overlap: u32,
     /// Compare cost and first/final gain values at another horizon; repeatable.
     #[arg(long = "compare-iterations", value_parser = clap::value_parser!(u32).range(1..))]

@@ -13,16 +13,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after `k - L` updates; every update is still one whole mini-match, applied
   in order, and the tune is still a function of its configuration, seed and
   results, so a stopped and resumed tune ends where an uninterrupted one
-  would. It trades arms up to `L` updates old for slot time. `0`, the
-  default, is the synchronous tune exactly as before, and a synchronous run's
-  configuration, its hash and its files do not mention the option. An
+  would. It trades arms up to `L` updates old for slot time: on a 15-slot
+  tune of 30 games an iteration, about 1.24 times the games an hour. **The
+  default is 1**, so a new tune overlaps unless it says `--overlap 0`, and
+  games per iteration no longer needs to be a multiple of the slot count, only
+  at least the slot count (or a larger overlap). `--overlap 0` is the
+  synchronous tune exactly as before, and a synchronous run's
+  configuration, its hash and its files do not mention the option; a run
+  directory started without an overlap stays synchronous when resumed. An
   overlapped run records its overlap and resumes only with it, and each game
   records the updates behind its arms as `center_updates` in `games.jsonl`
   and as the PGN tag `ColosseumSpsaCenterUpdates`. `spsa status`, `history`,
   `read` and the final report state the overlap, and arm-clamp counts are
   taken on the centres the arms stood on. `spsa plan --overlap L` and the
   dry run report the iterations and games an overlap keeps in flight and the
-  smallest overlap that holds twice the slots, in place of the wave shape
+  smallest overlap that holds twice the slots; the wave shape is
+  `--overlap 0`'s
 - Time controls with a number of moves per period, such as 40 moves in 10
   seconds, repeating: `--a-moves-per-period 40 --a-base-ms 10000` and the
   same for B, or `--moves-per-period` in `spsa` and `tournament run`, with

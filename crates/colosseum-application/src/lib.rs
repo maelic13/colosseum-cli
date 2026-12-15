@@ -38,13 +38,14 @@ pub use pair_commit::{CompletePair, PairCommitError, PairCommitQueue};
 pub use ports::*;
 pub use sprt::{SprtDesign, SprtDesignError, SprtParameters};
 pub use spsa::{
-    DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_ITERATIONS, SPSA_TUNE_RESULT_SCHEMA_VERSION,
-    SpsaBoundParameter, SpsaBoundTune, SpsaCenterSample, SpsaCommittedUpdate,
-    SpsaDriverPolicyError, SpsaEstimator, SpsaEstimatorPolicy, SpsaFinalWindow, SpsaGateHashStatus,
-    SpsaGateIdentity, SpsaInvalidUpdate, SpsaIterationTransition, SpsaLiveSpin, SpsaMiniMatchScore,
-    SpsaPreflightError, SpsaResultParameter, SpsaRunSettings, SpsaRunSettingsError, SpsaTune,
-    SpsaTuneAudit, SpsaTuneAuditError, SpsaTuneError, SpsaTuneParameter, SpsaTuneResult,
-    SpsaTuneResultError, SpsaTuneWarning, SpsaTuningState, VerifiedSpsaSchedule,
+    DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_ITERATIONS, DEFAULT_SPSA_OVERLAP,
+    SPSA_TUNE_RESULT_SCHEMA_VERSION, SpsaBoundParameter, SpsaBoundTune, SpsaCenterSample,
+    SpsaCommittedUpdate, SpsaDriverPolicyError, SpsaEstimator, SpsaEstimatorPolicy,
+    SpsaFinalWindow, SpsaGateHashStatus, SpsaGateIdentity, SpsaInvalidUpdate,
+    SpsaIterationTransition, SpsaLiveSpin, SpsaMiniMatchScore, SpsaPreflightError,
+    SpsaResultParameter, SpsaRunSettings, SpsaRunSettingsError, SpsaTune, SpsaTuneAudit,
+    SpsaTuneAuditError, SpsaTuneError, SpsaTuneParameter, SpsaTuneResult, SpsaTuneResultError,
+    SpsaTuneWarning, SpsaTuningState, VerifiedSpsaSchedule,
 };
 pub use spsa_plan::{
     SPSA_PLAN_SCHEMA_VERSION, SpsaHorizonComparison, SpsaHorizonKnob, SpsaKnobPlan,

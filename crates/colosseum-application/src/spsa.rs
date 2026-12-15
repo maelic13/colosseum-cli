@@ -13,6 +13,11 @@ use crate::{EngineInspection, UciOptionSchema};
 
 pub const DEFAULT_SPSA_ITERATIONS: u32 = 5_000;
 pub const DEFAULT_SPSA_GAMES_PER_ITERATION: u32 = 32;
+/// The overlap a new tune runs at when none is asked for: the next
+/// iteration's games start while one is still playing, so a slot does not
+/// wait for an iteration's slowest game. `--overlap 0` is the synchronous
+/// tune.
+pub const DEFAULT_SPSA_OVERLAP: u32 = 1;
 /// Version 2 records which estimator produced the vector: the final centre
 /// (the default) or the optional tail-window mean. Version 3 renames the
 /// copied schedule field to `rng_version`, which is what it holds.
@@ -27,9 +32,10 @@ pub struct SpsaRunSettings {
     pub games_per_iteration: u32,
     /// The overlap `L`: iteration `k`'s arms stand on the centre after
     /// `max(0, k − L)` updates, and its games may start once iteration
-    /// `k − L − 1` is committed. Zero, the default, is the synchronous tune,
-    /// and is written nowhere: a synchronous run's configuration, its hash
-    /// and its artifacts are what they were before the overlap existed.
+    /// `k − L − 1` is committed. Zero is the synchronous tune, and is written
+    /// nowhere: a synchronous run's configuration, its hash and its artifacts
+    /// are what they were before the overlap existed, and a stored run with
+    /// no overlap is a synchronous one, whatever a new run defaults to.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub overlap: u32,
 }
@@ -43,7 +49,7 @@ impl Default for SpsaRunSettings {
         Self {
             iterations: DEFAULT_SPSA_ITERATIONS,
             games_per_iteration: DEFAULT_SPSA_GAMES_PER_ITERATION,
-            overlap: 0,
+            overlap: DEFAULT_SPSA_OVERLAP,
         }
     }
 }
@@ -1334,7 +1340,7 @@ mod tests {
     fn run_settings_give_the_centre_under_the_arms_from_the_overlap() {
         let synchronous = SpsaRunSettings::new(10, 4).unwrap();
         assert_eq!(synchronous.overlap, 0);
-        assert_eq!(SpsaRunSettings::default().overlap, 0);
+        assert_eq!(SpsaRunSettings::default().overlap, DEFAULT_SPSA_OVERLAP);
         let overlapped = synchronous.with_overlap(2);
         assert_eq!(
             (0..5)

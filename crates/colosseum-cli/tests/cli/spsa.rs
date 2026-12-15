@@ -115,7 +115,7 @@ fn spsa_plan_is_offline_and_reports_exact_schedule_cost_and_timing() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     let output = cli()
-        .args(["spsa", "plan", "--tune"])
+        .args(["spsa", "plan", "--overlap", "0", "--tune"])
         .arg(&tune)
         .args([
             "--r-end",
@@ -171,7 +171,7 @@ fn spsa_plan_pilot_timing_is_a_labelled_observation_not_a_convergence_claim() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     let output = cli()
-        .args(["spsa", "plan", "--tune"])
+        .args(["spsa", "plan", "--overlap", "0", "--tune"])
         .arg(&tune)
         .args([
             "--r-end",

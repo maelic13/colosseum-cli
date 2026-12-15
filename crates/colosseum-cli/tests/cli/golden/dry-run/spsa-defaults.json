@@ -29,6 +29,15 @@
         "working_directory": null
       }
     ],
+    "overlap_shape": {
+      "games_in_flight": 64,
+      "games_per_iteration": 32,
+      "iterations_in_flight": 2,
+      "overlap": 1,
+      "reaches_twice_the_slots": true,
+      "slots": 1,
+      "smallest_overlap_for_twice_the_slots": 1
+    },
     "rail_warnings": [],
     "resolved_configuration": {
       "adjudication": {
@@ -153,7 +162,8 @@
       "schema_version": 1,
       "settings": {
         "games_per_iteration": 32,
-        "iterations": 5000
+        "iterations": 5000,
+        "overlap": 1
       },
       "stats_version": 1,
       "tune": {
@@ -170,15 +180,6 @@
         "path": "<root>/tune.toml"
       }
     },
-    "type": "dry-run",
-    "wave_shape": {
-      "expected_occupancy": 1.0,
-      "games_in_last_wave": 1,
-      "games_per_iteration": 32,
-      "games_per_wave": 1,
-      "slots": 1,
-      "slots_idle_in_last_wave": 0,
-      "waves_per_iteration": 32
-    }
+    "type": "dry-run"
   }
 }

@@ -5,9 +5,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use colosseum_application::{
-    DEFAULT_SPSA_GAMES_PER_ITERATION, EngineLaunchSpec, InspectEngine, RuntimeParticipant,
-    SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, SpsaTuneResultError,
-    spsa_overlap_shape, spsa_wave_shape,
+    DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_OVERLAP, EngineLaunchSpec, InspectEngine,
+    RuntimeParticipant, SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune,
+    SpsaTuneResultError, spsa_overlap_shape, spsa_wave_shape,
 };
 use colosseum_core::{AdjudicationConfig, ParticipantId, SpsaEndSpec, SpsaScheduleArtifact};
 use colosseum_uci::UciSessionFactory;
@@ -576,7 +576,7 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
     Ok(SpsaHorizon {
         iterations,
         games_per_iteration,
-        overlap: command.overlap.unwrap_or(0),
+        overlap: command.overlap.unwrap_or(DEFAULT_SPSA_OVERLAP),
         r_end,
         final_window_percent: command.final_window_percent,
     })

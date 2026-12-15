@@ -103,40 +103,94 @@ fn dry_run_hash(tune: &Path, extra: &[&str]) -> String {
     value["config_sha256"].as_str().unwrap().to_owned()
 }
 
-/// Overlap 0 is the synchronous tune and is written nowhere: `--overlap 0`
-/// resolves the configuration, and the hash, of a run that never named it,
-/// and no artifact of a synchronous run mentions an overlap or a centre
-/// version.
+/// Overlap 0 is the synchronous tune and is written nowhere: no artifact of
+/// a synchronous run mentions an overlap or a centre version. A tune that
+/// names no overlap runs at the default, 1, and resolves the configuration,
+/// and the hash, of one that asked for it.
 #[test]
 fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     assert_eq!(
         dry_run_hash(&tune, &[]),
-        dry_run_hash(&tune, &["--overlap", "0"])
+        dry_run_hash(&tune, &["--overlap", "1"])
     );
     assert_ne!(
         dry_run_hash(&tune, &[]),
-        dry_run_hash(&tune, &["--overlap", "1"])
+        dry_run_hash(&tune, &["--overlap", "0"])
     );
-    for (name, extra) in [("default", &[][..]), ("explicit", &["--overlap", "0"][..])] {
-        let run = root.path().join(name);
-        succeeded(&synthetic(&tune, &run, extra));
-        for (path, text) in files(&run) {
-            for trace in ["overlap", "center_updates", "CenterUpdates"] {
-                assert!(
-                    !text.contains(trace),
-                    "{name}: {} mentions {trace:?}",
-                    path.display()
-                );
-            }
+    let synchronous = root.path().join("synchronous");
+    succeeded(&synthetic(&tune, &synchronous, &["--overlap", "0"]));
+    for (path, text) in files(&synchronous) {
+        for trace in ["overlap", "center_updates", "CenterUpdates"] {
+            assert!(
+                !text.contains(trace),
+                "{} mentions {trace:?}",
+                path.display()
+            );
         }
     }
-    // The two synchronous runs resolved one configuration.
+    // The default and an explicit 1 resolved one configuration, which
+    // records the overlap.
+    let default = root.path().join("default");
+    succeeded(&synthetic(&tune, &default, &[]));
+    let explicit = root.path().join("explicit");
+    succeeded(&synthetic(&tune, &explicit, &["--overlap", "1"]));
     assert_eq!(
-        json(&root.path().join("default/resolved-config.json")),
-        json(&root.path().join("explicit/resolved-config.json"))
+        json(&default.join("resolved-config.json")),
+        json(&explicit.join("resolved-config.json"))
     );
+    assert_eq!(
+        json(&default.join("resolved-config.json"))["settings"]["overlap"],
+        1
+    );
+}
+
+/// A run directory keeps the tune it was started as, whatever a new run
+/// defaults to: a synchronous run, whose files name no overlap, resumes
+/// synchronous when no overlap is asked for, refuses the default asked for
+/// by name, and finishes as a synchronous run that never stopped.
+#[test]
+fn a_synchronous_run_resumes_synchronous_under_the_overlapped_default() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let whole = root.path().join("whole");
+    succeeded(&synthetic(&tune, &whole, &["--overlap", "0"]));
+
+    let run = root.path().join("run");
+    let stopped = synthetic(
+        &tune,
+        &run,
+        &["--overlap", "0", "--stop-after-iteration", "3"],
+    );
+    assert_eq!(stopped.status.code(), Some(6));
+    let refused = synthetic(&tune, &run, &["--overlap", "1"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("started with --overlap 0"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+
+    let resumed = synthetic(&tune, &run, &[]);
+    succeeded(&resumed);
+    assert!(!String::from_utf8_lossy(&resumed.stderr).contains("overlap"));
+    assert_eq!(
+        json(&run.join("result.json"))["driver"],
+        json(&whole.join("result.json"))["driver"]
+    );
+    assert!(
+        journal(&run)
+            .iter()
+            .all(|game| game.get("center_updates").is_none())
+    );
+    for (path, text) in files(&run) {
+        assert!(
+            !text.contains("overlap"),
+            "{} mentions overlap",
+            path.display()
+        );
+    }
 }
 
 /// An overlapped tune records its overlap in its configuration, run record
@@ -354,7 +408,7 @@ fn the_reads_state_the_overlap() {
     let overlapped = root.path().join("overlapped");
     succeeded(&synthetic(&tune, &overlapped, &["--overlap", "2"]));
     let synchronous = root.path().join("synchronous");
-    succeeded(&synthetic(&tune, &synchronous, &[]));
+    succeeded(&synthetic(&tune, &synchronous, &["--overlap", "0"]));
 
     let stdout = |output: Output| String::from_utf8(output.stdout).unwrap();
     let as_json = |output: Output| serde_json::from_slice::<Value>(&output.stdout).unwrap();
@@ -594,9 +648,11 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
         "{text}"
     );
     // Synchronous, the plan keeps its wave shape and no overlap shape.
-    let synchronous: Value = serde_json::from_slice(&plan(&[], true)).unwrap();
+    let synchronous: Value = serde_json::from_slice(&plan(&["--overlap", "0"], true)).unwrap();
     assert!(synchronous["report"]["wave_shape"].is_object());
     assert!(synchronous["report"].get("overlap_shape").is_none());
+    // With no overlap named, the plan is the default's: overlap 1.
+    assert_eq!(plan(&[], true), plan(&["--overlap", "1"], true));
 
     let dry_run = |extra: &[&str]| -> Value {
         let output = cli()
@@ -630,7 +686,12 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
     assert_eq!(shape["games_in_flight"], 24);
     assert_eq!(shape["reaches_twice_the_slots"], false);
     assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 3);
-    let synchronous = dry_run(&[]);
+    let synchronous = dry_run(&["--overlap", "0"]);
     assert!(synchronous["wave_shape"].is_object());
     assert!(synchronous.get("overlap_shape").is_none());
+    // With no overlap named, the dry run is the default's: overlap 1.
+    let default = dry_run(&[]);
+    assert_eq!(default["resolved_configuration"]["settings"]["overlap"], 1);
+    assert_eq!(default["overlap_shape"]["overlap"], 1);
+    assert!(default.get("wave_shape").is_none());
 }
