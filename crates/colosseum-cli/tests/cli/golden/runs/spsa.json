@@ -23,6 +23,8 @@
       "--dir",
       "run",
       "--json",
+      "--overlap",
+      "0",
       "--stop-after-iteration",
       "1"
     ],
@@ -1339,7 +1341,9 @@
       "1",
       "--dir",
       "run",
-      "--json"
+      "--json",
+      "--overlap",
+      "0"
     ],
     "exit": 0,
     "run_directory": {

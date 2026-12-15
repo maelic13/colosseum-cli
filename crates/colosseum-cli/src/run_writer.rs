@@ -463,6 +463,7 @@ pub(crate) mod tests {
                 phases: None,
             },
             iteration: None,
+            center_updates: None,
             round: None,
             error: None,
             slot: None,

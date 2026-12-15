@@ -32,7 +32,9 @@ position of its moves in `games.pgn` (`pgn`: `offset`, `length` and the
 `sha256` of those bytes) and a `sha256` of the line itself, computed over the
 line's other fields. The game record names the game (`number`, `pair_number`,
 `pair_game`, `white`, `black`, the `opening`, and for a tournament its
-`round`, for a tune its `iteration`), its `result`, `termination`, whether it
+`round`, for a tune its `iteration` and, when the tune runs with an overlap,
+`center_updates`: how many updates the centre under its arms had had), its
+`result`, `termination`, whether it
 is `scorable`, its `fault` with the fault kind, its `sample` class (the same
 class `games.pgn` carries as `ColosseumSample`: `official`, `post-terminal` or
 `invalid`) and its clock accounting. A game nobody could score keeps the class
@@ -174,8 +176,11 @@ iteration appears in it as a summary — the centres after it, the pair score,
 the faults, and `games`, the first and last game numbers of its lines in
 `games.jsonl` — and never as its games: a tune of thousands of iterations
 writes a result of a few megabytes, and a running tune holds only the
-iteration it is playing. The arms an iteration played follow from the stored
-schedule and the centres before it. The document carries its own
+iterations it is playing. The arms an iteration played follow from the stored
+schedule and the centres they stood on: the centres before it, or with an
+overlap `L` the centres `L` updates further back, which its games'
+`center_updates` name. An overlapped tune's `settings` carry its `overlap`;
+a synchronous tune's never mention one. The document carries its own
 `schema_version`: 4 adds a warning per knob whose arms were clamped at a range
 end to `tune_audit`; 3 dropped each iteration's arm vectors; 1 carried every
 game.
@@ -200,7 +205,9 @@ current mini-match, and commits the iteration if it ends within the grace
 period. Otherwise, or on a second Ctrl-C, the mini-match is abandoned, none of
 its games are kept, and a resume plays it again from its start. If your
 mini-matches take longer than 30 seconds, a longer `--stop-grace-secs` lets the
-last one count.
+last one count. A tune run with `--overlap` may have several iterations
+begun: no new one starts, each begun one is played to its last game, and they
+commit in order for as long as the grace period lasts.
 
 The grace period is one bounded period, measured from the interrupt rather
 than from each game that finishes inside it, so a busy run with several slots

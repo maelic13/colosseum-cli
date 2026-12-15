@@ -751,12 +751,12 @@ fn golden_spsa_dry_runs() {
              --option Threads=1 --book book.epd --book-wrap --book-order random --book-plies 2 \
              --draw-adjudication --resign-adjudication --max-moves 100 \
              --max-engine-faults 2 --max-time-losses 3 --memory-budget-mb 4096 \
-             --concurrency 2 --engine-processes per-game --dry-run --json",
+             --concurrency 2 --engine-processes per-game --overlap 0 --dry-run --json",
         ),
         (
             "spsa-total-games",
             "spsa cand --tune tune.toml --r-end 0.002 --total-games 64 \
-             --games-per-iteration 8 --seed 7 --dry-run --json",
+             --games-per-iteration 8 --seed 7 --overlap 0 --dry-run --json",
         ),
         (
             "spsa-cores-refused",
@@ -866,8 +866,14 @@ fn golden_spsa_runs() {
     let spsa = "spsa <cli> --engine-arg=__uci-stub --tune tune.toml --r-end 0.002 \
          --iterations 2 --games-per-iteration 2 --depth 1 --max-moves 2 --seed 7 \
          --concurrency 1 --dir run --json";
-    let stopped = format!("{spsa} --stop-after-iteration 1");
-    runs(&[("spsa", vec![stopped, spsa.into()])]);
+    // The synchronous tune, as it has always been written, and the default,
+    // which overlaps one iteration.
+    let synchronous = format!("{spsa} --overlap 0");
+    let stopped = |spsa: &str| format!("{spsa} --stop-after-iteration 1");
+    runs(&[
+        ("spsa", vec![stopped(&synchronous), synchronous.clone()]),
+        ("spsa-overlap", vec![stopped(spsa), spsa.into()]),
+    ]);
 }
 
 #[test]

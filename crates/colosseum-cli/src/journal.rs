@@ -64,6 +64,11 @@ pub struct GameRecord {
     /// The SPSA iteration the game belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iteration: Option<u32>,
+    /// A game of a tune run with an overlap `L`: the updates applied to the
+    /// centre its arms stood on, `max(0, k − L)` for iteration `k`. A
+    /// synchronous tune's games carry none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center_updates: Option<u32>,
     /// The tournament round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<u32>,
@@ -548,6 +553,7 @@ mod tests {
                 phases: None,
             },
             iteration: None,
+            center_updates: None,
             round: None,
             error: None,
             slot: None,

@@ -266,6 +266,7 @@ reader has to guess:
 |---|---|
 | `ColosseumSample` | `official`, `unscorable` (abandoned on an infrastructure fault), `post-terminal` (played after an SPRT boundary), `invalid` (an invalidated SPSA iteration) |
 | `ColosseumSpsaIteration` | Zero-based SPSA iteration the game belongs to |
+| `ColosseumSpsaCenterUpdates` | Only in a tune run with `--overlap L`: the updates the centre under the game's arms had had, `max(0, k - L)` for iteration `k` |
 
 An abandoned game carries a result only because the PGN shape requires one;
 nobody may score it, and no run ever did. `unscorable` is per game, so it is

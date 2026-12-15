@@ -2,7 +2,10 @@
 
 use std::process::ExitCode;
 
-use colosseum_application::{SpsaPlanReport, SpsaRunSettings, SpsaTimingInput, plan_spsa};
+use colosseum_application::{
+    SpsaOverlapShape, SpsaPlanReport, SpsaRunSettings, SpsaTimingInput, plan_spsa,
+    spsa_default_overlap,
+};
 
 use crate::composition::shared::{MachineOutput, print_json};
 use crate::composition::spsa::{SpsaPlanCommand, spsa_iterations};
@@ -28,7 +31,11 @@ pub(crate) fn run_spsa_plan(command: SpsaPlanCommand, machine: bool) -> ExitCode
         }
     };
     let settings = match SpsaRunSettings::new(iterations, command.games_per_iteration) {
-        Ok(settings) => settings,
+        // With no overlap named, the plan is the default's for this
+        // mini-match and slot count, as a tune's would be.
+        Ok(settings) => settings.with_overlap(command.overlap.unwrap_or_else(|| {
+            spsa_default_overlap(settings.games_per_iteration, command.concurrency)
+        })),
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
@@ -88,19 +95,23 @@ pub(crate) fn print_spsa_plan(report: &SpsaPlanReport) {
         report.schedule_artifacts
     );
     println!("{}", wall_time_line(report));
-    let shape = &report.wave_shape;
-    println!(
-        "waves: {} games per iteration on {} slots run as {} waves of up to {} games; the last runs {} games with {} slots idle; expected occupancy {:.0}%",
-        shape.games_per_iteration,
-        shape.slots,
-        shape.waves_per_iteration,
-        shape.games_per_wave,
-        shape.games_in_last_wave,
-        shape.slots_idle_in_last_wave,
-        shape.expected_occupancy * 100.0
-    );
-    if let Some(warning) = &shape.warning {
-        println!("warning: {warning}");
+    if let Some(shape) = &report.wave_shape {
+        println!(
+            "waves: {} games per iteration on {} slots run as {} waves of up to {} games; the last runs {} games with {} slots idle; expected occupancy {:.0}%",
+            shape.games_per_iteration,
+            shape.slots,
+            shape.waves_per_iteration,
+            shape.games_per_wave,
+            shape.games_in_last_wave,
+            shape.slots_idle_in_last_wave,
+            shape.expected_occupancy * 100.0
+        );
+        if let Some(warning) = &shape.warning {
+            println!("warning: {warning}");
+        }
+    }
+    if let Some(shape) = &report.overlap_shape {
+        println!("{}", overlap_shape_line(shape));
     }
     for knob in &report.knobs {
         let first = knob
@@ -135,8 +146,50 @@ pub(crate) fn print_spsa_plan(report: &SpsaPlanReport) {
     println!("interpretation: {}", report.interpretation);
 }
 
-/// The plan's wall-time estimate, from the wave model, in hours.
+/// What an overlap keeps in flight, and its games ahead of the oldest
+/// iteration against twice the slots.
+pub(super) fn overlap_shape_line(shape: &SpsaOverlapShape) -> String {
+    let reach = if shape.reaches_twice_the_slots {
+        format!(
+            "at least twice the {} slots, so they can stay full",
+            shape.slots
+        )
+    } else {
+        format!(
+            "fewer than twice the {} slots; overlap {} is the smallest that holds that many",
+            shape.slots, shape.smallest_overlap_for_twice_the_slots
+        )
+    };
+    format!(
+        "overlap: {}; up to {} iterations in flight, {} games ahead of the oldest, {reach}",
+        shape.overlap, shape.iterations_in_flight, shape.games_ahead
+    )
+}
+
+/// The plan's wall-time estimate, in hours: from the wave model for a
+/// synchronous tune, at full slots for an overlap that fills them.
 pub(super) fn wall_time_line(report: &SpsaPlanReport) -> String {
+    if let Some(shape) = &report.overlap_shape {
+        return match &shape.wall_time {
+            Some(timing) => format!(
+                "estimated wall time: {:.1}..{:.1} hours ({:.0}..{:.0} seconds; {} games on {} slots kept full)",
+                timing.lower_seconds / 3_600.0,
+                timing.upper_seconds / 3_600.0,
+                timing.lower_seconds,
+                timing.upper_seconds,
+                report.total_games,
+                timing.slots
+            ),
+            None if shape.reaches_twice_the_slots => {
+                "estimated wall time: unavailable (supply a seconds/game range or pilot samples)"
+                    .into()
+            }
+            None => format!(
+                "estimated wall time: unavailable (overlap {} does not hold twice the slots' games ahead, so the slots are not kept full)",
+                shape.overlap
+            ),
+        };
+    }
     match &report.wall_time {
         Some(timing) => format!(
             "estimated wall time: {:.1}..{:.1} hours ({:.0}..{:.0} seconds; {} concurrent, {} waves of up to {} games)",

@@ -10,8 +10,8 @@ use crate::RunStatus;
 use crate::composition::durable::recorded_run_elapsed;
 use crate::composition::shared::{MachineOutput, print_json};
 use crate::composition::spsa::{
-    InspectedSpsaRun, SpsaCentreTracker, clamped_text, inspect_spsa_run, spsa_clamp_counts,
-    spsa_estimator_policy, spsa_iteration_detail,
+    InspectedSpsaRun, SpsaCentreTracker, clamped_text, inspect_spsa_run, overlap_line,
+    spsa_clamp_counts_at, spsa_estimator_policy, spsa_iteration_detail,
 };
 
 #[derive(Debug, Serialize)]
@@ -75,8 +75,9 @@ pub(crate) fn run_spsa_status(run_directory: &Path, machine: bool) -> ExitCode {
             )
         });
     let completed = replay.completed_iterations.len() as u32;
-    let arm_clamps = match spsa_clamp_counts(
+    let arm_clamps = match spsa_clamp_counts_at(
         &workflow.schedule,
+        workflow.settings.overlap,
         &workflow.bound_tune.initial_centers(),
         &replay.completed_iterations,
     ) {
@@ -170,6 +171,12 @@ pub(crate) fn print_spsa_status(report: &SpsaStatusOutput, run_directory: &Path)
         report.diagnostics.settings.iterations,
         report.diagnostics.percent_complete
     );
+    if report.diagnostics.settings.overlap > 0 {
+        println!(
+            "{}",
+            overlap_line(report.diagnostics.settings.overlap).trim_start()
+        );
+    }
     match report.diagnostics.eta.remaining_seconds {
         Some(seconds) => println!("ETA: {:.1} seconds", seconds),
         None => println!(

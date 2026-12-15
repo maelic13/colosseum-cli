@@ -122,6 +122,7 @@ mod tests {
             run_status: RunStatus::Running,
             completed_iterations: 1,
             planned_iterations: 10,
+            overlap: 0,
             knobs: vec!["Hash".into(), "Eval, king".into()],
             rows: spsa_history_rows(&[16.0, -3.0], &[summary(0, &[17.25, -2.5])], 1),
         };

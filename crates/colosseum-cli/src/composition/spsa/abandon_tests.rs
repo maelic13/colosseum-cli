@@ -82,6 +82,10 @@ impl Tune {
             "--concurrency=2".into(),
             "--depth=1".into(),
             "--seed=7".into(),
+            // The synchronous tune: one mini-match in flight, and a stop
+            // that commits nothing more. The overlapped tune's stops are the
+            // driver's `overlap_tests`.
+            "--overlap=0".into(),
             "--dir".into(),
             path(run),
         ];

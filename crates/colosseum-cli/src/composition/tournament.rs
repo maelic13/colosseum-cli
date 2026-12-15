@@ -372,6 +372,7 @@ pub(crate) async fn run_tournament_command(
                 resolved_configuration: resolved.value(),
                 invocations,
                 wave_shape: None,
+                overlap_shape: None,
                 rail_warnings: None,
             },
             machine,

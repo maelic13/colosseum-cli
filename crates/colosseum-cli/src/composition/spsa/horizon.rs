@@ -55,8 +55,17 @@ pub(crate) fn read_stored_spsa_inputs(
                 .ok_or_else(|| "stored SPSA final-window percent is invalid".to_owned())?,
         ),
     };
-    let settings =
-        SpsaRunSettings::new(iterations, games_per_iteration).map_err(|error| error.to_string())?;
+    // An absent overlap is the synchronous tune: overlap 0 is never written.
+    let overlap = match value.pointer("/settings/overlap") {
+        None => 0,
+        Some(stored) => stored
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| "stored SPSA overlap is invalid".to_owned())?,
+    };
+    let settings = SpsaRunSettings::new(iterations, games_per_iteration)
+        .map_err(|error| error.to_string())?
+        .with_overlap(overlap);
     Ok((settings, r_end, final_window_percent))
 }
 

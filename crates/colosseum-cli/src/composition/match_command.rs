@@ -95,6 +95,7 @@ pub(crate) async fn run_match(
             resolved_configuration: resolved.value(),
             invocations: vec![&engine_a, &engine_b],
             wave_shape: None,
+            overlap_shape: None,
             rail_warnings: None,
         };
         print_output(&output, machine);

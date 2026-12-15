@@ -46,6 +46,8 @@
     "2",
     "--engine-processes",
     "per-game",
+    "--overlap",
+    "0",
     "--dry-run",
     "--json"
   ],

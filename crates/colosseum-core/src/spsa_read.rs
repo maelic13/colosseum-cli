@@ -33,6 +33,9 @@ pub struct SpsaReadRun<'a> {
     /// The master seed of the run's `spsa-perturbations` stream.
     pub master_seed: u64,
     pub games_per_iteration: u32,
+    /// The run's overlap `L`: iteration `k`'s arms stood on
+    /// `centres[max(0, k − L)]`. Only the clamp share reads it.
+    pub overlap: u32,
     /// `centres[0]` is the start; `centres[k + 1]` the centres after
     /// iteration `k`. One more than `scores`.
     pub centres: &'a [Vec<f64>],
@@ -98,6 +101,9 @@ pub struct SpsaRead {
     pub planned_iterations: u32,
     pub coordinate_count: usize,
     pub games_per_iteration: u32,
+    /// The run's overlap; absent for a synchronous tune.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub overlap: u32,
     /// Elo across one perturbation per unit of mean `D`: `695 / (2G)`.
     pub elo_per_unit_score: f64,
     /// A coordinate's standard error in Elo across one perturbation, the same
@@ -151,8 +157,13 @@ pub struct SpsaReadCoordinate {
     /// is the minimum (the minimum at the middle). Positive is a push out of
     /// the range.
     pub outward_z: f64,
-    /// Iterations `[0, to)` on which either arm left the range.
+    /// Iterations `[0, to)` on which either arm left the range, each arm
+    /// rebuilt on the centre it stood on, `centres[max(0, k − L)]`.
     pub clamp_share: f64,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// Over this, a recorded centre is not the runner's update of the scores:
@@ -453,7 +464,8 @@ pub fn read(run: &SpsaReadRun<'_>, options: SpsaReadOptions) -> Result<SpsaRead,
         };
         let clamped = (0..hi)
             .filter(|&k| {
-                let clamp = arm_clamp(run.centres[k][i], prepared.c[k][i], *knob);
+                let under_arms = &run.centres[k.saturating_sub(run.overlap as usize)];
+                let clamp = arm_clamp(under_arms[i], prepared.c[k][i], *knob);
                 clamp.at_min || clamp.at_max
             })
             .count();
@@ -478,6 +490,7 @@ pub fn read(run: &SpsaReadRun<'_>, options: SpsaReadOptions) -> Result<SpsaRead,
         planned_iterations: run.schedule.iterations(),
         coordinate_count: n,
         games_per_iteration: run.games_per_iteration,
+        overlap: run.overlap,
         elo_per_unit_score: elo,
         coordinate_se_elo: elo * sum_d2.sqrt() / width,
         max_abs_z: z.iter().map(|z| z.abs()).fold(0.0, f64::max),
@@ -533,6 +546,7 @@ mod tests {
                 schedule: self.artifact.schedule,
                 master_seed: self.artifact.perturbations.master_seed,
                 games_per_iteration: self.games,
+                overlap: 0,
                 centres: &self.centres,
                 scores: &self.scores,
             }
@@ -707,6 +721,7 @@ mod tests {
                 schedule: artifact.schedule,
                 master_seed: 4_242,
                 games_per_iteration: 6,
+                overlap: 0,
                 centres: &centres,
                 scores: &scores,
             },
@@ -716,6 +731,55 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    /// With an overlap, iteration `k`'s arms stood on the centre after
+    /// `max(0, k − L)` updates, not on the newest one. Here the start is
+    /// mid-range and every later centre sits beside the maximum, so the arms
+    /// on the newest centre clamp from iteration 1 and the arms that were
+    /// played clamp only from iteration `L + 1`. Nothing but the clamp share
+    /// reads the overlap.
+    #[test]
+    fn the_clamp_share_rebuilds_each_arm_on_the_centre_it_stood_on() {
+        let artifact = artifact(100, 0.00155, &[(0, 100)], 5);
+        let knobs = vec![artifact.knobs[0].knob().unwrap()];
+        let mut centres = vec![vec![50.0]];
+        centres.extend(std::iter::repeat_n(vec![97.0], 10));
+        let scores = vec![1; 10];
+        let names = vec!["K0".to_owned()];
+        let read_at = |overlap| {
+            read(
+                &SpsaReadRun {
+                    names: &names,
+                    knobs: &knobs,
+                    schedule: artifact.schedule,
+                    master_seed: 5,
+                    games_per_iteration: 2,
+                    overlap,
+                    centres: &centres,
+                    scores: &scores,
+                },
+                SpsaReadOptions {
+                    null_reps: 2,
+                    ..SpsaReadOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let synchronous = read_at(0);
+        assert_eq!(synchronous.coordinates[0].clamp_share, 9.0 / 10.0);
+        assert_eq!(read_at(1).coordinates[0].clamp_share, 8.0 / 10.0);
+        let lagged = read_at(3);
+        assert_eq!(lagged.coordinates[0].clamp_share, 6.0 / 10.0);
+        // Every other figure is the same at any overlap.
+        let mut same = lagged.clone();
+        same.overlap = 0;
+        same.coordinates[0].clamp_share = synchronous.coordinates[0].clamp_share;
+        assert_eq!(same, synchronous);
+        // The read states a non-zero overlap and leaves zero unwritten.
+        let written = |read: &SpsaRead| serde_json::to_value(read).unwrap();
+        assert!(written(&synchronous).get("overlap").is_none());
+        assert_eq!(written(&lagged)["overlap"], 3);
     }
 
     #[test]

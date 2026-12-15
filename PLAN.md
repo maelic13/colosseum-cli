@@ -193,6 +193,7 @@ and every one of them is overridable on the command line or in a run file.
 | SPSA estimator | the final centre vector, rounded | No checkpoint is selected after the fact; a tail-window mean is optional (S5.5) |
 | SPSA horizon | 5,000 iterations | A useful default, not a floor; freely configurable |
 | SPSA mini-match | 32 games/iteration | Same |
+| SPSA overlap | the smallest, at least 1, whose iterations ahead hold twice the slots' games: `max(1, ⌈2 × slots / G⌉)`, 1 at 30 games on 15 slots | A slot does not wait for an iteration's slowest game: about 1.24× the games an hour on a full machine, and no measured cost at lags to 32 (S8, steps 4 and 17). Resolved to a number at the start and recorded. `--overlap 0` is the synchronous tune |
 | Engine-fault allowance, fixed-size runs | 1% of the scheduled games, at least 5 (`match`, `calibrate`, `tournament`) | A long run meets the occasional scheduling stall; one forfeit in thousands says nothing about an engine, a steady rate does |
 | Engine-fault allowance, sequential runs | 0.5% of the games played so far, at least 3, checked at every commit (`sprt`, `spsa`) | A forfeit is scored as the loss it is, as fishtest and fastchess score it; the length is unknown, so the limit grows with the evidence. `--max-engine-faults 0` / `--max-time-losses 0` restore strict invalidation |
 | Opening book | none | The tool ships no book and assumes no path |
@@ -1049,6 +1050,20 @@ parser and the openings PGN reader.
   pair count for the future driver while avoiding an artificial tuning minimum.
 - Persistent driver: no per-iteration relaunch; a supplied book is loaded once.
 - Multi-session per S5.11.
+- **Overlapped iterations** (requests step 4,
+  [definitions](docs/architecture/spsa-overlap-decision.md)). `--overlap L`,
+  by default the smallest that keeps the slots full since step 17 (0 until
+  then), part of the run settings and of the run's identity. Iteration
+  `k`'s arms are built on `θ[b(k)]`, `b(k) = max(0, k − L)`, a function of
+  `k` and `L` alone; updates are applied in iteration order from whole
+  mini-matches, each to the newest centre; a game of iteration `k` is
+  launched once iteration `k − L − 1` is committed, in game-number order, on
+  the lowest free slot. The journal holds whole iterations in order, each
+  game once, and each game of an overlapped tune its `center_updates`
+  (`b(k)`, also the PGN tag `ColosseumSpsaCenterUpdates`), which the replay
+  checks against the rule. At 0 the overlap is written nowhere: a
+  synchronous run's configuration, hash and artifacts are unchanged. Only the
+  arm-clamp figures read `θ[b(k)]`.
 - A mini-match is committed only when all of its scheduled colour pairs
   complete. An engine-attributable fault invalidates the iteration and tune;
   it is never converted into a gradient or selectively retried.
@@ -1736,13 +1751,12 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 4 | — |
 | 5 | — |
 | 6 | — |
 | 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 4–8 and 16, and the maintainer's release |
+| 9 | steps 5–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -2314,13 +2328,14 @@ Facts from those phases that still govern new work:
     old tag and needs the new form before it reads a 0.6.0 PGN. Its
     `loss_by_cell.py` and Rarog's `loss_table.py` read both forms, but not
     sides with different controls.
-- **4 SPSA without an iteration barrier — `R2`, then `I2`.** Rarog request 1
+- **4 SPSA without an iteration barrier — `R3`, then `I2`, DONE 2026-12-15.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's
   evidence (RAR-M88): tunes filled 80% of their slots against 98% for
   matches on the same slots, engine and clock, because an iteration lasts as
   long as its slowest slot; about 1.24× the games per hour are available.
-  The `R2` part chooses between (ad)'s overlapped iterations (one update
+  The research part, raised to `R3` by the maintainer (2026-12-15), chooses
+  between (ad)'s overlapped iterations (one update
   stale, applied strictly in order) and a per-pair update as results arrive,
   and records it. Whatever is chosen keeps exact replay — the journal
   records for each unit the perturbation it played, the centre it was played
@@ -2332,6 +2347,86 @@ Facts from those phases that still govern new work:
   under RAR-M88's conditions slot fill above 95% and at least 1.15× its
   games per hour; a synchronous run identical to 0.5.0's. 10.9p stays
   deferred behind it.
+
+  **Decided (`R3`, 2026-12-15):** overlapped iterations at a fixed lag,
+  `--overlap L`, default 0 (by rule since step 17). Iteration `k`'s arms stand on
+  the centre after
+  `max(0, k − L)` updates, a function of `k` and `L` alone; updates are
+  applied in iteration order from whole mini-matches; a game of iteration
+  `k` is launched once iteration `k − L − 1` is committed, in game-number
+  order. The iteration stays the unit of the schedule, the journal, the
+  reads and every stop. A per-pair update is this mechanism at two games an
+  iteration, and applying results as they arrive is declined: the same
+  staleness, no slot time gained, and a tune that results alone no longer
+  rebuild. The definitions, the reasons and the evidence are in
+  [`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md):
+  on a recorded 1,529-iteration tune one update moves a centre by 0.67% of
+  its perturbation in the mean; the zero-game study (item (ad)'s first
+  requirement) finds no cost at lags 1 to 4 on five surfaces, the largest
+  difference a hundredth of the spread between seeds; and that tune's own
+  game spans, laid out under the rule, read 5,957 games an hour against
+  4,726 (1.26×) at full slots. The implementation (`I2`) follows that
+  document, and its *Verification* list is this step's exit evidence; items
+  6 and 7 are real-machine runs. Item (ad)'s recovery tune is still owed
+  before the default may change.
+
+  **Implementation evidence (`I2`, 2026-12-15, branch
+  `spsa-without-barrier`; items 6 and 7 owed):** `SpsaRunSettings` carries
+  `overlap`, serialized only when non-zero, so the constructors and every
+  synchronous artifact mean and read as before. `SpsaTuningState` keeps the
+  newest `L + 1` centres, prepares any iteration up to `L` ahead on
+  `θ[b(k)]` (`prepare`), and commits strictly in order, refusing an
+  out-of-order commit, an iteration already committed and one beyond the
+  window, and recomputing each commit's prepared arms. `run_spsa` is one
+  slot loop over the tune: its `next` launches the lowest unlaunched game the
+  rule allows, its `done` reassembles pairs per iteration and commits each
+  whole iteration once every earlier one has; `run_on_slots` now aborts and
+  awaits the units in flight on any early end, so a void tune or a failed
+  write leaves no game alive. The resolved configuration takes `--overlap`
+  (run-file key `overlap`); a resume uses the stored one, says so, and
+  refuses an explicit other one naming both. The replay refuses a journal
+  whose `center_updates` disagree with the rule. Clamp counts and
+  `clamp_share` rebuild the arms on `θ[b(k)]`; `spsa status`, `history`,
+  `read` and the report state a non-zero overlap; `spsa plan --overlap` and
+  the dry run give `L + 1`, `(L + 1) × G`, whether that is twice the slots,
+  the smallest overlap (at least 1) that is, and at such an overlap a wall
+  time of games × seconds over slots, in place of the wave shape.
+  Verification 1–5: the whole suite passes with no assertion, expected value
+  or golden file changed; a synchronous run's files, configuration and hash
+  carry no trace of the overlap (`spsa_overlap.rs`); driver tests on a
+  paused clock with games whose results depend on their arms check, over
+  adversarial and randomised completion orders, the recurrence computed from
+  the kernel alone, at most `L + 1` iterations in flight, launches in number
+  order, one game per slot and whole iterations journalled in order once;
+  staged stop, interrupt, unit budget, grace expiry, second interrupt and a
+  journal cut by a kill each resume to the uninterrupted tune; a void tune
+  journals its invalid iteration and nothing behind it, with no game alive;
+  a wrong `center_updates` is refused. Item 6's mechanism shows in a
+  fixture-engine run at overlap 1: iterations begin before the previous one
+  ends, no slot holds two games, and slot fill exceeds overlap 0's. On two
+  stub-engine tunes of 72 uneven games (6 an iteration, 4 slots)
+  `tools/spsa_slot_fill.py` measured a slot fill of 0.721 at overlap 0 and
+  0.976 at overlap 1, and each run's replay of its own spans under its own
+  rule gives 0.724 and 0.978: the driver launches as the rule the study
+  replayed.
+
+  **Exit evidence (2026-12-15, the review and items 6 and 7;
+  [results](docs/architecture/spsa-overlap-decision.md)):** on Rarog's
+  prepared `e17fit` tune (15 slots, `3+0.03`, 30 games an iteration, 510
+  games a run, four runs alternated) overlap 1 filled 97.0% and 98.3% of its
+  slots against 79.0% and 80.7%, and played 5,601 and 5,749 games an hour
+  against 4,502 and 4,679: 1.244 and 1.229 times the synchronous run before
+  it, with no fault and no time loss in 2,040 games. Against RAR-M88's
+  4,864, measured on another binary, that is 1.152 and 1.182 by game spans,
+  and 1.150 and 1.180 by a stopwatch round the whole process: the first run
+  on the 1.15 line, the second past it. A synchronous tune from this build
+  equals `master`'s in its configuration hash and every artifact but clock
+  and slot fields, and on a copy of a recorded 0.5.0 tune of 1,529
+  iterations `spsa history --csv` equals the 0.5.0 build's byte for byte.
+  From outside the code, a logging engine was sent exactly the arms on
+  `θ[b(k)]` in every game at overlap 0, 1, 2 and 5, and a tune killed three
+  times and resumed ended as the uninterrupted one. The default stayed 0
+  at this step; step 17 changed it.
 - **5 Placement for engines with more than one thread — `I2`.** Rarog
   request 5 (was 12.14). An automatic slot holds both SMT siblings of its
   cores, and Windows packs a four-thread engine onto two or three cores'
@@ -2516,6 +2611,46 @@ Facts from those phases that still govern new work:
   in the counts; the warm search runs before the charged interval and never
   inside it.
 
+- **17 `spsa` overlaps by default — `I1`, DONE 2026-12-15.**
+  Maintainer decisions 2026-12-15, the day step 4 closed. *An overlap is the
+  default of a new tune,* taken before item (ad)'s recovery tune, which
+  step 4 and the Phase 10 record had required first: the lag's cost is nil
+  in theory, in the zero-game study and on a recorded tune's update sizes,
+  the mechanism is checked from outside the code, and a project that sees a
+  problem passes `--overlap 0`. What that accepts: a fit that ended slightly
+  worse would not show as a report, so the recovery tune is still run, after
+  the change, with the projects' first overlapped tunes as further evidence;
+  a cost found there returns the default to 0. *The default is chosen from
+  the tune's shape, not fixed at 1:* there are two things a user wants, the
+  synchronous tune or full slots, and a number that leaves slots idle at a
+  small mini-match serves neither. `spsa_default_overlap` is
+  `max(1, ⌈2 × slots / G⌉)`, the smallest overlap whose iterations ahead of
+  the oldest hold twice the slots' games. On the recorded tune's spans it
+  fills at least 99.7% of the slots at every one of 100 shapes (2 to 64
+  games an iteration on 4 to 128 slots), where "twice the slots in flight"
+  left a mini-match equal to the slot count at 96–98%; the study finds no
+  cost at lags 8, 16 and 32
+  ([`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md),
+  *The default*). That the number follows the slot count was first held
+  against it (the same command a different tune on another machine) and
+  dropped: the concurrency is already part of a run's configuration, and
+  real games do not repeat across machines. What keeps a run determinate is
+  that the number is resolved once, at the start, recorded as
+  `settings.overlap`, and never chosen again on a resume. Nothing else
+  changed: 0 is still written nowhere, so a run directory without an overlap
+  is a synchronous tune, resumes as one, and refuses an overlap named on its
+  resume. `spsa plan` takes the same default for its `--concurrency`; the
+  overlap shape gained `games_ahead` (`L × G`), and its smallest overlap and
+  its twice-the-slots test are now on those games. Tests: the rule at nine
+  shapes; a default tune resolves the configuration and hash of the number
+  the rule gives (1 at 32 × 1, 4 at 8 × 15, 3 at 2 × 3) and of no other; a
+  synchronous run resumed with no overlap named stays synchronous, file for
+  file, and ends as the uninterrupted synchronous run; the synchronous
+  golden files are unchanged but for `--overlap 0` in their commands,
+  `spsa-defaults` shows the default, and `runs/spsa-overlap.json` pins a
+  default tune stopped and resumed. The tests of the synchronous abandon and
+  of the wave model name `--overlap 0`.
+
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file
 schema, run-directory layout and every statistic are unchanged unless the
@@ -2567,7 +2702,11 @@ Not steps until reopened; each needs its own evidence first.
   slightly stale parameters and gives up the one-iteration-one-update
   record, so it needs its own evidence that it reaches the same optimum for
   less game budget. Overlapped iterations (ad) are the bounded form of the
-  same idea and come first.
+  same idea and come first. Step 4 chose them (2026-12-15) and declined
+  this form, with its reasons, in
+  [`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md);
+  it reopens only on evidence that a fixed lag leaves slots idle or costs a
+  fit.
 
 ---
 

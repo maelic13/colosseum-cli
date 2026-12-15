@@ -7,6 +7,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **`spsa` keeps its slots full across iterations by default.** The games
+  of the next iterations start while an iteration is still playing, so no
+  slot waits for an iteration's slowest game: on a 15-slot tune of 30 games
+  an iteration, about 1.24 times the games an hour. A new tune takes the
+  smallest overlap that keeps its slots full for its games per iteration and
+  its concurrency (1 when games per iteration is at least twice the
+  concurrency, more for a smaller mini-match), so games per iteration no
+  longer needs to be a multiple of the slot count, or to match it.
+  `--overlap L` (run-file key `overlap`) sets it yourself and `--overlap 0`
+  is the synchronous tune exactly as before. With an overlap `L` the arms of
+  iteration `k` stand on the centres after `k - L` updates; every update is
+  still one whole mini-match, applied in order, and the tune is still a
+  function of its configuration, seed and results, so a stopped and resumed
+  tune ends where an uninterrupted one would. The overlap is resolved to a
+  number when a run starts and recorded as `settings.overlap`; a run resumes
+  only with it, and a run directory with none recorded, from this or an
+  earlier version, is synchronous and stays so. A synchronous run's
+  configuration, its hash and its files do not mention the option. Each game
+  of an overlapped tune records the updates behind its arms as
+  `center_updates` in `games.jsonl` and as the PGN tag
+  `ColosseumSpsaCenterUpdates`. `spsa status`, `history`, `read` and the
+  final report state the overlap, and arm-clamp counts are taken on the
+  centres the arms stood on. `spsa plan` and the dry run report what the
+  overlap keeps in flight and the smallest overlap that holds twice the
+  slots' games ahead; the wave shape is `--overlap 0`'s
 - Time controls with a number of moves per period, such as 40 moves in 10
   seconds, repeating: `--a-moves-per-period 40 --a-base-ms 10000` and the
   same for B, or `--moves-per-period` in `spsa` and `tournament run`, with

@@ -1,6 +1,6 @@
 //! Runtime-neutral SPSA preflight and live-schema binding policy.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use colosseum_core::{
     SPSA_SCHEDULE_SCHEMA_VERSION, SpsaEndSpec, SpsaError, SpsaIteration, SpsaKnob,
@@ -13,6 +13,29 @@ use crate::{EngineInspection, UciOptionSchema};
 
 pub const DEFAULT_SPSA_ITERATIONS: u32 = 5_000;
 pub const DEFAULT_SPSA_GAMES_PER_ITERATION: u32 = 32;
+/// The overlap a new tune runs at when none is asked for: the smallest one,
+/// at least 1, whose iterations ahead of the oldest in flight hold twice the
+/// slots' games, `max(1, ceil(2 × slots / G))`. On recorded game lengths that
+/// kept every slot busy at every mini-match size and slot count tried; one
+/// iteration ahead is enough when a mini-match holds twice the slots.
+/// `--overlap 0` is the synchronous tune.
+#[must_use]
+pub const fn spsa_default_overlap(games_per_iteration: u32, slots: u32) -> u32 {
+    let games = if games_per_iteration == 0 {
+        1
+    } else {
+        games_per_iteration as u64
+    };
+    let slots = if slots == 0 { 1 } else { slots as u64 };
+    let overlap = (2 * slots).div_ceil(games);
+    if overlap == 0 {
+        1
+    } else if overlap > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        overlap as u32
+    }
+}
 /// Version 2 records which estimator produced the vector: the final centre
 /// (the default) or the optional tail-window mean. Version 3 renames the
 /// copied schedule field to `rng_version`, which is what it holds.
@@ -25,6 +48,18 @@ pub const SPSA_TUNE_RESULT_SCHEMA_VERSION: u32 = 3;
 pub struct SpsaRunSettings {
     pub iterations: u32,
     pub games_per_iteration: u32,
+    /// The overlap `L`: iteration `k`'s arms stand on the centre after
+    /// `max(0, k − L)` updates, and its games may start once iteration
+    /// `k − L − 1` is committed. Zero is the synchronous tune, and is written
+    /// nowhere: a synchronous run's configuration, its hash and its artifacts
+    /// are what they were before the overlap existed, and a stored run with
+    /// no overlap is a synchronous one, whatever a new run defaults to.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub overlap: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Default for SpsaRunSettings {
@@ -32,18 +67,35 @@ impl Default for SpsaRunSettings {
         Self {
             iterations: DEFAULT_SPSA_ITERATIONS,
             games_per_iteration: DEFAULT_SPSA_GAMES_PER_ITERATION,
+            overlap: spsa_default_overlap(DEFAULT_SPSA_GAMES_PER_ITERATION, 1),
         }
     }
 }
 
 impl SpsaRunSettings {
+    /// Synchronous settings: overlap 0.
     pub fn new(iterations: u32, games_per_iteration: u32) -> Result<Self, SpsaRunSettingsError> {
         let settings = Self {
             iterations,
             games_per_iteration,
+            overlap: 0,
         };
         settings.validate()?;
         Ok(settings)
+    }
+
+    /// The same settings at overlap `overlap`.
+    #[must_use]
+    pub const fn with_overlap(self, overlap: u32) -> Self {
+        Self { overlap, ..self }
+    }
+
+    /// `b(k) = max(0, k − L)`: the updates applied to the centre that
+    /// iteration `iteration`'s arms stand on. A function of the iteration and
+    /// the overlap alone.
+    #[must_use]
+    pub const fn center_updates(self, iteration: u32) -> u32 {
+        iteration.saturating_sub(self.overlap)
     }
 
     pub fn validate(self) -> Result<(), SpsaRunSettingsError> {
@@ -139,12 +191,20 @@ pub enum SpsaIterationTransition {
 /// Application-owned SPSA state machine. Runtime adapters execute the prepared
 /// games and durably persist returned transitions; they cannot advance the gain
 /// schedule or apply a forfeit as a gradient themselves.
+///
+/// With an overlap `L`, an adapter may prepare any iteration up to `L` ahead
+/// of the next one to commit, each on the centre the rule gives it, but it
+/// commits strictly in iteration order, and every commit is checked against
+/// the iteration prepared again from the retained centres.
 #[derive(Debug, Clone)]
 pub struct SpsaTuningState {
     schedule: VerifiedSpsaSchedule,
     settings: SpsaRunSettings,
     knobs: Vec<SpsaKnob>,
-    centers: Vec<f64>,
+    /// The newest centres, oldest first: `θ[j]` for `j` from
+    /// `completed − (len − 1)` to `completed`, at most `L + 1` of them, so
+    /// the centre under any iteration that may be prepared is here.
+    centers: VecDeque<Vec<f64>>,
     completed_iterations: u32,
     invalid: bool,
 }
@@ -176,7 +236,7 @@ impl SpsaTuningState {
             schedule,
             settings,
             knobs,
-            centers: initial_centers,
+            centers: VecDeque::from([initial_centers]),
             completed_iterations: 0,
             invalid: false,
         };
@@ -186,7 +246,7 @@ impl SpsaTuningState {
                 .prepare_next()?
                 .ok_or(SpsaDriverPolicyError::HistoryBeyondHorizon)?;
             if stored.iteration != iteration
-                || stored.centers_before != state.centers
+                || stored.centers_before != state.centers()
                 || stored.prepared != prepared
             {
                 return Err(SpsaDriverPolicyError::HistoryMismatch { iteration });
@@ -211,25 +271,65 @@ impl SpsaTuningState {
         Ok(state)
     }
 
+    /// The next iteration to commit, prepared; `None` once the horizon is
+    /// complete.
     pub fn prepare_next(&self) -> Result<Option<SpsaIteration>, SpsaDriverPolicyError> {
+        self.prepare(self.completed_iterations)
+    }
+
+    /// Iteration `iteration` prepared on the centre after
+    /// [`SpsaRunSettings::center_updates`] updates, never on whichever centre
+    /// happens to be the newest. `None` past the horizon. An iteration
+    /// already committed, or one whose centre does not exist yet (more than
+    /// the overlap ahead of the next one to commit), is refused.
+    pub fn prepare(&self, iteration: u32) -> Result<Option<SpsaIteration>, SpsaDriverPolicyError> {
         if self.invalid {
             return Err(SpsaDriverPolicyError::TuneAlreadyInvalid);
         }
-        if self.completed_iterations == self.settings.iterations {
+        if iteration >= self.settings.iterations {
             return Ok(None);
         }
+        if iteration < self.completed_iterations {
+            return Err(SpsaDriverPolicyError::IterationAlreadyCommitted {
+                iteration,
+                completed: self.completed_iterations,
+            });
+        }
+        let updates = self.settings.center_updates(iteration);
+        let centers =
+            self.center_after(updates)
+                .ok_or(SpsaDriverPolicyError::BeyondOverlapWindow {
+                    iteration,
+                    completed: self.completed_iterations,
+                    overlap: self.settings.overlap,
+                })?;
         let artifact = self.schedule.artifact();
         prepare_iteration(
             artifact.schedule,
             artifact.perturbations.master_seed,
-            self.completed_iterations,
-            &self.centers,
+            iteration,
+            centers,
             &self.knobs,
         )
         .map(Some)
         .map_err(Into::into)
     }
 
+    /// `θ[updates]`, when it is retained.
+    fn center_after(&self, updates: u32) -> Option<&[f64]> {
+        if updates > self.completed_iterations {
+            return None;
+        }
+        let behind = (self.completed_iterations - updates) as usize;
+        let newest = self.centers.len().checked_sub(1)?;
+        self.centers
+            .get(newest.checked_sub(behind)?)
+            .map(Vec::as_slice)
+    }
+
+    /// Commit the next iteration from its whole mini-match. Iterations commit
+    /// strictly in order: `prepared` must be the next iteration, and it must
+    /// equal that iteration prepared again here.
     pub fn commit_iteration(
         &mut self,
         prepared: SpsaIteration,
@@ -241,6 +341,12 @@ impl SpsaTuningState {
             return Err(SpsaDriverPolicyError::TuneAlreadyInvalid);
         }
         let iteration = self.completed_iterations;
+        if prepared.iteration != iteration && iteration < self.settings.iterations {
+            return Err(SpsaDriverPolicyError::OutOfOrderCommit {
+                expected: iteration,
+                actual: prepared.iteration,
+            });
+        }
         let expected = self
             .prepare_next()?
             .ok_or(SpsaDriverPolicyError::HorizonComplete)?;
@@ -261,7 +367,7 @@ impl SpsaTuningState {
             self.invalid = true;
             return Ok(SpsaIterationTransition::Invalid(SpsaInvalidUpdate {
                 iteration,
-                centers_before: self.centers.clone(),
+                centers_before: self.centers().to_vec(),
                 prepared,
                 engine_faults,
                 reason: "an engine-attributable fault invalidates the complete mini-match; no gradient was applied".into(),
@@ -269,10 +375,16 @@ impl SpsaTuningState {
         }
         let score = score.ok_or(SpsaDriverPolicyError::MissingScore { iteration })?;
         score.validate(self.settings.games_per_iteration)?;
-        let centers_before = self.centers.clone();
+        // The update is applied to the newest centre, `θ[k]`, whatever centre
+        // the arms stood on.
+        let centers_before = self.centers().to_vec();
         let centers_after =
             update_centers(&centers_before, &self.knobs, &prepared, score.difference)?;
-        self.centers.clone_from(&centers_after);
+        self.centers.push_back(centers_after.clone());
+        let retained = (self.settings.overlap as usize).saturating_add(1);
+        while self.centers.len() > retained {
+            self.centers.pop_front();
+        }
         self.completed_iterations += 1;
         Ok(SpsaIterationTransition::Committed(SpsaCommittedUpdate {
             iteration,
@@ -283,9 +395,12 @@ impl SpsaTuningState {
         }))
     }
 
+    /// The newest centre, `θ[completed]`.
     #[must_use]
     pub fn centers(&self) -> &[f64] {
-        &self.centers
+        self.centers
+            .back()
+            .expect("the state always holds the newest centre")
     }
 
     #[must_use]
@@ -308,6 +423,18 @@ pub enum SpsaDriverPolicyError {
     HistoryMismatch { iteration: u32 },
     #[error("SPSA prepared inputs do not reproduce iteration {iteration}")]
     PreparedIterationMismatch { iteration: u32 },
+    #[error("SPSA iterations commit in order: iteration {expected} is next, not {actual}")]
+    OutOfOrderCommit { expected: u32, actual: u32 },
+    #[error("SPSA iteration {iteration} is already committed ({completed} iterations are)")]
+    IterationAlreadyCommitted { iteration: u32, completed: u32 },
+    #[error(
+        "SPSA iteration {iteration} cannot be prepared yet: at overlap {overlap} its centre needs more than the {completed} committed iterations"
+    )]
+    BeyondOverlapWindow {
+        iteration: u32,
+        completed: u32,
+        overlap: u32,
+    },
     #[error("SPSA mini-match {iteration} completed {completed_pairs}/{expected_pairs} pairs")]
     IncompleteMiniMatch {
         iteration: u32,
@@ -1224,6 +1351,268 @@ mod tests {
             1,
             "resume must continue the exact RNG iteration"
         );
+    }
+
+    /// `b(k) = max(0, k - L)`, and the constructors mean overlap 0.
+    #[test]
+    fn run_settings_give_the_centre_under_the_arms_from_the_overlap() {
+        let synchronous = SpsaRunSettings::new(10, 4).unwrap();
+        assert_eq!(synchronous.overlap, 0);
+        assert_eq!(SpsaRunSettings::default().overlap, 1);
+        // The default overlap: the smallest, at least 1, whose iterations
+        // ahead hold twice the slots' games.
+        for (games, slots, overlap) in [
+            (30, 15, 1),
+            (32, 14, 1),
+            (32, 1, 1),
+            (16, 15, 2),
+            (8, 15, 4),
+            (2, 15, 15),
+            (30, 30, 2),
+            (64, 30, 1),
+            (32, 60, 4),
+        ] {
+            assert_eq!(
+                spsa_default_overlap(games, slots),
+                overlap,
+                "{games} x {slots}"
+            );
+            assert!(u64::from(overlap) * u64::from(games) >= 2 * u64::from(slots));
+        }
+        let overlapped = synchronous.with_overlap(2);
+        assert_eq!(
+            (0..5)
+                .map(|k| overlapped.center_updates(k))
+                .collect::<Vec<_>>(),
+            [0, 0, 0, 1, 2]
+        );
+        assert_eq!(synchronous.center_updates(7), 7);
+    }
+
+    fn two_knob_schedule(iterations: u32) -> SpsaScheduleArtifact {
+        SpsaScheduleArtifact::derive(
+            iterations,
+            0.05,
+            11,
+            &[
+                SpsaEndSpec {
+                    name: "Tempo".into(),
+                    min: -100,
+                    max: 100,
+                    c_end: 2.0,
+                },
+                SpsaEndSpec {
+                    name: "Reduction".into(),
+                    min: 0,
+                    max: 40,
+                    c_end: 1.0,
+                },
+            ],
+        )
+        .unwrap()
+    }
+
+    fn score_of(difference: i32, games: u32) -> SpsaMiniMatchScore {
+        let decisive = difference.unsigned_abs();
+        let (plus_wins, plus_losses) = if difference >= 0 {
+            (decisive, 0)
+        } else {
+            (0, decisive)
+        };
+        SpsaMiniMatchScore {
+            plus_wins,
+            plus_losses,
+            draws: games - decisive,
+            difference,
+        }
+    }
+
+    /// The window: up to `L` iterations ahead may be prepared, each on the
+    /// centre after `max(0, k - L)` updates; nothing beyond it, nothing
+    /// already committed, and commits only in order and only of exactly
+    /// what the state prepares again.
+    #[test]
+    fn an_overlapped_state_prepares_within_its_window_and_commits_only_in_order() {
+        let artifact = two_knob_schedule(20);
+        let verified = VerifiedSpsaSchedule::verify_written(&artifact, artifact.clone()).unwrap();
+        let settings = SpsaRunSettings::new(20, 4).unwrap().with_overlap(2);
+        let knobs = artifact
+            .knobs
+            .iter()
+            .map(|knob| knob.knob().unwrap())
+            .collect::<Vec<_>>();
+        let start = vec![10.0, 20.0];
+        let independent = |iteration: u32, centers: &[f64]| {
+            prepare_iteration(artifact.schedule, 11, iteration, centers, &knobs).unwrap()
+        };
+        let mut state = SpsaTuningState::resume(verified, settings, start.clone(), &[]).unwrap();
+
+        // Iterations 0, 1 and 2 all stand on the start; 3 has no centre yet.
+        for iteration in 0..3 {
+            assert_eq!(
+                state.prepare(iteration).unwrap().unwrap(),
+                independent(iteration, &start)
+            );
+        }
+        assert_eq!(
+            state.prepare(3),
+            Err(SpsaDriverPolicyError::BeyondOverlapWindow {
+                iteration: 3,
+                completed: 0,
+                overlap: 2,
+            })
+        );
+        // A later iteration cannot commit first, finished or not.
+        let one = state.prepare(1).unwrap().unwrap();
+        assert_eq!(
+            state.commit_iteration(one, 2, Some(score_of(2, 4)), 0),
+            Err(SpsaDriverPolicyError::OutOfOrderCommit {
+                expected: 0,
+                actual: 1,
+            })
+        );
+        // Arms built on another centre than the rule's are refused.
+        let wrong_centre = independent(0, &[11.0, 20.0]);
+        assert_eq!(
+            state.commit_iteration(wrong_centre, 2, Some(score_of(2, 4)), 0),
+            Err(SpsaDriverPolicyError::PreparedIterationMismatch { iteration: 0 })
+        );
+        assert_eq!(state.completed_iterations(), 0);
+
+        let zero = state.prepare(0).unwrap().unwrap();
+        let SpsaIterationTransition::Committed(update) = state
+            .commit_iteration(zero, 2, Some(score_of(2, 4)), 0)
+            .unwrap()
+        else {
+            panic!("a scored iteration commits");
+        };
+        // The update applies to the newest centre, the start.
+        assert_eq!(update.centers_before, start);
+        assert_eq!(
+            state.prepare(0),
+            Err(SpsaDriverPolicyError::IterationAlreadyCommitted {
+                iteration: 0,
+                completed: 1,
+            })
+        );
+        // Iteration 3 now stands on the centre after one update; 4 still
+        // has none.
+        assert_eq!(
+            state.prepare(3).unwrap().unwrap(),
+            independent(3, &update.centers_after)
+        );
+        assert!(matches!(
+            state.prepare(4),
+            Err(SpsaDriverPolicyError::BeyondOverlapWindow { iteration: 4, .. })
+        ));
+        // Past the horizon there is nothing to prepare.
+        assert_eq!(state.prepare(20), Ok(None));
+    }
+
+    /// A whole overlapped tune, every iteration prepared as far ahead as the
+    /// window allows before the one behind it commits, commits the centres of
+    /// the recurrence computed here from the core functions alone; a resume
+    /// from its history reproduces it exactly.
+    #[test]
+    fn an_overlapped_state_commits_the_recurrence_and_resumes_it_exactly() {
+        const ITERATIONS: u32 = 30;
+        const GAMES: u32 = 6;
+        let artifact = two_knob_schedule(ITERATIONS);
+        let verified = VerifiedSpsaSchedule::verify_written(&artifact, artifact.clone()).unwrap();
+        let knobs = artifact
+            .knobs
+            .iter()
+            .map(|knob| knob.knob().unwrap())
+            .collect::<Vec<_>>();
+        let scores = (0..ITERATIONS)
+            .map(|k| [3, -2, 0, 6, -6, 1, -1][k as usize % 7])
+            .collect::<Vec<i32>>();
+        let start = vec![-95.0, 3.0];
+        for overlap in [0, 1, 2, 5] {
+            // theta[j+1] = clamp(theta[j] + c r D delta) with the arms of j
+            // on theta[max(0, j - L)].
+            let mut theta = vec![start.clone()];
+            for k in 0..ITERATIONS {
+                let under_arms = &theta[k.saturating_sub(overlap) as usize];
+                let prepared =
+                    prepare_iteration(artifact.schedule, 11, k, under_arms, &knobs).unwrap();
+                let next =
+                    update_centers(&theta[k as usize], &knobs, &prepared, scores[k as usize])
+                        .unwrap();
+                theta.push(next);
+            }
+
+            let settings = SpsaRunSettings::new(ITERATIONS, GAMES)
+                .unwrap()
+                .with_overlap(overlap);
+            let mut state =
+                SpsaTuningState::resume(verified.clone(), settings, start.clone(), &[]).unwrap();
+            let mut ahead = std::collections::BTreeMap::new();
+            let mut history = Vec::new();
+            for k in 0..ITERATIONS {
+                // Prepare everything the window allows, as a driver would.
+                for j in k..=(k + overlap).min(ITERATIONS - 1) {
+                    ahead
+                        .entry(j)
+                        .or_insert_with(|| state.prepare(j).unwrap().unwrap());
+                }
+                let prepared = ahead.remove(&k).unwrap();
+                // The arms stand on theta[b(k)]: with scores fixed here the
+                // centres would be the same at any lag, so the arms are where
+                // the rule shows.
+                let under_arms = &theta[k.saturating_sub(overlap) as usize];
+                assert_eq!(
+                    prepared,
+                    prepare_iteration(artifact.schedule, 11, k, under_arms, &knobs).unwrap()
+                );
+                if under_arms != &theta[k as usize] {
+                    assert_ne!(
+                        prepared,
+                        prepare_iteration(artifact.schedule, 11, k, &theta[k as usize], &knobs)
+                            .unwrap(),
+                        "L={overlap} k={k}: arms on the newest centre"
+                    );
+                }
+                let SpsaIterationTransition::Committed(update) = state
+                    .commit_iteration(
+                        prepared,
+                        GAMES / 2,
+                        Some(score_of(scores[k as usize], GAMES)),
+                        0,
+                    )
+                    .unwrap()
+                else {
+                    panic!("a scored iteration commits");
+                };
+                assert_eq!(
+                    update.centers_before, theta[k as usize],
+                    "L={overlap} k={k}"
+                );
+                assert_eq!(
+                    update.centers_after,
+                    theta[k as usize + 1],
+                    "L={overlap} k={k}"
+                );
+                history.push(update);
+            }
+            assert_eq!(state.centers(), theta[ITERATIONS as usize]);
+            let resumed =
+                SpsaTuningState::resume(verified.clone(), settings, start.clone(), &history)
+                    .unwrap();
+            assert_eq!(resumed.centers(), state.centers());
+            // Replayed at another overlap, the same history is refused.
+            if overlap > 0 {
+                assert!(matches!(
+                    SpsaTuningState::resume(
+                        verified.clone(),
+                        settings.with_overlap(0),
+                        start.clone(),
+                        &history
+                    ),
+                    Err(SpsaDriverPolicyError::HistoryMismatch { .. })
+                ));
+            }
+        }
     }
 
     #[test]

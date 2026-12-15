@@ -9,8 +9,8 @@ use std::time::Duration;
 use clap::{Args, ValueEnum};
 use colosseum_application::{
     CompletePair, ComplianceReport, EngineInspection, EngineLaunchSpec, FixedPlanReport,
-    NpsExperimentReport, NpsReport, NpsScalingReport, SprtLengthPlanReport, SpsaPlanReport,
-    SpsaWaveShape, TournamentPlan, UciOptionValue,
+    NpsExperimentReport, NpsReport, NpsScalingReport, SprtLengthPlanReport, SpsaOverlapShape,
+    SpsaPlanReport, SpsaWaveShape, TournamentPlan, UciOptionValue,
 };
 use colosseum_core::{PairGameResult, PentanomialVector, TimeControl, pentanomial_statistics};
 use colosseum_engine::{CpuPlacementPolicy, SlotAllocation};
@@ -474,9 +474,14 @@ pub(crate) enum MachineOutput<'a> {
         config_sha256: &'a str,
         resolved_configuration: &'a Value,
         invocations: Vec<&'a EngineLaunchSpec>,
-        /// For `spsa`: how an iteration's games would fill the slots.
+        /// For a synchronous `spsa`: how an iteration's games would fill the
+        /// slots.
         #[serde(skip_serializing_if = "Option::is_none")]
         wave_shape: Option<SpsaWaveShape>,
+        /// For `spsa` with an overlap, in place of `wave_shape`: what the
+        /// overlap keeps in flight against twice the slots.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        overlap_shape: Option<SpsaOverlapShape>,
         /// For `spsa`: every knob whose first arms, `seed ± c_0`, leave its
         /// range; empty when none does.
         #[serde(skip_serializing_if = "Option::is_none")]

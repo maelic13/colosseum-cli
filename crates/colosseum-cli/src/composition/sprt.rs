@@ -250,6 +250,7 @@ pub(crate) async fn run_sprt(
                 resolved_configuration: resolved.value(),
                 invocations: vec![&engine_a, &engine_b],
                 wave_shape: None,
+                overlap_shape: None,
                 rail_warnings: None,
             },
             machine,

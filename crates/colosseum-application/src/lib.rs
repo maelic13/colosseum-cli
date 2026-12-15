@@ -45,11 +45,13 @@ pub use spsa::{
     SpsaPreflightError, SpsaResultParameter, SpsaRunSettings, SpsaRunSettingsError, SpsaTune,
     SpsaTuneAudit, SpsaTuneAuditError, SpsaTuneError, SpsaTuneParameter, SpsaTuneResult,
     SpsaTuneResultError, SpsaTuneWarning, SpsaTuningState, VerifiedSpsaSchedule,
+    spsa_default_overlap,
 };
 pub use spsa_plan::{
-    SPSA_PLAN_SCHEMA_VERSION, SpsaHorizonComparison, SpsaHorizonKnob, SpsaKnobPlan, SpsaPlanError,
-    SpsaPlanPoint, SpsaPlanReport, SpsaTimingBasis, SpsaTimingInput, SpsaWallTimeEstimate,
-    SpsaWaveShape, plan_spsa, spsa_wave_shape,
+    SPSA_PLAN_SCHEMA_VERSION, SpsaHorizonComparison, SpsaHorizonKnob, SpsaKnobPlan,
+    SpsaOverlapShape, SpsaOverlapWallTime, SpsaPlanError, SpsaPlanPoint, SpsaPlanReport,
+    SpsaTimingBasis, SpsaTimingInput, SpsaWallTimeEstimate, SpsaWaveShape, plan_spsa,
+    spsa_overlap_shape, spsa_wave_shape,
 };
 pub use spsa_status::{
     SPSA_DIAGNOSTIC_MIN_HISTORY, SPSA_STATUS_SCHEMA_VERSION, SpsaEta, SpsaKnobDiagnostics,
