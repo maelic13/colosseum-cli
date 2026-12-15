@@ -1,0 +1,540 @@
+//! `spsa --overlap`: what a run records, how it resumes, what it reads, and
+//! how it fills the slots.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn cli() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+}
+
+fn write_tune(root: &Path) -> PathBuf {
+    let path = root.join("tune.toml");
+    std::fs::write(
+        &path,
+        "[[parameters]]\nname = \"Hash\"\ninitial = 16\nmin = 1\nmax = 1024\nc_end = 1.0\n",
+    )
+    .unwrap();
+    path
+}
+
+/// A tune of instant in-process games against the repository's stub engine.
+fn synthetic(tune: &Path, run: &Path, extra: &[&str]) -> Output {
+    cli()
+        .arg("--json")
+        .arg("spsa")
+        .arg(env!("CARGO_BIN_EXE_colosseum-cli"))
+        .arg("--engine-arg=__uci-stub")
+        .arg("--tune")
+        .arg(tune)
+        .args([
+            "--r-end",
+            "0.05",
+            "--iterations",
+            "6",
+            "--games-per-iteration",
+            "2",
+            "--concurrency",
+            "3",
+            "--depth",
+            "1",
+            "--seed",
+            "7",
+            "--__synthetic-games",
+        ])
+        .args(extra)
+        .arg("--dir")
+        .arg(run)
+        .output()
+        .unwrap()
+}
+
+fn succeeded(output: &Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn json(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn journal(run: &Path) -> Vec<Value> {
+    std::fs::read_to_string(run.join("games.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["game"].clone())
+        .collect()
+}
+
+/// Every file of a run directory, by path, as text.
+fn files(root: &Path) -> BTreeMap<PathBuf, String> {
+    let mut found = BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+                found.insert(path.strip_prefix(root).unwrap().to_path_buf(), text);
+            }
+        }
+    }
+    found
+}
+
+fn dry_run_hash(tune: &Path, extra: &[&str]) -> String {
+    let output = cli()
+        .args(["spsa", "candidate", "--tune"])
+        .arg(tune)
+        .args(["--r-end", "0.05", "--seed", "7", "--dry-run", "--json"])
+        .args(extra)
+        .output()
+        .unwrap();
+    succeeded(&output);
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    value["config_sha256"].as_str().unwrap().to_owned()
+}
+
+/// Overlap 0 is the synchronous tune and is written nowhere: `--overlap 0`
+/// resolves the configuration, and the hash, of a run that never named it,
+/// and no artifact of a synchronous run mentions an overlap or a centre
+/// version.
+#[test]
+fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    assert_eq!(
+        dry_run_hash(&tune, &[]),
+        dry_run_hash(&tune, &["--overlap", "0"])
+    );
+    assert_ne!(
+        dry_run_hash(&tune, &[]),
+        dry_run_hash(&tune, &["--overlap", "1"])
+    );
+    for (name, extra) in [("default", &[][..]), ("explicit", &["--overlap", "0"][..])] {
+        let run = root.path().join(name);
+        succeeded(&synthetic(&tune, &run, extra));
+        for (path, text) in files(&run) {
+            for trace in ["overlap", "center_updates", "CenterUpdates"] {
+                assert!(
+                    !text.contains(trace),
+                    "{name}: {} mentions {trace:?}",
+                    path.display()
+                );
+            }
+        }
+    }
+    // The two synchronous runs resolved one configuration.
+    assert_eq!(
+        json(&root.path().join("default/resolved-config.json")),
+        json(&root.path().join("explicit/resolved-config.json"))
+    );
+}
+
+/// An overlapped tune records its overlap in its configuration, run record
+/// and results, and each game the centre its arms stood on, `max(0, k − L)`,
+/// in its journal record and PGN tags.
+#[test]
+fn an_overlapped_tune_records_its_overlap_and_each_games_centre() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let run = root.path().join("run");
+    let output = synthetic(&tune, &run, &["--overlap", "2"]);
+    succeeded(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["report"]["driver"]["status"], "completed");
+    assert_eq!(report["report"]["driver"]["settings"]["overlap"], 2);
+
+    assert_eq!(
+        json(&run.join("resolved-config.json"))["settings"]["overlap"],
+        2
+    );
+    assert_eq!(
+        json(&run.join("run-record.json"))["workflow"]["settings"]["overlap"],
+        2
+    );
+    assert_eq!(
+        json(&run.join("result.json"))["driver"]["settings"]["overlap"],
+        2
+    );
+    assert_eq!(
+        json(&run.join("tuned-options.json"))["settings"]["overlap"],
+        2
+    );
+
+    let games = journal(&run);
+    assert_eq!(games.len(), 12);
+    for game in &games {
+        let iteration = game["iteration"].as_u64().unwrap();
+        assert_eq!(
+            game["center_updates"].as_u64(),
+            Some(iteration.saturating_sub(2)),
+            "{game}"
+        );
+    }
+    let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
+    for game in pgn.split("[Event ").skip(1) {
+        let tag = |name: &str| {
+            game.lines()
+                .find_map(|line| line.strip_prefix(&format!("[{name} \"")))
+                .and_then(|rest| rest.strip_suffix("\"]"))
+                .unwrap_or_else(|| panic!("no {name} tag in {game}"))
+                .parse::<u64>()
+                .unwrap()
+        };
+        assert_eq!(
+            tag("ColosseumSpsaCenterUpdates"),
+            tag("ColosseumSpsaIteration").saturating_sub(2)
+        );
+    }
+}
+
+/// A resume keeps the overlap the run was started with and says so; an
+/// explicit other overlap is refused, naming both, whether it comes from the
+/// command line or a run file.
+#[test]
+fn a_resume_keeps_the_overlap_and_refuses_another() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let run = root.path().join("run");
+    let stopped = synthetic(
+        &tune,
+        &run,
+        &["--overlap", "1", "--stop-after-iteration", "2"],
+    );
+    assert_eq!(
+        stopped.status.code(),
+        Some(6),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+
+    for other in ["2", "0"] {
+        let refused = synthetic(&tune, &run, &["--overlap", other]);
+        assert_eq!(refused.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            stderr.contains("started with --overlap 1")
+                && stderr.contains(&format!("--overlap {other}")),
+            "{stderr}"
+        );
+    }
+    // The same through a run file's `overlap` key.
+    let run_file = root.path().join("tune-run.toml");
+    std::fs::write(&run_file, "command = [\"spsa\"]\n[options]\noverlap = 3\n").unwrap();
+    let refused = cli()
+        .arg("--run-file")
+        .arg(&run_file)
+        .arg("--json")
+        .arg(env!("CARGO_BIN_EXE_colosseum-cli"))
+        .arg("--engine-arg=__uci-stub")
+        .arg("--tune")
+        .arg(&tune)
+        .args([
+            "--r-end",
+            "0.05",
+            "--depth",
+            "1",
+            "--seed",
+            "7",
+            "--__synthetic-games",
+            "--dir",
+        ])
+        .arg(&run)
+        .output()
+        .unwrap();
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--overlap 3"));
+
+    // Without --overlap, and with the same one, it resumes at overlap 1.
+    let resumed = synthetic(&tune, &run, &[]);
+    succeeded(&resumed);
+    let stderr = String::from_utf8_lossy(&resumed.stderr);
+    assert!(stderr.contains(", overlap 1"), "{stderr}");
+    let report: Value = serde_json::from_slice(&resumed.stdout).unwrap();
+    assert_eq!(report["report"]["driver"]["status"], "completed");
+    assert_eq!(report["report"]["driver"]["settings"]["overlap"], 1);
+
+    // It finished the tune an uninterrupted overlap-1 run plays.
+    let whole = root.path().join("whole");
+    succeeded(&synthetic(&tune, &whole, &["--overlap", "1"]));
+    assert_eq!(
+        json(&run.join("result.json"))["driver"]["completed_iterations"],
+        json(&whole.join("result.json"))["driver"]["completed_iterations"]
+    );
+}
+
+/// An overlapped tune stopped by an interrupt (here its stand-in, a spent
+/// unit budget) and resumed finishes as the uninterrupted one.
+#[test]
+fn an_interrupted_overlapped_tune_resumes_to_the_same_tune() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let whole = root.path().join("whole");
+    succeeded(&synthetic(&tune, &whole, &["--overlap", "2"]));
+
+    let run = root.path().join("run");
+    let stopped = cli()
+        .args(["--__stop-after-units", "2"])
+        .arg("--json")
+        .arg("spsa")
+        .arg(env!("CARGO_BIN_EXE_colosseum-cli"))
+        .arg("--engine-arg=__uci-stub")
+        .arg("--tune")
+        .arg(&tune)
+        .args([
+            "--r-end",
+            "0.05",
+            "--iterations",
+            "6",
+            "--games-per-iteration",
+            "2",
+            "--concurrency",
+            "3",
+            "--depth",
+            "1",
+            "--seed",
+            "7",
+            "--__synthetic-games",
+            "--overlap",
+            "2",
+            "--dir",
+        ])
+        .arg(&run)
+        .output()
+        .unwrap();
+    assert_eq!(
+        stopped.status.code(),
+        Some(6),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let committed = journal(&run).len() / 2;
+    assert!(
+        (2..6).contains(&committed),
+        "{committed} iterations committed"
+    );
+
+    succeeded(&synthetic(&tune, &run, &[]));
+    assert_eq!(
+        json(&run.join("result.json"))["driver"]["completed_iterations"],
+        json(&whole.join("result.json"))["driver"]["completed_iterations"]
+    );
+    assert_eq!(
+        json(&run.join("tuned-options.json"))["parameters"],
+        json(&whole.join("tuned-options.json"))["parameters"]
+    );
+}
+
+fn read_command(run: &Path, args: &[&str]) -> Output {
+    let output = cli().args(["spsa"]).args(args).arg(run).output().unwrap();
+    succeeded(&output);
+    output
+}
+
+/// `spsa status`, `history` and `read` state an overlapped tune's overlap,
+/// and say nothing of one for a synchronous tune; the CSV keeps its shape.
+#[test]
+fn the_reads_state_the_overlap() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let overlapped = root.path().join("overlapped");
+    succeeded(&synthetic(&tune, &overlapped, &["--overlap", "2"]));
+    let synchronous = root.path().join("synchronous");
+    succeeded(&synthetic(&tune, &synchronous, &[]));
+
+    let stdout = |output: Output| String::from_utf8(output.stdout).unwrap();
+    let as_json = |output: Output| serde_json::from_slice::<Value>(&output.stdout).unwrap();
+
+    let status = as_json(read_command(&overlapped, &["--json", "status"]));
+    assert_eq!(
+        status["report"]["diagnostics"]["settings"]["overlap"], 2,
+        "{status}"
+    );
+    assert!(stdout(read_command(&overlapped, &["status"])).contains("overlap 2"));
+    let history = as_json(read_command(&overlapped, &["--json", "history"]));
+    assert_eq!(history["report"]["overlap"], 2, "{history}");
+    assert!(stdout(read_command(&overlapped, &["history"])).contains("overlap 2"));
+    let csv = stdout(read_command(&overlapped, &["history", "--csv"]));
+    assert!(csv.starts_with("iteration,Hash\n0,16\n"), "{csv}");
+    assert!(!csv.contains("overlap"));
+    let read = as_json(read_command(
+        &overlapped,
+        &["--json", "read", "--gain-segment", "2"],
+    ));
+    assert_eq!(read["report"]["overlap"], 2, "{read}");
+    assert!(
+        stdout(read_command(&overlapped, &["read", "--gain-segment", "2"])).contains("overlap 2")
+    );
+
+    for args in [
+        &["--json", "status"][..],
+        &["status"][..],
+        &["--json", "history"][..],
+        &["history"][..],
+        &["--json", "read", "--gain-segment", "2"][..],
+        &["read", "--gain-segment", "2"][..],
+    ] {
+        let text = stdout(read_command(&synchronous, args));
+        assert!(!text.contains("overlap"), "{args:?}: {text}");
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    game: u64,
+    iteration: u64,
+    slot: u64,
+    started: u64,
+    ended: u64,
+}
+
+fn spans(run: &Path) -> Vec<Span> {
+    journal(run)
+        .into_iter()
+        .map(|game| Span {
+            game: game["number"].as_u64().unwrap(),
+            iteration: game["iteration"].as_u64().unwrap(),
+            slot: game["slot"]["index"].as_u64().unwrap(),
+            started: game["slot"]["started_unix_us"].as_u64().unwrap(),
+            ended: game["slot"]["ended_unix_us"].as_u64().unwrap(),
+        })
+        .collect()
+}
+
+/// A tune of real games against the stub engine, whose searches take
+/// uneven times.
+fn fixture_tune(tune: &Path, run: &Path, overlap: &str) -> Value {
+    let output = cli()
+        .arg("--json")
+        .arg("spsa")
+        .arg(env!("CARGO_BIN_EXE_colosseum-cli"))
+        .arg("--engine-arg=__uci-stub")
+        .arg("--engine-arg=--uneven-sleep-ms=4")
+        .arg("--tune")
+        .arg(tune)
+        .args([
+            "--r-end",
+            "0.002",
+            "--iterations",
+            "4",
+            "--games-per-iteration",
+            "6",
+            "--concurrency",
+            "4",
+            "--depth",
+            "1",
+            "--max-moves",
+            "2",
+            "--seed",
+            "7",
+            "--overlap",
+            overlap,
+            "--dir",
+        ])
+        .arg(run)
+        .output()
+        .unwrap();
+    succeeded(&output);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// Game spans over slots times the wall time the games covered.
+fn slot_fill(spans: &[Span], slots: u64) -> f64 {
+    let start = spans.iter().map(|span| span.started).min().unwrap();
+    let end = spans.iter().map(|span| span.ended).max().unwrap();
+    let busy = spans
+        .iter()
+        .map(|span| span.ended - span.started)
+        .sum::<u64>();
+    busy as f64 / (slots as f64 * (end - start) as f64)
+}
+
+/// With real games at overlap 1, games of iteration k + 1 start before
+/// iteration k's last game ends, no slot ever holds two games, and the slots
+/// are fuller than the same tune's at overlap 0, whose six games an
+/// iteration on four slots leave two slots idle in every second wave.
+#[test]
+fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slots() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = write_tune(root.path());
+    let mut fills = Vec::new();
+    for overlap in ["0", "1"] {
+        let run = root.path().join(format!("overlap-{overlap}"));
+        let report = fixture_tune(&tune, &run, overlap);
+        assert_eq!(
+            report["report"]["driver"]["status"], "completed",
+            "{report}"
+        );
+        let spans = spans(&run);
+        assert_eq!(spans.len(), 24);
+
+        let mut by_slot = BTreeMap::<u64, Vec<Span>>::new();
+        for span in &spans {
+            assert!(span.slot < 4);
+            by_slot.entry(span.slot).or_default().push(*span);
+        }
+        for (slot, mut held) in by_slot {
+            held.sort_by_key(|span| span.started);
+            for pair in held.windows(2) {
+                assert!(
+                    pair[1].started >= pair[0].ended,
+                    "slot {slot} held by game {} while game {} ran",
+                    pair[1].game,
+                    pair[0].game
+                );
+            }
+        }
+
+        let last_end = |iteration: u64| {
+            spans
+                .iter()
+                .filter(|span| span.iteration == iteration)
+                .map(|span| span.ended)
+                .max()
+                .unwrap()
+        };
+        let first_start = |iteration: u64| {
+            spans
+                .iter()
+                .filter(|span| span.iteration == iteration)
+                .map(|span| span.started)
+                .min()
+                .unwrap()
+        };
+        let early = (0..3)
+            .filter(|&iteration| first_start(iteration + 1) < last_end(iteration))
+            .count();
+        if overlap == "0" {
+            assert_eq!(
+                early, 0,
+                "a synchronous iteration began before the last ended"
+            );
+        } else {
+            assert!(
+                early > 0,
+                "no iteration began before the one before it ended"
+            );
+        }
+        fills.push(slot_fill(&spans, 4));
+    }
+    assert!(
+        fills[1] > fills[0],
+        "overlap 1 filled {:.3} of the slots, overlap 0 {:.3}",
+        fills[1],
+        fills[0]
+    );
+}

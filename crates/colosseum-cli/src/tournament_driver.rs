@@ -81,6 +81,7 @@ impl TournamentGame {
             sample: sample.to_owned(),
             clock: self.clock_accounting.clone(),
             iteration: None,
+            center_updates: None,
             round: Some(self.round),
             error: self.error.clone(),
             slot: self.slot,

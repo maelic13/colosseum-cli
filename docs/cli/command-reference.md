@@ -654,6 +654,9 @@ Options:
       --stop-after-iteration <STOP_AFTER_ITERATION>
           Stop cleanly after this many completed iterations without changing the stored horizon; the run can be resumed from its own directory
 
+      --overlap <L>
+          Let the games of the next L iterations start while an iteration is still playing, so no slot waits for an iteration's slowest game. The arms of iteration k stand on the centres after k - L updates; updates are still applied whole and in order. 0, the default, is the synchronous tune. A run keeps the overlap it was started with
+
       --movetime-ms <MOVETIME_MS>
 
 

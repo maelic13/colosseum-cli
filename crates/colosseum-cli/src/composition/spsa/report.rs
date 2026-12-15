@@ -189,6 +189,9 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
             ),
         }
         println!("  games    {games} played");
+        if settings.overlap > 0 {
+            println!("  overlap  {}", settings.overlap);
+        }
         println!("  faults   {fault_line}");
         println!("  clamped  {}", spsa_clamped_arms(report));
         println!("  files    {files}");
@@ -267,6 +270,12 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
             None => "none: this tune produced no values".to_owned(),
         }
     );
+    if settings.overlap > 0 {
+        println!(
+            "  overlap    {}: iteration k's arms stood on the centres after k - {} updates",
+            settings.overlap, settings.overlap
+        );
+    }
     println!("  faults     {fault_line}");
     println!("  at a rail  {}", spsa_railed_parameters(report));
     println!("  clamped    {}", spsa_clamped_arms(report));

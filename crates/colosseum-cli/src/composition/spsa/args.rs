@@ -51,6 +51,13 @@ pub(crate) struct SpsaCommand {
     /// stored horizon; the run can be resumed from its own directory.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) stop_after_iteration: Option<u32>,
+    /// Let the games of the next L iterations start while an iteration is
+    /// still playing, so no slot waits for an iteration's slowest game. The
+    /// arms of iteration k stand on the centres after k - L updates; updates
+    /// are still applied whole and in order. 0, the default, is the
+    /// synchronous tune. A run keeps the overlap it was started with.
+    #[arg(long, value_name = "L")]
+    pub(crate) overlap: Option<u32>,
 
     #[command(flatten)]
     pub(crate) conditions: SpsaConditions,

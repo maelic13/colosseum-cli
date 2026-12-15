@@ -140,17 +140,24 @@ impl DurableSpsaOutput {
     ) -> Result<MatchFaultCounts, String> {
         let mut faults = MatchFaultCounts::default();
         let number = iteration.to_string();
+        // A game of an overlapped tune names the centre its arms stood on,
+        // `b(k)`; a synchronous tune's games are written as they always were.
+        let center_updates =
+            (self.settings.overlap > 0).then(|| self.settings.center_updates(iteration));
+        let center_updates_tag = center_updates.map(|updates| updates.to_string());
         for pair in pairs {
             for game in [&pair.first, &pair.second] {
-                let (record, sample) = paired_game_entry(game, class, Some(iteration));
+                let (mut record, sample) = paired_game_entry(game, class, Some(iteration));
+                record.center_updates = center_updates;
                 record_fault(&mut faults, game.white, game.fault.as_ref());
-                let moves = with_header_tags(
-                    game.pgn.trim_end(),
-                    &[
-                        ("ColosseumSample", sample),
-                        ("ColosseumSpsaIteration", &number),
-                    ],
-                );
+                let mut tags = vec![
+                    ("ColosseumSample", sample),
+                    ("ColosseumSpsaIteration", number.as_str()),
+                ];
+                if let Some(updates) = &center_updates_tag {
+                    tags.push(("ColosseumSpsaCenterUpdates", updates.as_str()));
+                }
+                let moves = with_header_tags(game.pgn.trim_end(), &tags);
                 self.output.append(record, moves)?;
             }
         }

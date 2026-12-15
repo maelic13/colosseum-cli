@@ -870,6 +870,11 @@ fn pair_is_unscorable(pair: &CompletePair<MatchGame>) -> bool {
         || matches!(pair.second.fault, Some(GameFault::Infrastructure { .. }))
 }
 
+/// A recorded `center_updates`, as an error message names it.
+fn updates_text(updates: Option<u32>) -> String {
+    updates.map_or_else(|| "absent".to_owned(), |updates| updates.to_string())
+}
+
 #[derive(Debug, Error)]
 pub enum SpsaDriverError {
     #[error(transparent)]
@@ -891,6 +896,18 @@ pub enum SpsaDriverError {
         iteration: u32,
         game: u32,
         reason: &'static str,
+    },
+    #[error(
+        "SPSA game {game} of iteration {iteration} records center_updates {}, but at overlap {overlap} it must be {}; the journal was not written with this run's configuration",
+        updates_text(*recorded),
+        updates_text(*expected)
+    )]
+    CenterUpdatesMismatch {
+        game: u32,
+        iteration: u32,
+        overlap: u32,
+        recorded: Option<u32>,
+        expected: Option<u32>,
     },
     #[error("SPSA prepared arm vector does not match the persisted knob vector")]
     PreparedDimensionMismatch,

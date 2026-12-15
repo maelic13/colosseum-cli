@@ -145,6 +145,7 @@ pub(crate) fn run_spsa_read(command: &SpsaReadCommand, machine: bool) -> ExitCod
         schedule: schedule.schedule,
         master_seed: schedule.perturbations.master_seed,
         games_per_iteration: inspected.workflow.settings.games_per_iteration,
+        overlap: inspected.workflow.settings.overlap,
         centres: &centres,
         scores: &scores,
     };
@@ -296,6 +297,11 @@ pub(crate) fn spsa_read_text(report: &SpsaReadReport, run_directory: &Path) -> S
             read.gain.null_seed
         ),
         format!("  faults: {}", fault_text(&report.faults)),
+    ];
+    if read.overlap > 0 {
+        lines.push(overlap_line(read.overlap));
+    }
+    lines.extend([
         format!(
             "  integrity: worst deviation {:.1e} of a unit move against {}",
             report.integrity.worst_deviation,
@@ -307,7 +313,7 @@ pub(crate) fn spsa_read_text(report: &SpsaReadReport, run_directory: &Path) -> S
         ),
         "  coordinates by |z| (z, Elo across one perturbation, centre, start, value, clamp share, outward z, distance to the nearer bound):"
             .to_owned(),
-    ];
+    ]);
     let mut coordinates = read.coordinates.iter().collect::<Vec<_>>();
     coordinates.sort_by(|a, b| b.z.abs().total_cmp(&a.z.abs()));
     let width = coordinates
@@ -330,6 +336,14 @@ pub(crate) fn spsa_read_text(report: &SpsaReadReport, run_directory: &Path) -> S
         ));
     }
     lines.join("\n") + "\n"
+}
+
+/// What an overlap means, as the reads state it: the unit stays the
+/// iteration, and only where its arms stood moves.
+pub(crate) fn overlap_line(overlap: u32) -> String {
+    format!(
+        "  overlap {overlap}: iteration k's arms stood on the centres after k - {overlap} updates; each update is still one whole iteration, applied in order"
+    )
 }
 
 fn fault_text(faults: &MatchFaultCounts) -> String {

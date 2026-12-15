@@ -84,6 +84,7 @@ impl MatchGame {
             sample: sample.to_owned(),
             clock: self.clock_accounting.clone(),
             iteration,
+            center_updates: None,
             round: None,
             error: self.error.clone(),
             slot: self.slot,

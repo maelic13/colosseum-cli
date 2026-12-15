@@ -7,6 +7,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `spsa --overlap L` (run-file key `overlap`) lets the games of the next `L`
+  iterations start while an iteration is still playing, so no slot waits for
+  an iteration's slowest game. The arms of iteration `k` stand on the centres
+  after `k - L` updates; every update is still one whole mini-match, applied
+  in order, and the tune is still a function of its configuration, seed and
+  results, so a stopped and resumed tune ends where an uninterrupted one
+  would. It trades arms up to `L` updates old for slot time. `0`, the
+  default, is the synchronous tune exactly as before, and a synchronous run's
+  configuration, its hash and its files do not mention the option. An
+  overlapped run records its overlap and resumes only with it, and each game
+  records the updates behind its arms as `center_updates` in `games.jsonl`
+  and as the PGN tag `ColosseumSpsaCenterUpdates`. `spsa status`, `history`,
+  `read` and the final report state the overlap, and arm-clamp counts are
+  taken on the centres the arms stood on
 - Time controls with a number of moves per period, such as 40 moves in 10
   seconds, repeating: `--a-moves-per-period 40 --a-base-ms 10000` and the
   same for B, or `--moves-per-period` in `spsa` and `tournament run`, with

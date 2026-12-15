@@ -182,6 +182,7 @@ fn read_window(fixture: &Fixture, window: &Value) -> SpsaRead {
         schedule: fixture.artifact.schedule,
         master_seed: fixture.artifact.perturbations.master_seed,
         games_per_iteration: fixture.games,
+        overlap: 0,
         centres: &fixture.centres,
         scores: &fixture.scores,
     };

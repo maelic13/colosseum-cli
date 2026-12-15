@@ -81,6 +81,54 @@ wait, about 76% of the machine. 28, 42 or 56 games on 14 slots, or 30 or 60 on
 the concurrency you give them and name those multiples when the request is not
 one.
 
+**Overlapping iterations.** By default every game of an iteration finishes
+before the next iteration starts, so each iteration waits for its slowest
+game and the other slots stand idle meanwhile. `--overlap L` (run-file key
+`overlap`) lets the games of the next `L` iterations start while an iteration
+is still playing:
+
+- the arms of iteration `k` are built on the centres after `k - L` updates
+  (the starting values, for the first `L` iterations), so they stand up to
+  `L` updates behind the newest centres;
+- each update is still one whole mini-match, applied in iteration order to
+  the newest centres; an iteration whose games finish first waits for the
+  one before it;
+- a game of iteration `k` starts once iteration `k - L - 1` is committed,
+  games in order, each on the lowest free slot, so at most `L + 1`
+  iterations are in flight.
+
+It trades how current the arms are for slot time. One update moves a centre
+by a small fraction of its perturbation, so arms one or two updates old
+measure nearly what the newest would; the signs, the gain schedule, game
+numbering, openings and the unit of every report and stop — an iteration of
+its games — are unchanged. `0`, the default, is the synchronous tune exactly
+as without the option. One iteration of overlap usually fills the slots when
+games per iteration is at least the slot count; a smaller mini-match needs
+more, until `(L + 1) ×` games per iteration is about twice the slots.
+
+Where the arms of iteration `k` stand depends on `k` and `L` alone, never on
+which games finished first or where a run was stopped, so an overlapped tune
+is still a function of its configuration, seed and game results: stopped and
+resumed, it commits the centres an uninterrupted run would from the same
+results. The overlap is part of the run's configuration and identity, as
+`settings.overlap`, written only when it is not 0. A resume keeps the
+overlap the run started with and says so; a different `--overlap` is
+refused. Each game of an overlapped tune records the updates behind its arms
+as `center_updates` in `games.jsonl` and as the PGN tag
+`ColosseumSpsaCenterUpdates`, and a resume or read refuses a journal whose
+values disagree with the overlap.
+
+Stops still land on iterations. `--stop-after-iteration N` launches no game
+of iteration `N` or later and ends when iteration `N - 1` commits. An
+interrupt starts no new iteration; the iterations already begun are played to
+their last game and commit, in order, within the grace period, and what is
+still uncommitted when it runs out, or at a second interrupt, is abandoned, so
+a stopped run can hold up to `L` more iterations than had committed at the
+interrupt. The fault allowance is judged as each iteration commits, as
+always; an iteration that invalidates the tune is kept as evidence, and the
+games of the iterations behind it are dropped unwritten and their engines
+ended.
+
 Inspect the exact gain schedule and workload before launching an engine:
 
 ```text
@@ -421,7 +469,8 @@ authoritative on resume, so repeating different values cannot silently change
 the gain schedule. The stored estimator is authoritative as well.
 Logs and `games.pgn` append, and `run-record.json` publishes each durable
 iteration. Every
-written game names its iteration in `ColosseumSpsaIteration`, and an
+written game names its iteration in `ColosseumSpsaIteration` (and, with an
+overlap, the updates behind its arms in `ColosseumSpsaCenterUpdates`), and an
 invalidated iteration's games are kept marked `ColosseumSample "invalid"` so
 [statistics replay](stats.md) leaves them out of the sample.
 

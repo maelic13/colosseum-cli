@@ -27,7 +27,7 @@ use crate::composition::spsa::{
     DurableSpsaOutput, SPSA_RESULT_SCHEMA_VERSION, SpsaCentreTracker, SpsaCommand, SpsaReport,
     SpsaSeedSource, describe_spsa_estimator, print_spsa, print_spsa_rail_warning,
     print_spsa_tune_warning, read_stored_spsa_inputs, replay_journal, seed_spsa_tune,
-    spsa_clamp_counts, spsa_clamp_warnings, spsa_estimator_policy, spsa_iterations,
+    spsa_clamp_counts_at, spsa_clamp_warnings, spsa_estimator_policy, spsa_iterations,
     spsa_progress_block, spsa_rail_warnings,
 };
 use crate::progress::{ProgressSchedule, ProgressUnit};
@@ -431,8 +431,9 @@ pub(crate) async fn run_spsa_command(
     // Which arms reached a range end is reported, never acted on: the
     // driver's arms and updates are untouched.
     let mut tune_audit = tune_audit;
-    match spsa_clamp_counts(
+    match spsa_clamp_counts_at(
         &expected_schedule,
+        settings.overlap,
         &bound_tune.initial_centers(),
         &driver.completed_iterations,
     ) {
@@ -494,6 +495,7 @@ pub(crate) async fn run_spsa_command(
 pub(super) struct SpsaHorizon {
     iterations: u32,
     games_per_iteration: u32,
+    overlap: u32,
     r_end: f64,
     final_window_percent: Option<u32>,
 }
@@ -517,8 +519,25 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
         }
     };
     if let Some((stored, stored_r_end, stored_window)) = stored_schedule_inputs {
+        // The overlap is part of the run's identity: a resume keeps the one
+        // the run was started with, and an explicit other one is refused
+        // rather than silently ignored.
+        if let Some(requested) = command.overlap
+            && requested != stored.overlap
+        {
+            eprintln!(
+                "configuration error: this run directory was started with --overlap {}; it cannot resume with --overlap {requested}. Resume without --overlap, or start a new run",
+                stored.overlap
+            );
+            return Err(ExitCode::from(2));
+        }
+        let overlap = if stored.overlap == 0 {
+            String::new()
+        } else {
+            format!(", overlap {}", stored.overlap)
+        };
         eprintln!(
-            "resuming the stored SPSA horizon: {} iterations, {} games per iteration, r_end {}, estimator {}",
+            "resuming the stored SPSA horizon: {} iterations, {} games per iteration, r_end {}, estimator {}{overlap}",
             stored.iterations,
             stored.games_per_iteration,
             stored_r_end,
@@ -527,6 +546,7 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
         return Ok(SpsaHorizon {
             iterations: stored.iterations,
             games_per_iteration: stored.games_per_iteration,
+            overlap: stored.overlap,
             r_end: stored_r_end,
             final_window_percent: stored_window,
         });
@@ -549,6 +569,7 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
     Ok(SpsaHorizon {
         iterations,
         games_per_iteration,
+        overlap: command.overlap.unwrap_or(0),
         r_end,
         final_window_percent: command.final_window_percent,
     })
@@ -582,13 +603,18 @@ pub(super) fn prepare_spsa(
     let SpsaHorizon {
         iterations,
         games_per_iteration,
+        overlap,
         r_end,
         final_window_percent,
     } = horizon;
     let conditions = &command.conditions;
     let estimator = spsa_estimator_policy(final_window_percent);
-    let settings =
-        SpsaRunSettings::new(iterations, games_per_iteration).map_err(|error| error.to_string())?;
+    // The overlap rides in the settings, which the resolved configuration
+    // records; at 0 it is not written, so a synchronous configuration and its
+    // hash are what they always were.
+    let settings = SpsaRunSettings::new(iterations, games_per_iteration)
+        .map_err(|error| error.to_string())?
+        .with_overlap(overlap);
     let shared = shared_flags!(conditions);
     shared.require_book_for_book_flags()?;
     let requested_tune = command

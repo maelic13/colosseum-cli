@@ -1,7 +1,9 @@
 //! `spsa history`: a tune's trajectory as rows, CSV or a table.
 
 use crate::composition::shared::{MachineOutput, print_json};
-use crate::composition::spsa::{SpsaHistoryCommand, inspect_spsa_run, spsa_clamp_counts};
+use crate::composition::spsa::{
+    SpsaHistoryCommand, inspect_spsa_run, overlap_line, spsa_clamp_counts_at,
+};
 use std::process::ExitCode;
 
 use serde::Serialize;
@@ -14,6 +16,9 @@ pub(crate) struct SpsaHistoryReport {
     pub(crate) run_status: RunStatus,
     pub(crate) completed_iterations: u64,
     pub(crate) planned_iterations: u32,
+    /// The tune's overlap; absent for a synchronous tune.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) overlap: u32,
     /// The tune's knob names, in the order of every row's centres.
     pub(crate) knobs: Vec<String>,
     pub(crate) rows: Vec<SpsaHistoryRow>,
@@ -143,7 +148,15 @@ pub(crate) fn spsa_history_table(report: &SpsaHistoryReport) -> String {
             "<N, >N: iterations so far whose arm centre - c was sent as the minimum, or centre + c as the maximum\n",
         );
     }
+    if report.overlap > 0 {
+        text.push_str(overlap_line(report.overlap).trim_start());
+        text.push('\n');
+    }
     text
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 pub(crate) fn run_spsa_history(command: &SpsaHistoryCommand, machine: bool) -> ExitCode {
@@ -157,7 +170,12 @@ pub(crate) fn run_spsa_history(command: &SpsaHistoryCommand, machine: bool) -> E
     };
     let completed = &inspected.replay.completed_iterations;
     let initial = inspected.workflow.bound_tune.initial_centers();
-    let clamps = match spsa_clamp_counts(&inspected.workflow.schedule, &initial, completed) {
+    let clamps = match spsa_clamp_counts_at(
+        &inspected.workflow.schedule,
+        inspected.workflow.settings.overlap,
+        &initial,
+        completed,
+    ) {
         Ok(clamps) => clamps,
         Err(error) => {
             eprintln!(
@@ -170,6 +188,7 @@ pub(crate) fn run_spsa_history(command: &SpsaHistoryCommand, machine: bool) -> E
         run_status: inspected.record.status,
         completed_iterations: completed.len() as u64,
         planned_iterations: inspected.workflow.settings.iterations,
+        overlap: inspected.workflow.settings.overlap,
         knobs: inspected
             .workflow
             .schedule
