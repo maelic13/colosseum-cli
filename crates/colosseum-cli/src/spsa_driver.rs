@@ -4,24 +4,26 @@
 //! tune, and each slot keeps its engines between games unless the run asks
 //! for fresh processes (`--engine-processes per-game`). Only a complete,
 //! fault-free mini-match advances the floating centre vector and becomes a
-//! durable iteration.
+//! durable iteration. With an overlap `L`, games of up to `L + 1` iterations
+//! run at once; iterations still commit whole and in order.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use colosseum_application::{
-    CompletePair, PairCommitQueue, SpsaIterationTransition, SpsaMiniMatchScore, SpsaRunSettings,
-    SpsaTuningState, VerifiedSpsaSchedule,
+    CompletePair, SpsaIterationTransition, SpsaMiniMatchScore, SpsaRunSettings, SpsaTuningState,
+    VerifiedSpsaSchedule,
 };
 use colosseum_core::{PairGameResult, SpsaIteration};
-use colosseum_engine::GameFault;
+use colosseum_engine::{GameFault, GameSlotCpuAllocation};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cancellation::Cancellation;
 use crate::match_runner::{
     FaultPolicy, MatchError, MatchExecutionPlan, MatchFaultCounts, MatchGame, PairGameSettings,
-    Slots, SlotsEnded, pair_game_numbers, play_pair_game, record_fault, run_on_slots,
+    Slots, SlotsEnded, play_pair_game, record_fault, run_on_slots,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -261,77 +263,195 @@ impl SpsaProgress {
 }
 
 pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, SpsaDriverError> {
-    if request.checkpoint.invalid_iteration.is_some() {
-        return Err(SpsaDriverError::TerminalCheckpoint);
-    }
-    let artifact = request.schedule.artifact().clone();
-    let mut state = resume_state(
-        request.schedule,
-        request.settings,
-        request.initial_centers,
-        &request.checkpoint.completed_iterations,
-    )?;
-    let mut completed_iterations = request.checkpoint.completed_iterations;
-    // Faults over every committed game, a resumed run's included: the
-    // allowance is judged over the whole tune.
-    let mut run_faults = MatchFaultCounts::default();
-    for iteration in &completed_iterations {
-        run_faults.absorb(iteration.faults);
-    }
-    let games_per_iteration = u64::from(request.settings.pairs_per_iteration()) * 2;
-    let resumed_iterations = state.completed_iterations();
-    request.progress.initialize(
-        resumed_iterations,
-        resumed_iterations
-            .checked_mul(request.settings.pairs_per_iteration())
-            .ok_or(SpsaDriverError::PairIdentityOverflow)?,
-    );
+    run_spsa_with(request, |number, slot, settings| async move {
+        play_pair_game(number, &slot, &settings).await
+    })
+    .await
+}
 
-    while let Some(prepared) = state.prepare_next()? {
-        let iteration = prepared.iteration;
-        let (plus, minus) = arm_launches(&request.base_engine, &artifact, &prepared)?;
-        let mut game_settings = request.game_settings.clone();
-        game_settings.engine_a = plus;
-        game_settings.engine_b = minus;
-        // Stop before committing the engines to another complete mini-match.
-        // The staged limit counts committed iterations cumulatively, including
-        // those a resume replayed, so repeating the same command after a stop
-        // at N plays nothing rather than one more iteration each time.
-        let staged_stop = request
+/// An iteration some of whose games have been launched and which is not
+/// committed yet: the arms its games play, and its pairs as they complete.
+struct BegunIteration {
+    prepared: SpsaIteration,
+    game_settings: Arc<PairGameSettings>,
+    pairs: BTreeMap<u32, CompletePair<MatchGame>>,
+}
+
+/// What the tune's one slot loop keeps between games. Its games are held
+/// only until their iteration commits, so what it holds is bounded by the
+/// iterations in flight, at most `L + 1` of them.
+struct TuneLoop {
+    state: SpsaTuningState,
+    /// The next game to launch, by number, counting from one.
+    next_game: u32,
+    /// Iterations begun and not committed, by iteration.
+    begun: BTreeMap<u32, BegunIteration>,
+    /// The first game of each pair to finish, until its other game does.
+    halves: BTreeMap<u32, MatchGame>,
+    completed_iterations: Vec<SpsaIterationSummary>,
+    /// Faults over every committed game, a resumed run's included: the
+    /// allowance is judged over the whole tune.
+    run_faults: MatchFaultCounts,
+}
+
+/// What the loop reads and never changes.
+struct TuneContext<'a> {
+    settings: SpsaRunSettings,
+    games_per_iteration: u32,
+    last_game: u32,
+    artifact: &'a colosseum_core::SpsaScheduleArtifact,
+    base_engine: &'a colosseum_application::EngineLaunchSpec,
+    game_settings: &'a PairGameSettings,
+    fault_policy: FaultPolicy,
+    progress: &'a SpsaProgress,
+    stop_after_iteration: Option<u32>,
+    cancellation: &'a Cancellation,
+    observer: Option<&'a Arc<dyn SpsaObserver>>,
+}
+
+/// Why the loop ended before it drained.
+enum TuneEnd {
+    /// The fault allowance voided the tune at this iteration's commit.
+    Invalid(SpsaInvalidSummary),
+    Failed(SpsaDriverError),
+}
+
+impl From<SpsaDriverError> for TuneEnd {
+    fn from(error: SpsaDriverError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<colosseum_application::SpsaDriverPolicyError> for TuneEnd {
+    fn from(error: colosseum_application::SpsaDriverPolicyError) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
+impl TuneLoop {
+    /// The next game to launch, or `None` when none may be now.
+    ///
+    /// Games are launched in number order. A game of iteration `k` waits
+    /// until iteration `k − L − 1` is committed, the centre its arms stand
+    /// on. A staged stop launches no game of its iteration or later; an
+    /// interrupt, or a spent unit budget, launches no game of an iteration
+    /// that has not begun, while one that has begun is launched to its last
+    /// game, since only a whole mini-match counts.
+    fn next_game(
+        &mut self,
+        context: &TuneContext<'_>,
+    ) -> Result<Option<(u32, Arc<PairGameSettings>)>, TuneEnd> {
+        if self.next_game > context.last_game {
+            return Ok(None);
+        }
+        let iteration = (self.next_game - 1) / context.games_per_iteration;
+        if context
             .stop_after_iteration
-            .is_some_and(|limit| state.completed_iterations() >= limit);
-        let pairs = if request.cancellation.stopping() || staged_stop {
-            None
-        } else {
-            play_mini_match(
+            .is_some_and(|limit| iteration >= limit)
+        {
+            return Ok(None);
+        }
+        if context.settings.center_updates(iteration) > self.state.completed_iterations() {
+            return Ok(None);
+        }
+        if (self.next_game - 1).is_multiple_of(context.games_per_iteration) {
+            if context.cancellation.stopping() {
+                return Ok(None);
+            }
+            let prepared = self
+                .state
+                .prepare(iteration)?
+                .ok_or(SpsaDriverError::CheckpointBeyondHorizon)?;
+            let (plus, minus) = arm_launches(context.base_engine, context.artifact, &prepared)?;
+            let mut game_settings = context.game_settings.clone();
+            game_settings.engine_a = plus;
+            game_settings.engine_b = minus;
+            self.begun.insert(
                 iteration,
-                request.settings,
-                game_settings,
-                &request.execution,
-                &request.progress,
-                &request.cancellation,
-            )
-            .await?
+                BegunIteration {
+                    prepared,
+                    game_settings: Arc::new(game_settings),
+                    pairs: BTreeMap::new(),
+                },
+            );
+        }
+        let game_settings = self
+            .begun
+            .get(&iteration)
+            .map(|begun| Arc::clone(&begun.game_settings))
+            .ok_or(SpsaDriverError::CheckpointMismatch { iteration })?;
+        let number = self.next_game;
+        self.next_game += 1;
+        Ok(Some((number, game_settings)))
+    }
+
+    /// Take a finished game. The two games of a pair may run at once on
+    /// different slots, so a pair is reassembled by identity; each iteration
+    /// whose pairs are all in commits once every iteration before it has.
+    fn game_finished(&mut self, game: MatchGame, context: &TuneContext<'_>) -> Result<(), TuneEnd> {
+        let pair_id = game.number.div_ceil(2);
+        let Some(other) = self.halves.remove(&pair_id) else {
+            self.halves.insert(pair_id, game);
+            return Ok(());
         };
-        let Some(pairs) = pairs else {
-            return Ok(SpsaDriverReport {
-                status: SpsaStatus::Cancelled,
-                settings: request.settings,
-                completed_iterations,
-                invalid_iteration: None,
-                final_centers: state.centers().to_vec(),
-            });
+        let (first, second) = if other.number < game.number {
+            (other, game)
+        } else {
+            (game, other)
         };
+        context
+            .progress
+            .completed_pairs
+            .fetch_add(1, Ordering::Relaxed);
+        let pairs_per_iteration = context.settings.pairs_per_iteration();
+        let iteration = (pair_id - 1) / pairs_per_iteration;
+        let begun = self
+            .begun
+            .get_mut(&iteration)
+            .ok_or(SpsaDriverError::CheckpointMismatch { iteration })?;
+        let replaced = begun.pairs.insert(
+            pair_id,
+            CompletePair {
+                pair_id,
+                first,
+                second,
+            },
+        );
+        if replaced.is_some() {
+            return Err(SpsaDriverError::CheckpointMismatch { iteration }.into());
+        }
+        while let Some(entry) = self.begun.first_entry() {
+            if entry.get().pairs.len() != pairs_per_iteration as usize {
+                break;
+            }
+            let iteration = *entry.key();
+            let begun = entry.remove();
+            self.commit(iteration, begun, context)?;
+        }
+        Ok(())
+    }
+
+    /// Commit the oldest uncommitted iteration from its whole mini-match, as
+    /// the synchronous tune always has: the fault allowance judged over the
+    /// committed games, the score, the update, then its games to the
+    /// observer.
+    fn commit(
+        &mut self,
+        iteration: u32,
+        begun: BegunIteration,
+        context: &TuneContext<'_>,
+    ) -> Result<(), TuneEnd> {
+        let pairs = begun.pairs.into_values().collect::<Vec<_>>();
         let faults = fault_counts(&pairs);
         if faults.infrastructure > 0 || pairs.iter().any(pair_is_unscorable) {
-            return Err(SpsaDriverError::InfrastructureMiniMatch { iteration });
+            return Err(SpsaDriverError::InfrastructureMiniMatch { iteration }.into());
         }
-        run_faults.absorb(faults);
-        let games_played =
-            (u64::from(state.completed_iterations()) + 1).saturating_mul(games_per_iteration);
-        if request.fault_policy.exceeded(run_faults, games_played) {
-            let SpsaIterationTransition::Invalid(policy) = state.commit_iteration(
-                prepared,
+        self.run_faults.absorb(faults);
+        let games_played = (u64::from(self.state.completed_iterations()) + 1)
+            .saturating_mul(u64::from(context.games_per_iteration));
+        if context.fault_policy.exceeded(self.run_faults, games_played) {
+            let SpsaIterationTransition::Invalid(policy) = self.state.commit_iteration(
+                begun.prepared,
                 pairs.len() as u32,
                 None,
                 faults.engine_total().max(1),
@@ -345,26 +465,21 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
                 prepared: policy.prepared,
                 faults,
                 reason: policy.reason,
-                games: SpsaJournalGames::of(iteration, request.settings)?,
+                games: SpsaJournalGames::of(iteration, context.settings)?,
             };
-            if let Some(observer) = &request.observer {
+            if let Some(observer) = context.observer {
                 observer
                     .iteration_invalid(&invalid, &pairs)
                     .map_err(SpsaDriverError::Output)?;
             }
-            return Ok(SpsaDriverReport {
-                status: SpsaStatus::Invalid,
-                settings: request.settings,
-                completed_iterations,
-                invalid_iteration: Some(invalid.summary()),
-                final_centers: state.centers().to_vec(),
-            });
+            return Err(TuneEnd::Invalid(invalid.summary()));
         }
         // Within the allowance a forfeit is a result: the game it ended is
         // scored as the loss it is and the gradient uses it.
         let score = score_mini_match(&pairs)?;
         let SpsaIterationTransition::Committed(update) =
-            state.commit_iteration(prepared, pairs.len() as u32, Some(score), 0)?
+            self.state
+                .commit_iteration(begun.prepared, pairs.len() as u32, Some(score), 0)?
         else {
             unreachable!("a scored complete mini-match cannot invalidate")
         };
@@ -375,9 +490,9 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
             score: update.score,
             centers_after: update.centers_after,
             faults,
-            games: SpsaJournalGames::of(iteration, request.settings)?,
+            games: SpsaJournalGames::of(iteration, context.settings)?,
         };
-        if let Some(observer) = &request.observer {
+        if let Some(observer) = context.observer {
             observer
                 .iteration_committed(&committed, &pairs)
                 .map_err(SpsaDriverError::Output)?;
@@ -385,20 +500,156 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
         // The observer committed the games to the journal; the driver keeps
         // the summary and lets the games go.
         drop(pairs);
-        completed_iterations.push(committed.summary());
-        request.cancellation.record_committed_unit();
-        request
+        self.completed_iterations.push(committed.summary());
+        context.cancellation.record_committed_unit();
+        context
             .progress
             .completed_iterations
-            .store(state.completed_iterations(), Ordering::Relaxed);
+            .store(self.state.completed_iterations(), Ordering::Relaxed);
+        Ok(())
     }
+}
 
-    Ok(SpsaDriverReport {
-        status: SpsaStatus::Completed,
-        settings: request.settings,
+/// [`run_spsa`] with the game played by `play`, so a test can choose how
+/// long each game takes and so in which order they finish.
+///
+/// The tune is one loop over its games, not one per iteration: a game takes
+/// the lowest free slot as soon as the overlap allows it to start, whichever
+/// iteration it belongs to. At overlap 0 a game of iteration `k + 1` may
+/// start only once iteration `k` is committed, which is the synchronous tune.
+async fn run_spsa_with<P, F>(
+    request: SpsaDriverRequest,
+    play: P,
+) -> Result<SpsaDriverReport, SpsaDriverError>
+where
+    P: Fn(u32, GameSlotCpuAllocation, Arc<PairGameSettings>) -> F,
+    F: std::future::Future<Output = MatchGame> + Send + 'static,
+{
+    let SpsaDriverRequest {
+        schedule,
+        settings,
+        initial_centers,
+        base_engine,
+        game_settings,
+        execution,
+        fault_policy,
+        checkpoint,
+        progress,
+        stop_after_iteration,
+        cancellation,
+        observer,
+    } = request;
+    if checkpoint.invalid_iteration.is_some() {
+        return Err(SpsaDriverError::TerminalCheckpoint);
+    }
+    let artifact = schedule.artifact().clone();
+    let state = resume_state(
+        schedule,
+        settings,
+        initial_centers,
+        &checkpoint.completed_iterations,
+    )?;
+    let completed_iterations = checkpoint.completed_iterations;
+    let mut run_faults = MatchFaultCounts::default();
+    for iteration in &completed_iterations {
+        run_faults.absorb(iteration.faults);
+    }
+    let games_per_iteration = settings
+        .pairs_per_iteration()
+        .checked_mul(2)
+        .ok_or(SpsaDriverError::PairIdentityOverflow)?;
+    let last_game = settings
+        .iterations
+        .checked_mul(games_per_iteration)
+        .ok_or(SpsaDriverError::PairIdentityOverflow)?;
+    let resumed_iterations = state.completed_iterations();
+    progress.initialize(
+        resumed_iterations,
+        resumed_iterations
+            .checked_mul(settings.pairs_per_iteration())
+            .ok_or(SpsaDriverError::PairIdentityOverflow)?,
+    );
+    let mut tune = TuneLoop {
+        state,
+        next_game: resumed_iterations * games_per_iteration + 1,
+        begun: BTreeMap::new(),
+        halves: BTreeMap::new(),
         completed_iterations,
+        run_faults,
+    };
+    let context = TuneContext {
+        settings,
+        games_per_iteration,
+        last_game,
+        artifact: &artifact,
+        base_engine: &base_engine,
+        game_settings: &game_settings,
+        fault_policy,
+        progress: &progress,
+        stop_after_iteration,
+        cancellation: &cancellation,
+        observer: observer.as_ref(),
+    };
+    let slots = Slots {
+        pool: execution.slot_pool()?,
+        concurrency: execution.concurrency,
+        abandon: &cancellation,
+    };
+    let ended = run_on_slots(
+        &mut tune,
+        slots,
+        |tune| tune.next_game(&context),
+        |_, (number, game_settings), position| {
+            play(number, execution.slots[position].clone(), game_settings)
+        },
+        |tune, game| tune.game_finished(game, &context),
+        |error| TuneEnd::Failed(SpsaDriverError::Worker(error.to_string())),
+    )
+    .await;
+    let status = match ended {
+        Ok(SlotsEnded::Drained) => {
+            // Every iteration that began was launched whole, so a drained
+            // loop has committed all of them.
+            if let Some((&iteration, begun)) = tune.begun.first_key_value() {
+                return Err(SpsaDriverError::IncompleteMiniMatch {
+                    iteration,
+                    expected_pairs: settings.pairs_per_iteration(),
+                    completed_pairs: begun.pairs.len() as u32,
+                });
+            }
+            let completed = tune.state.completed_iterations();
+            if completed == settings.iterations {
+                SpsaStatus::Completed
+            } else if cancellation.stopping()
+                || stop_after_iteration.is_some_and(|limit| completed >= limit)
+            {
+                SpsaStatus::Cancelled
+            } else {
+                return Err(SpsaDriverError::LaunchStalled {
+                    iteration: completed,
+                });
+            }
+        }
+        // A mini-match the stop abandoned counts for nothing; a resume plays
+        // it again from its start.
+        Ok(SlotsEnded::Abandoned) => SpsaStatus::Cancelled,
+        Err(TuneEnd::Invalid(invalid)) => {
+            return Ok(SpsaDriverReport {
+                status: SpsaStatus::Invalid,
+                settings,
+                completed_iterations: tune.completed_iterations,
+                invalid_iteration: Some(invalid),
+                final_centers: tune.state.centers().to_vec(),
+            });
+        }
+        Err(TuneEnd::Failed(error)) => return Err(error),
+    };
+    Ok(SpsaDriverReport {
+        status,
+        settings,
+        completed_iterations: tune.completed_iterations,
         invalid_iteration: None,
-        final_centers: state.centers().to_vec(),
+        final_centers: tune.state.centers().to_vec(),
     })
 }
 
@@ -502,98 +753,6 @@ fn arm_launches(
         );
     }
     Ok((plus, minus))
-}
-
-/// Play one iteration's games, or `None` when the cancellation abandoned them.
-///
-/// A stop does not cut the mini-match at once: an iteration counts only when
-/// every game of it was played, so its remaining games are still launched
-/// and the whole mini-match has the grace period to finish in. One that does
-/// not is dropped, its finished games included, and a resume plays the
-/// iteration again from its start.
-async fn play_mini_match(
-    iteration: u32,
-    settings: SpsaRunSettings,
-    game_settings: PairGameSettings,
-    execution: &MatchExecutionPlan,
-    progress: &SpsaProgress,
-    cancellation: &Cancellation,
-) -> Result<Option<Vec<CompletePair<MatchGame>>>, SpsaDriverError> {
-    let pairs_per_iteration = settings.pairs_per_iteration();
-    let first_pair = iteration
-        .checked_mul(pairs_per_iteration)
-        .and_then(|value| value.checked_add(1))
-        .ok_or(SpsaDriverError::PairIdentityOverflow)?;
-    let last_pair = first_pair
-        .checked_add(pairs_per_iteration - 1)
-        .ok_or(SpsaDriverError::PairIdentityOverflow)?;
-    let mut queue = PairCommitQueue::new(first_pair, last_pair)?;
-    // The slot-holding unit of a mini-match is the game, not the pair. Both
-    // arms play in every game and every slot is equivalent, so holding a slot
-    // for a whole pair buys nothing, and it costs a wave: sixteen pairs on
-    // fourteen slots ran as fourteen pairs and then two more on an otherwise
-    // idle machine. Games are launched in schedule order, each on the free
-    // slot it finds; the two games of a pair may run at once on different
-    // slots. The pairs are reassembled by identity before anything is scored.
-    let (first_game, _) = pair_game_numbers(first_pair)?;
-    let (_, last_game) = pair_game_numbers(last_pair)?;
-    let mut next_game = first_game;
-    let mut halves = std::collections::BTreeMap::<u32, MatchGame>::new();
-    let mut pairs = Vec::with_capacity(pairs_per_iteration as usize);
-    let slots = Slots {
-        pool: execution.slot_pool()?,
-        concurrency: execution.concurrency,
-        abandon: cancellation,
-    };
-    let ended = run_on_slots(
-        &mut pairs,
-        slots,
-        |_| {
-            if next_game > last_game {
-                return Ok(None);
-            }
-            let number = next_game;
-            next_game += 1;
-            Ok(Some(number))
-        },
-        |_, number, position| {
-            let slot = execution.slots[position].clone();
-            let game_settings = game_settings.clone();
-            async move { play_pair_game(number, &slot, &game_settings).await }
-        },
-        |pairs, game: MatchGame| {
-            let pair_id = game.number.div_ceil(2);
-            let Some(other) = halves.remove(&pair_id) else {
-                halves.insert(pair_id, game);
-                return Ok(());
-            };
-            let (first, second) = if other.number < game.number {
-                (other, game)
-            } else {
-                (game, other)
-            };
-            progress.completed_pairs.fetch_add(1, Ordering::Relaxed);
-            pairs.extend(queue.complete(CompletePair {
-                pair_id,
-                first,
-                second,
-            })?);
-            Ok(())
-        },
-        |error| SpsaDriverError::Worker(error.to_string()),
-    )
-    .await?;
-    if ended == SlotsEnded::Abandoned {
-        return Ok(None);
-    }
-    if pairs.len() != pairs_per_iteration as usize {
-        return Err(SpsaDriverError::IncompleteMiniMatch {
-            iteration,
-            expected_pairs: pairs_per_iteration,
-            completed_pairs: pairs.len() as u32,
-        });
-    }
-    Ok(Some(pairs))
 }
 
 /// The tuning state after the summarised iterations, recomputed from their
@@ -745,6 +904,8 @@ pub enum SpsaDriverError {
     },
     #[error("SPSA mini-match {iteration} had a non-scorable infrastructure failure")]
     InfrastructureMiniMatch { iteration: u32 },
+    #[error("SPSA launched no game of iteration {iteration} with nothing in flight and no stop")]
+    LaunchStalled { iteration: u32 },
     #[error("SPSA game {game} is not scorable")]
     UnscorableGame { game: u32 },
     #[error("SPSA score difference is outside the supported integer range")]
@@ -1162,3 +1323,6 @@ mod tests {
         assert_eq!(played, (STOP_AT..ITERATIONS).collect::<Vec<_>>());
     }
 }
+
+#[cfg(test)]
+mod overlap_tests;
