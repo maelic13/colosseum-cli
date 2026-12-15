@@ -2314,13 +2314,14 @@ Facts from those phases that still govern new work:
     old tag and needs the new form before it reads a 0.6.0 PGN. Its
     `loss_by_cell.py` and Rarog's `loss_table.py` read both forms, but not
     sides with different controls.
-- **4 SPSA without an iteration barrier — `R2`, then `I2`.** Rarog request 1
+- **4 SPSA without an iteration barrier — `R3`, then `I2`.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's
   evidence (RAR-M88): tunes filled 80% of their slots against 98% for
   matches on the same slots, engine and clock, because an iteration lasts as
   long as its slowest slot; about 1.24× the games per hour are available.
-  The `R2` part chooses between (ad)'s overlapped iterations (one update
+  The research part, raised to `R3` by the maintainer (2026-12-15), chooses
+  between (ad)'s overlapped iterations (one update
   stale, applied strictly in order) and a per-pair update as results arrive,
   and records it. Whatever is chosen keeps exact replay — the journal
   records for each unit the perturbation it played, the centre it was played
@@ -2332,6 +2333,27 @@ Facts from those phases that still govern new work:
   under RAR-M88's conditions slot fill above 95% and at least 1.15× its
   games per hour; a synchronous run identical to 0.5.0's. 10.9p stays
   deferred behind it.
+
+  **Decided (`R3`, 2026-12-15):** overlapped iterations at a fixed lag,
+  `--overlap L`, default 0. Iteration `k`'s arms stand on the centre after
+  `max(0, k − L)` updates, a function of `k` and `L` alone; updates are
+  applied in iteration order from whole mini-matches; a game of iteration
+  `k` is launched once iteration `k − L − 1` is committed, in game-number
+  order. The iteration stays the unit of the schedule, the journal, the
+  reads and every stop. A per-pair update is this mechanism at two games an
+  iteration, and applying results as they arrive is declined: the same
+  staleness, no slot time gained, and a tune that results alone no longer
+  rebuild. The definitions, the reasons and the evidence are in
+  [`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md):
+  on a recorded 1,529-iteration tune one update moves a centre by 0.67% of
+  its perturbation in the mean; the zero-game study (item (ad)'s first
+  requirement) finds no cost at lags 1 to 4 on five surfaces, the largest
+  difference a hundredth of the spread between seeds; and that tune's own
+  game spans, laid out under the rule, read 5,957 games an hour against
+  4,726 (1.26×) at full slots. The implementation (`I2`) follows that
+  document, and its *Verification* list is this step's exit evidence; items
+  6 and 7 are real-machine runs. Item (ad)'s recovery tune is still owed
+  before the default may change.
 - **5 Placement for engines with more than one thread — `I2`.** Rarog
   request 5 (was 12.14). An automatic slot holds both SMT siblings of its
   cores, and Windows packs a four-thread engine onto two or three cores'
@@ -2567,7 +2589,11 @@ Not steps until reopened; each needs its own evidence first.
   slightly stale parameters and gives up the one-iteration-one-update
   record, so it needs its own evidence that it reaches the same optimum for
   less game budget. Overlapped iterations (ad) are the bounded form of the
-  same idea and come first.
+  same idea and come first. Step 4 chose them (2026-12-15) and declined
+  this form, with its reasons, in
+  [`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md);
+  it reopens only on evidence that a fixed lag leaves slots idle or costs a
+  fit.
 
 ---
 

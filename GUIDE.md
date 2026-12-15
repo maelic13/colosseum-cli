@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 4** (`R2`, then `I2`): SPSA without an iteration barrier.
+**Now: 4** (`R3`, then `I2`): SPSA without an iteration barrier.
 
 ## History — CLOSED
 
@@ -18,7 +18,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **1** Keep the CLI general — DONE 2026-11-20
 - [x] **2** Refactor and simplify `colosseum-cli` — DONE 2026-11-22
 - [x] **3** Moves-per-period time controls — DONE 2026-12-14
-- [ ] **4** SPSA without an iteration barrier — **R2, then I2**
+- [ ] **4** SPSA without an iteration barrier — **R3, then I2**
 - [ ] **5** Placement for engines with more than one thread — **I2**
 - [ ] **6** Host load, measured and reported — **R2, then I2**
 - [ ] **7** The clock left on every move — **I1**
@@ -73,7 +73,7 @@ class and the model *Current model mapping* below gives it.
 | What is missing | Rarog's remaining requests, steps 4–8; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
 | Validation engines | Two independently developed UCI engines in different languages and build systems. Any two UCI engines would serve; nothing depends on which |
 | Platform status | Windows/Linux/macOS ☑ required debug and optimized CI on every pull request into `master` · Windows x86-64/ARM64, Linux x86-64 and macOS ARM64 release archives ☑ built, packaged and smoked as a candidate on every pull request, exactly as a tag builds them |
-| Next step | The board's **Now** — step 4, SPSA without an iteration barrier (`R2`, then `I2`); then steps 5–8 and 16; the 0.6.0 release, step 9, last |
+| Next step | The board's **Now** — step 4, SPSA without an iteration barrier (`R3`, then `I2`): its research part is decided ([`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md), 2026-12-15) and its implementation is next; then steps 5–8 and 16; the 0.6.0 release, step 9, last |
 | Confirmed decisions | The 2026-09-22 set, recorded with the release preparation in [`phase-10-record.md`](docs/architecture/phase-10-record.md): exclusion for unspawnable engines, the xtask surface, versions kept in artifact names, the throughput margin not chased. The 2026-09-28 naming set and the 2026-11-14 split set, in [ADR-0012](docs/architecture/adr/0012-names-and-repositories-after-the-split.md): Colosseum and `colosseum-cli` kept; plain `v` tags with the `cli-v` releases re-tagged; Rarog's delivery adopted — short-lived branches, one squash pull request each with a short title and description, CI and the release candidate on every pull request; the Rust toolchain pinned (1.100.0), each update its own tested pull request. The 2026-11-14 SPSA read decisions (record 12.11): measurement in the CLI, stop verdicts in the projects. The 2026-11-20 set: *Numbers, not verdicts* (PLAN §S3); the plans split into requests and GUI and renumbered; the GUI programme under revision (`PLAN_GUI.md` step A) |
 
 ## Current model mapping
