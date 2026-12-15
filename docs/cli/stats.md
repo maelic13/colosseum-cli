@@ -130,7 +130,7 @@ mainline move comments. It supports exactly these forms:
 {[%depth 18] [%emt 0.250] [%nodes 500000]}
 {depth=18 time=250ms nodes=500000}
 {d=18 t=0.250s n=500000}
-{s=24 d=18 t=250ms h=3ms n=500000}
+{s=24 d=18 t=250ms h=3ms n=500000 c=9750ms}
 ```
 
 The last form is what Colosseum itself writes; see
@@ -141,7 +141,8 @@ zero is read as a real sub-millisecond measurement rather than a placeholder.
 Depth and nodes must be positive integers. `s`/`score` is the mover’s own
 score in centipawns, or `#N` / `#-N` for mate in `N`. `h` is the harness
 overhead in milliseconds — charged time minus the time the engine reported —
-and may be negative. Other comments and annotation tags are left untouched and
+and may be negative. `c` is the mover’s clock after the move, which telemetry
+does not use. Other comments and annotation tags are left untouched and
 ignored by telemetry analysis.
 
 An explicit zero is a report, not a missing field: a move commented

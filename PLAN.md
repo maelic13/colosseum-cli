@@ -1753,8 +1753,6 @@ row; a finished step leaves the table in the commit that finishes it.
 |---|---|
 | 6 | — |
 | 16 | — |
-| 7 | — |
-| 8 | the maintainer wanting the platforms |
 | 9 | steps 5–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
@@ -2512,15 +2510,47 @@ Facts from those phases that still govern new work:
   in that CPU's figures and in the games it overlapped, and an undisturbed
   run's figures stay near zero; `host-load --json` reports a planted busy
   CPU.
-- **7 The clock left on every move — `I1`.** Rarog request 7 (was 12.16).
+- **7 The clock left on every move — `I1`, DONE 2026-12-15.** Rarog
+  request 7 (was 12.16).
   The mover's clock after the move, in milliseconds, in each PGN move
   comment, with the annotation writer's version bumped. A test asserts each
   move's clock equals that side's previous one minus `t` plus the increment.
-- **8 Release builds for Linux ARM64 and Intel macOS — `M`.** Rarog request
+
+  Done. Each engine move's comment ends `c=<ms>ms`, the mover's clock after
+  the charge, the increment and any period's time, which is the clock its
+  next `go` is sent; the writer is `colosseum-move-comment/4`. A side off a
+  clock (time per move, nodes, depth) and a forfeit carry no `c`. Evidence:
+  - `every_move_comment_carries_the_mover_clock_after_the_move` plays a
+    scripted game with 4 moves per 3 s + 0.05 s against 3 s + 0.03 s:
+    every move's `c` is the previous one minus `t` plus the increment, and
+    3 s more on each fourth move of the periodic side, within the 1 ms of
+    both being rounded down; and each equals, exactly, the clock that
+    side's next `go` was sent. `a_move_off_the_clock_carries_no_clock`
+    covers time per move against depth; the writer's form is unit-tested,
+    and `stats` telemetry passes over `c` (its unit test now carries one).
+  - The golden runs mask `c` as they mask `t` and `h`; nothing else in
+    them changed but the writer's name. What an engine receives and how a
+    game is played are unchanged, so the parity matrix has nothing new to
+    compare.
+- **8 Release builds for Linux ARM64 and Intel macOS — `M`, DONE
+  2026-12-15.** Rarog request
   3 (was 12.18). `aarch64-unknown-linux-gnu` and `x86_64-apple-darwin` in
   the release matrix if the maintainer wants those platforms, each asset
   smoked with `--version` and a short `match`; declaring them supported
   follows the recurring procedure.
+
+  Done; the maintainer wanted both (2026-12-15). `release.yml` builds
+  `linux-arm64` on `ubuntu-24.04-arm` and `macos-x64` on `macos-15-intel`,
+  each natively so that its own executable is smoked, and the collect job
+  checks six archives by name and count. The staging tool takes every
+  operating system with both architectures (a test stages all six). The
+  archive smoke gained a two-game `match` with the archive's executable as
+  both engines through its hidden stub, which must complete with no fault,
+  so every archive, not only the new two, now plays games before release.
+  Evidence: the local Windows x64 archive passed the extended smoke, and
+  the new platforms' evidence is the pull request's release candidate, a
+  required check that builds and smokes all six before the merge. Like Windows ARM64, the two have no CI test cells; declaring them
+  supported stays the recurring procedure.
 - **9 Release CLI 0.6.0 — `M`.** Every request on `master` since 0.5.0 —
   record 12.5–12.11 and steps 1–8, the fixes 13–15 step 2 found and step
   16 — taken first, as the maintainer decided (2026-11-20), then released

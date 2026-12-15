@@ -294,8 +294,8 @@ fn scrub_stamps(text: &str) -> String {
     out
 }
 
-/// Timing in text: a move's search time and harness overhead in its PGN
-/// comment (`t=3ms`, `h=-1ms`), a mean time per move, a speed (shown only
+/// Timing in text: a move's search time, harness overhead and clock left in
+/// its PGN comment (`t=3ms`, `h=-1ms`, `c=2997ms`), a mean time per move, a speed (shown only
 /// once a move took measurable time) and the harness-overhead line.
 fn scrub_times(text: &str) -> String {
     let mut lines = Vec::new();
@@ -304,7 +304,7 @@ fn scrub_times(text: &str) -> String {
             continue;
         }
         let mut line = line.to_owned();
-        for field in ["t=", "h="] {
+        for field in ["t=", "h=", "c="] {
             let mut from = 0;
             while let Some(found) = line[from..].find(field) {
                 let start = from + found + field.len();

@@ -34,7 +34,9 @@ and extract it anywhere.
 | Windows, Intel or AMD | `colosseum-cli-…-windows-x64.zip` |
 | Windows, Arm (Snapdragon) | `colosseum-cli-…-windows-arm64.zip` |
 | Linux, Intel or AMD | `colosseum-cli-…-linux-x64.tar.gz` |
+| Linux, Arm (Raspberry Pi 4 and later, Arm servers) | `colosseum-cli-…-linux-arm64.tar.gz` |
 | macOS, Apple Silicon | `colosseum-cli-…-macos-arm64.tar.gz` |
+| macOS, Intel | `colosseum-cli-…-macos-x64.tar.gz` |
 
 Then check it works:
 

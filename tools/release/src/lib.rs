@@ -232,7 +232,7 @@ pub fn stage_cli(
     // <product>-<version>-<windows|linux|macos>-<x64|arm64>.
     if !matches!(
         (platform, arch),
-        ("windows", "x64") | ("windows", "arm64") | ("linux", "x64") | ("macos", "arm64")
+        ("windows" | "linux" | "macos", "x64" | "arm64")
     ) {
         return Err(MetadataError::Platform {
             platform: platform.into(),
@@ -573,5 +573,23 @@ mod tests {
             stage_cli(root.path(), "1.2.3", "linux", "x64", &binary, &output),
             Err(MetadataError::StageExists(_))
         ));
+    }
+
+    /// Every operating system ships for both architectures.
+    #[test]
+    fn staging_takes_every_pair_of_the_released_matrix() {
+        let root = fixture();
+        let binary = root.path().join("built-cli");
+        fs::write(&binary, "binary").unwrap();
+        let output = root.path().join("dist");
+        for platform in ["windows", "linux", "macos"] {
+            for arch in ["x64", "arm64"] {
+                let staged = stage_cli(root.path(), "1.2.3", platform, arch, &binary, &output);
+                assert!(
+                    !matches!(staged, Err(MetadataError::Platform { .. })),
+                    "{platform}/{arch} must be staged"
+                );
+            }
+        }
     }
 }

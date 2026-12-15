@@ -952,6 +952,7 @@ async fn play(
                 time_ms: u64::try_from(output.elapsed.as_millis()).ok(),
                 overhead_ms,
                 nodes: output.reported_nodes,
+                clock_ms: None,
             });
             break Outcome::engine_loss(
                 mover,
@@ -993,6 +994,7 @@ async fn play(
             time_ms: u64::try_from(output.elapsed.as_millis()).ok(),
             overhead_ms,
             nodes: output.reported_nodes,
+            clock_ms: clock_ms(&spec, &clocks, mover),
         }));
         // Store the CANONICAL encoding, not the engine's raw text: the move
         // list is replayed to the opponent every move, so a tolerated
@@ -1326,7 +1328,6 @@ struct Clocks {
     played: [u32; 2],
 }
 
-/// Remaining clock in ms for the live view; `None` for non-clock controls.
 fn time_control_for(spec: &GameSpec, side: Color) -> &TimeControl {
     match side {
         Color::White => &spec.white_time_control,
@@ -1341,6 +1342,8 @@ fn time_margin_for(spec: &GameSpec, side: Color) -> Duration {
     }
 }
 
+/// Remaining clock in ms, for the live view and the move comment, rounded
+/// down; `None` for non-clock controls.
 fn clock_ms(spec: &GameSpec, clocks: &Clocks, side: Color) -> Option<u64> {
     let tc = time_control_for(spec, side);
     tc.is_clock()

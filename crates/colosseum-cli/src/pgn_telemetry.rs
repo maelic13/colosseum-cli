@@ -815,6 +815,8 @@ mod tests {
                 time_ms: Some(time_ms),
                 overhead_ms: Some(overhead_ms),
                 nodes: Some(1),
+                // The reader passes over the clock field it does not use.
+                clock_ms: Some(60_000),
             })
         };
         let tags = PgnTags {

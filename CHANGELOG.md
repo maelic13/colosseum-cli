@@ -65,6 +65,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of its moves reported more nodes than its budget, so an engine that
   overshoots or ignores its budget is visible. The PGN names each budgeted
   side's budget in `WhiteNodeBudget` / `BlackNodeBudget` tags
+- Each engine move's PGN comment ends with the mover's clock after the
+  move, in milliseconds: `c=2970ms`, the clock the engine is sent for its
+  next search. A side on a fixed time per move, nodes or depth has no
+  clock and no `c`. The comment form is `colosseum-move-comment/4` in the
+  run record
+- Release archives for Linux on Arm (`linux-arm64`) and macOS on Intel
+  (`macos-x64`), beside the Windows x64 and Arm, Linux x64 and macOS Apple
+  Silicon ones. Every archive is now checked before release with a short
+  match as well as `--version`, `--help` and `self-test`
 
 ### Fixed
 - A stopped `spsa` run ends when asked: at the end of `--stop-grace-secs`,

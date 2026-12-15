@@ -277,10 +277,14 @@ one job with write permission publishes the GitHub Release, titled
 from the changelog section. Nothing exists on GitHub until every cell
 has passed. Checksums are generated and re-checked between jobs but are not
 published as an asset: the per-asset digests GitHub records are what to
-compare a download against. It builds Windows x64/Arm64, Linux x64 and macOS
-Arm64 archives, stages only the executable, license, README, changelog and
-`docs/cli/`, then checks packaged documentation links and runs
-version/help/self-test/deterministic JSON smoke against each unpacked archive.
+compare a download against. It builds Windows, Linux and macOS archives for
+x64 and Arm64, each natively on a runner of its own architecture, stages only
+the executable, license, README, changelog and `docs/cli/`, then checks
+packaged documentation links and runs version/help/self-test/deterministic JSON
+smoke and a two-game `match` (the executable's hidden stub as both engines)
+against each unpacked archive. Linux Arm64 and macOS x64 have release archives
+but no CI test cells, as Windows Arm64 has none: declaring them supported is
+the recurring procedure in `GUIDE.md`.
 
 1. **The release commit, by pull request.** On a branch from `master` (it may
    carry the changes being released), `crates/colosseum-cli/Cargo.toml` reads

@@ -133,7 +133,7 @@ or a tree-shape comparison and the runner already holds the values. After every
 engine move the comment is:
 
 ```text
-{s=<score> d=<depth> t=<ms>ms h=<ms>ms n=<nodes>}
+{s=<score> d=<depth> t=<ms>ms h=<ms>ms n=<nodes> c=<ms>ms}
 ```
 
 `s` is the score from the mover’s own point of view, a signed integer in
@@ -141,8 +141,13 @@ centipawns or `#<n>` / `#-<n>` for mate in `n`. `d` is the reported depth, `t`
 is the harness-charged elapsed milliseconds under the recorded clock model, `h`
 is the harness overhead — the charged time minus the search time the engine
 itself reported, rounded to the nearest millisecond, which can be slightly
-negative — and `n` is the reported node count. A field the engine did not
-report is left out entirely rather than written as zero, so an absent value and
+negative — `n` is the reported node count, and `c` is the mover’s clock after
+the move: what it had left, less `t`, plus its increment and, when the move
+ended a period, the next period’s time. `c` is the clock the engine is sent for
+its next search; like `t` it is rounded down to the millisecond, so the
+previous `c` minus `t` plus the increment can differ from it by one. A side on
+a fixed time per move, nodes or depth has no clock and no `c`. A field the
+engine did not report is left out entirely rather than written as zero, so an absent value and
 a reported zero stay distinguishable. `h` is absent when the engine reported
 no time, and after a `ponderhit` under `--ponder`, where the engine's clock
 started at `go ponder` and the charge at `ponderhit`, so the two share no

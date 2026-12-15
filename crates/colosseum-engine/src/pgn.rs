@@ -10,7 +10,7 @@ use colosseum_core::{GameResult, Termination};
 /// A reader that knows this identifier knows exactly which fields a comment
 /// can contain and how they are spelled, so a PGN taken months apart stays
 /// interpretable. It is recorded in every run record.
-pub const PGN_ANNOTATION_WRITER: &str = "colosseum-move-comment/3";
+pub const PGN_ANNOTATION_WRITER: &str = "colosseum-move-comment/4";
 
 /// A score as the mover reported it, from the mover's own point of view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,11 @@ pub struct SearchAnnotation {
     /// `ponderhit`).
     pub overhead_ms: Option<i64>,
     pub nodes: Option<u64>,
+    /// The mover's clock after the move, in milliseconds: what was left,
+    /// less the charged time, plus any increment and, when the move ended a
+    /// period, the next period's time. Absent off a clock (a fixed time per
+    /// move, nodes or depth) and on a forfeit, which played no move.
+    pub clock_ms: Option<u64>,
 }
 
 /// What a single half-move carries as its PGN comment.
@@ -77,6 +82,9 @@ impl SearchAnnotation {
         }
         if let Some(nodes) = search.nodes {
             fields.push(format!("n={nodes}"));
+        }
+        if let Some(clock_ms) = search.clock_ms {
+            fields.push(format!("c={clock_ms}ms"));
         }
         fields
     }
@@ -519,6 +527,7 @@ mod tests {
                 time_ms: Some(57),
                 overhead_ms,
                 nodes: Some(1_000),
+                clock_ms: None,
             })
             .render()
             .unwrap()
@@ -526,6 +535,28 @@ mod tests {
         assert_eq!(search(Some(4)), "{s=12 d=9 t=57ms h=4ms n=1000}");
         assert_eq!(search(Some(-1)), "{s=12 d=9 t=57ms h=-1ms n=1000}");
         assert_eq!(search(None), "{s=12 d=9 t=57ms n=1000}");
+    }
+
+    #[test]
+    fn a_search_comment_ends_with_the_clock_left_after_the_move() {
+        let search = |clock_ms| {
+            MoveAnnotation::Search(SearchAnnotation {
+                score: Some(AnnotationScore::Centipawns(12)),
+                depth: Some(9),
+                time_ms: Some(57),
+                overhead_ms: Some(4),
+                nodes: Some(1_000),
+                clock_ms,
+            })
+            .render()
+            .unwrap()
+        };
+        assert_eq!(
+            search(Some(9_973)),
+            "{s=12 d=9 t=57ms h=4ms n=1000 c=9973ms}"
+        );
+        assert_eq!(search(Some(0)), "{s=12 d=9 t=57ms h=4ms n=1000 c=0ms}");
+        assert_eq!(search(None), "{s=12 d=9 t=57ms h=4ms n=1000}");
     }
 
     /// The documented comment form, as `tests/fixtures/annotated-games.pgn`
@@ -541,6 +572,7 @@ mod tests {
                 time_ms: Some(time_ms),
                 overhead_ms: None,
                 nodes,
+                clock_ms: None,
             })
             .render()
             .unwrap()
@@ -606,6 +638,7 @@ mod tests {
                     time_ms: Some(97),
                     overhead_ms: None,
                     nodes: Some(1_204_513),
+                    clock_ms: None,
                 }),
             ],
         );

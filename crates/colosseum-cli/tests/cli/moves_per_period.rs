@@ -147,6 +147,93 @@ fn a_side_with_periods_may_play_one_without() {
     assert!(!pgn.contains("[TimeControl "), "{pgn}");
 }
 
+/// Each engine move's `t` and `c` comment fields, in movetext order, with
+/// the colour that played it. The scripted game has no book moves.
+fn charged_and_clock(pgn: &str) -> Vec<(char, u64, Option<u64>)> {
+    let movetext = pgn
+        .lines()
+        .filter(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join(" ");
+    movetext
+        .split('{')
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}').map(|(body, _)| body))
+        .enumerate()
+        .map(|(ply, body)| {
+            let value = |key: &str| {
+                body.split_whitespace()
+                    .find_map(|word| word.strip_prefix(key))
+                    .map(|value| value.trim_end_matches("ms").parse::<u64>().unwrap())
+            };
+            let colour = if ply % 2 == 0 { 'w' } else { 'b' };
+            (colour, value("t=").expect("every move has t"), value("c="))
+        })
+        .collect()
+}
+
+/// The mover's clock after each move is in its comment: what it had, less
+/// the charged time, plus its increment and, when the move ended a period,
+/// the next period's time. Both are whole milliseconds rounded down, so the
+/// sum may be a millisecond out; the engine is told the same clock exactly.
+#[test]
+fn every_move_comment_carries_the_mover_clock_after_the_move() {
+    let root = tempfile::tempdir().unwrap();
+    let pgn = scripted_match(
+        root.path(),
+        "1",
+        &[
+            "--a-moves-per-period=4",
+            "--a-base-ms=3000",
+            "--a-increment-ms=50",
+            "--b-base-ms=3000",
+            "--b-increment-ms=30",
+        ],
+    );
+    assert!(pgn.contains("[WhiteTimeControl \"4/3+0.05\"]"), "{pgn}");
+    let moves = charged_and_clock(&pgn);
+    assert_eq!(moves.len(), 24, "{pgn}");
+
+    for (colour, side, own_clock) in [('w', "a", "wtime"), ('b', "b", "btime")] {
+        let mut clock = 3_000_i64;
+        let mut played = 0;
+        let told = searches(root.path(), side)
+            .iter()
+            .map(|go| field(go, own_clock).unwrap())
+            .collect::<Vec<_>>();
+        for &(_, charged, after) in moves.iter().filter(|(mover, ..)| *mover == colour) {
+            played += 1;
+            let after = after.unwrap_or_else(|| panic!("move {played} has no clock: {pgn}"));
+            let credit = match colour {
+                'w' if played % 4 == 0 => 50 + 3_000,
+                'w' => 50,
+                _ => 30,
+            };
+            let expected = clock - charged as i64 + credit;
+            assert!(
+                (after as i64 - expected).abs() <= 1,
+                "{colour} move {played}: c={after}, expected {expected}: {pgn}"
+            );
+            // The next search is told exactly this clock.
+            if let Some(&next) = told.get(played) {
+                assert_eq!(next, after, "{colour} move {played}: {pgn}");
+            }
+            clock = after as i64;
+        }
+        assert_eq!(played, 12);
+    }
+}
+
+/// Off a clock there is no clock to report, so the field is absent.
+#[test]
+fn a_move_off_the_clock_carries_no_clock() {
+    let root = tempfile::tempdir().unwrap();
+    let pgn = scripted_match(root.path(), "1", &["--a-movetime-ms=500", "--b-depth=3"]);
+    let moves = charged_and_clock(&pgn);
+    assert_eq!(moves.len(), 24, "{pgn}");
+    assert!(moves.iter().all(|(_, _, clock)| clock.is_none()), "{pgn}");
+}
+
 /// The other controls' tags, in the standard's seconds too. A search bounded
 /// by depth or nodes has no time control, and its limit has its own tag.
 #[test]
