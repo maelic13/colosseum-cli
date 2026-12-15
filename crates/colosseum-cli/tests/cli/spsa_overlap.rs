@@ -105,12 +105,14 @@ fn dry_run_hash(tune: &Path, extra: &[&str]) -> String {
 
 /// Overlap 0 is the synchronous tune and is written nowhere: no artifact of
 /// a synchronous run mentions an overlap or a centre version. A tune that
-/// names no overlap runs at the default, 1, and resolves the configuration,
-/// and the hash, of one that asked for it.
+/// names no overlap takes the smallest that keeps its slots full, and
+/// resolves the configuration, and the hash, of one that asked for that
+/// number.
 #[test]
 fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
+    // 32 games an iteration on one slot: one iteration ahead holds twice it.
     assert_eq!(
         dry_run_hash(&tune, &[]),
         dry_run_hash(&tune, &["--overlap", "1"])
@@ -118,6 +120,16 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
     assert_ne!(
         dry_run_hash(&tune, &[]),
         dry_run_hash(&tune, &["--overlap", "0"])
+    );
+    // 8 games an iteration on 15 slots: four iterations ahead hold 32 games.
+    let small = ["--games-per-iteration", "8", "--concurrency", "15"];
+    assert_eq!(
+        dry_run_hash(&tune, &small),
+        dry_run_hash(&tune, &[&small[..], &["--overlap", "4"]].concat())
+    );
+    assert_ne!(
+        dry_run_hash(&tune, &small),
+        dry_run_hash(&tune, &[&small[..], &["--overlap", "3"]].concat())
     );
     let synchronous = root.path().join("synchronous");
     succeeded(&synthetic(&tune, &synchronous, &["--overlap", "0"]));
@@ -130,20 +142,23 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
             );
         }
     }
-    // The default and an explicit 1 resolved one configuration, which
-    // records the overlap.
+    // Two games an iteration on three slots: the default is overlap 3, and it
+    // resolved the configuration an explicit 3 does, which records it.
     let default = root.path().join("default");
     succeeded(&synthetic(&tune, &default, &[]));
     let explicit = root.path().join("explicit");
-    succeeded(&synthetic(&tune, &explicit, &["--overlap", "1"]));
+    succeeded(&synthetic(&tune, &explicit, &["--overlap", "3"]));
     assert_eq!(
         json(&default.join("resolved-config.json")),
         json(&explicit.join("resolved-config.json"))
     );
     assert_eq!(
         json(&default.join("resolved-config.json"))["settings"]["overlap"],
-        1
+        3
     );
+    assert!(journal(&default).iter().all(
+        |game| game["center_updates"] == game["iteration"].as_u64().unwrap().saturating_sub(3)
+    ));
 }
 
 /// A run directory keeps the tune it was started as, whatever a new run
@@ -636,13 +651,14 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
     let shape = &report["overlap_shape"];
     assert_eq!(shape["iterations_in_flight"], 2);
     assert_eq!(shape["games_in_flight"], 60);
+    assert_eq!(shape["games_ahead"], 30);
     assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 1);
     assert_eq!(shape["reaches_twice_the_slots"], true);
     assert_eq!(shape["wall_time"]["lower_seconds"], 680.0);
     assert_eq!(shape["wall_time"]["upper_seconds"], 1_190.0);
     let text = String::from_utf8(plan(&["--overlap", "1"], false)).unwrap();
     assert!(
-        text.contains("overlap: 1; up to 2 iterations in flight, 60 games, at least twice the 15 slots")
+        text.contains("overlap: 1; up to 2 iterations in flight, 30 games ahead of the oldest, at least twice the 15 slots")
             && text.contains("estimated wall time: 0.2..0.3 hours (680..1190 seconds; 510 games on 15 slots kept full)")
             && !text.contains("waves:"),
         "{text}"
@@ -651,7 +667,8 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
     let synchronous: Value = serde_json::from_slice(&plan(&["--overlap", "0"], true)).unwrap();
     assert!(synchronous["report"]["wave_shape"].is_object());
     assert!(synchronous["report"].get("overlap_shape").is_none());
-    // With no overlap named, the plan is the default's: overlap 1.
+    // With no overlap named, the plan is the default's: at 30 games an
+    // iteration on 15 slots, overlap 1.
     assert_eq!(plan(&[], true), plan(&["--overlap", "1"], true));
 
     let dry_run = |extra: &[&str]| -> Value {
@@ -684,14 +701,17 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
     );
     let shape = &overlapped["overlap_shape"];
     assert_eq!(shape["games_in_flight"], 24);
+    assert_eq!(shape["games_ahead"], 16);
     assert_eq!(shape["reaches_twice_the_slots"], false);
-    assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 3);
+    assert_eq!(shape["smallest_overlap_for_twice_the_slots"], 4);
     let synchronous = dry_run(&["--overlap", "0"]);
     assert!(synchronous["wave_shape"].is_object());
     assert!(synchronous.get("overlap_shape").is_none());
-    // With no overlap named, the dry run is the default's: overlap 1.
+    // With no overlap named, the dry run is the default's: the smallest
+    // overlap that keeps 15 slots full at 8 games an iteration.
     let default = dry_run(&[]);
-    assert_eq!(default["resolved_configuration"]["settings"]["overlap"], 1);
-    assert_eq!(default["overlap_shape"]["overlap"], 1);
+    assert_eq!(default["resolved_configuration"]["settings"]["overlap"], 4);
+    assert_eq!(default["overlap_shape"]["overlap"], 4);
+    assert_eq!(default["overlap_shape"]["reaches_twice_the_slots"], true);
     assert!(default.get("wave_shape").is_none());
 }

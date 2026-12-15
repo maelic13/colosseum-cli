@@ -13,11 +13,29 @@ use crate::{EngineInspection, UciOptionSchema};
 
 pub const DEFAULT_SPSA_ITERATIONS: u32 = 5_000;
 pub const DEFAULT_SPSA_GAMES_PER_ITERATION: u32 = 32;
-/// The overlap a new tune runs at when none is asked for: the next
-/// iteration's games start while one is still playing, so a slot does not
-/// wait for an iteration's slowest game. `--overlap 0` is the synchronous
-/// tune.
-pub const DEFAULT_SPSA_OVERLAP: u32 = 1;
+/// The overlap a new tune runs at when none is asked for: the smallest one,
+/// at least 1, whose iterations ahead of the oldest in flight hold twice the
+/// slots' games, `max(1, ceil(2 × slots / G))`. On recorded game lengths that
+/// kept every slot busy at every mini-match size and slot count tried; one
+/// iteration ahead is enough when a mini-match holds twice the slots.
+/// `--overlap 0` is the synchronous tune.
+#[must_use]
+pub const fn spsa_default_overlap(games_per_iteration: u32, slots: u32) -> u32 {
+    let games = if games_per_iteration == 0 {
+        1
+    } else {
+        games_per_iteration as u64
+    };
+    let slots = if slots == 0 { 1 } else { slots as u64 };
+    let overlap = (2 * slots).div_ceil(games);
+    if overlap == 0 {
+        1
+    } else if overlap > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        overlap as u32
+    }
+}
 /// Version 2 records which estimator produced the vector: the final centre
 /// (the default) or the optional tail-window mean. Version 3 renames the
 /// copied schedule field to `rng_version`, which is what it holds.
@@ -49,7 +67,7 @@ impl Default for SpsaRunSettings {
         Self {
             iterations: DEFAULT_SPSA_ITERATIONS,
             games_per_iteration: DEFAULT_SPSA_GAMES_PER_ITERATION,
-            overlap: DEFAULT_SPSA_OVERLAP,
+            overlap: spsa_default_overlap(DEFAULT_SPSA_GAMES_PER_ITERATION, 1),
         }
     }
 }
@@ -1340,7 +1358,27 @@ mod tests {
     fn run_settings_give_the_centre_under_the_arms_from_the_overlap() {
         let synchronous = SpsaRunSettings::new(10, 4).unwrap();
         assert_eq!(synchronous.overlap, 0);
-        assert_eq!(SpsaRunSettings::default().overlap, DEFAULT_SPSA_OVERLAP);
+        assert_eq!(SpsaRunSettings::default().overlap, 1);
+        // The default overlap: the smallest, at least 1, whose iterations
+        // ahead hold twice the slots' games.
+        for (games, slots, overlap) in [
+            (30, 15, 1),
+            (32, 14, 1),
+            (32, 1, 1),
+            (16, 15, 2),
+            (8, 15, 4),
+            (2, 15, 15),
+            (30, 30, 2),
+            (64, 30, 1),
+            (32, 60, 4),
+        ] {
+            assert_eq!(
+                spsa_default_overlap(games, slots),
+                overlap,
+                "{games} x {slots}"
+            );
+            assert!(u64::from(overlap) * u64::from(games) >= 2 * u64::from(slots));
+        }
         let overlapped = synchronous.with_overlap(2);
         assert_eq!(
             (0..5)

@@ -30,6 +30,7 @@
       }
     ],
     "overlap_shape": {
+      "games_ahead": 32,
       "games_in_flight": 64,
       "games_per_iteration": 32,
       "iterations_in_flight": 2,

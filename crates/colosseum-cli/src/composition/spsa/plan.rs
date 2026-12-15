@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use colosseum_application::{
     SpsaOverlapShape, SpsaPlanReport, SpsaRunSettings, SpsaTimingInput, plan_spsa,
+    spsa_default_overlap,
 };
 
 use crate::composition::shared::{MachineOutput, print_json};
@@ -30,7 +31,11 @@ pub(crate) fn run_spsa_plan(command: SpsaPlanCommand, machine: bool) -> ExitCode
         }
     };
     let settings = match SpsaRunSettings::new(iterations, command.games_per_iteration) {
-        Ok(settings) => settings.with_overlap(command.overlap),
+        // With no overlap named, the plan is the default's for this
+        // mini-match and slot count, as a tune's would be.
+        Ok(settings) => settings.with_overlap(command.overlap.unwrap_or_else(|| {
+            spsa_default_overlap(settings.games_per_iteration, command.concurrency)
+        })),
         Err(error) => {
             eprintln!("configuration error: {error}");
             return ExitCode::from(2);
@@ -141,7 +146,8 @@ pub(crate) fn print_spsa_plan(report: &SpsaPlanReport) {
     println!("interpretation: {}", report.interpretation);
 }
 
-/// What an overlap keeps in flight, against twice the slots.
+/// What an overlap keeps in flight, and its games ahead of the oldest
+/// iteration against twice the slots.
 pub(super) fn overlap_shape_line(shape: &SpsaOverlapShape) -> String {
     let reach = if shape.reaches_twice_the_slots {
         format!(
@@ -155,8 +161,8 @@ pub(super) fn overlap_shape_line(shape: &SpsaOverlapShape) -> String {
         )
     };
     format!(
-        "overlap: {}; up to {} iterations in flight, {} games, {reach}",
-        shape.overlap, shape.iterations_in_flight, shape.games_in_flight
+        "overlap: {}; up to {} iterations in flight, {} games ahead of the oldest, {reach}",
+        shape.overlap, shape.iterations_in_flight, shape.games_ahead
     )
 }
 
@@ -179,7 +185,7 @@ pub(super) fn wall_time_line(report: &SpsaPlanReport) -> String {
                     .into()
             }
             None => format!(
-                "estimated wall time: unavailable (overlap {} does not hold twice the slots' games, so the slots are not kept full)",
+                "estimated wall time: unavailable (overlap {} does not hold twice the slots' games ahead, so the slots are not kept full)",
                 shape.overlap
             ),
         };

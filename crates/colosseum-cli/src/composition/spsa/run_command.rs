@@ -5,9 +5,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use colosseum_application::{
-    DEFAULT_SPSA_GAMES_PER_ITERATION, DEFAULT_SPSA_OVERLAP, EngineLaunchSpec, InspectEngine,
-    RuntimeParticipant, SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune,
-    SpsaTuneResultError, spsa_overlap_shape, spsa_wave_shape,
+    DEFAULT_SPSA_GAMES_PER_ITERATION, EngineLaunchSpec, InspectEngine, RuntimeParticipant,
+    SpsaCenterSample, SpsaEstimatorPolicy, SpsaRunSettings, SpsaTune, SpsaTuneResultError,
+    spsa_default_overlap, spsa_overlap_shape, spsa_wave_shape,
 };
 use colosseum_core::{AdjudicationConfig, ParticipantId, SpsaEndSpec, SpsaScheduleArtifact};
 use colosseum_uci::UciSessionFactory;
@@ -502,7 +502,9 @@ pub(crate) async fn run_spsa_command(
 pub(super) struct SpsaHorizon {
     iterations: u32,
     games_per_iteration: u32,
-    overlap: u32,
+    /// The stored overlap of a run that resumes, or the one a new run asked
+    /// for; `None` is a new run that named none and takes the default.
+    overlap: Option<u32>,
     r_end: f64,
     final_window_percent: Option<u32>,
 }
@@ -553,7 +555,7 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
         return Ok(SpsaHorizon {
             iterations: stored.iterations,
             games_per_iteration: stored.games_per_iteration,
-            overlap: stored.overlap,
+            overlap: Some(stored.overlap),
             r_end: stored_r_end,
             final_window_percent: stored_window,
         });
@@ -576,7 +578,7 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
     Ok(SpsaHorizon {
         iterations,
         games_per_iteration,
-        overlap: command.overlap.unwrap_or(DEFAULT_SPSA_OVERLAP),
+        overlap: command.overlap,
         r_end,
         final_window_percent: command.final_window_percent,
     })
@@ -619,6 +621,11 @@ pub(super) fn prepare_spsa(
     // The overlap rides in the settings, which the resolved configuration
     // records; at 0 it is not written, so a synchronous configuration and its
     // hash are what they always were.
+    // A new run that names no overlap takes the smallest that keeps its
+    // slots full, resolved here to a number: the run records that number and
+    // resumes with it, whatever a later version would choose.
+    let overlap = overlap
+        .unwrap_or_else(|| spsa_default_overlap(games_per_iteration, conditions.concurrency));
     let settings = SpsaRunSettings::new(iterations, games_per_iteration)
         .map_err(|error| error.to_string())?
         .with_overlap(overlap);

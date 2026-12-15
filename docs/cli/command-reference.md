@@ -655,7 +655,7 @@ Options:
           Stop cleanly after this many completed iterations without changing the stored horizon; the run can be resumed from its own directory
 
       --overlap <L>
-          Let the games of the next L iterations start while an iteration is still playing, so no slot waits for an iteration's slowest game. The arms of iteration k stand on the centres after k - L updates; updates are still applied whole and in order. The default is 1; 0 is the synchronous tune, in which each iteration finishes before the next starts. A run keeps the overlap it was started with
+          Let the games of the next L iterations start while an iteration is still playing, so no slot waits for an iteration's slowest game. The arms of iteration k stand on the centres after k - L updates; updates are still applied whole and in order. Without it a new tune takes the smallest overlap that keeps its slots full: 1 when games per iteration is at least twice the concurrency, more for a smaller mini-match (the dry run shows it). 0 is the synchronous tune, in which each iteration finishes before the next starts. A run keeps the overlap it was started with
 
       --movetime-ms <MOVETIME_MS>
 
@@ -832,9 +832,7 @@ Options:
           [default: 1]
 
       --overlap <L>
-          Plan a tune run with this overlap: the games in flight it allows stand in place of the wave shape, which describes overlap 0
-
-          [default: 1]
+          Plan a tune run with this overlap; without it, with the one a tune of these games per iteration and this concurrency takes by default. The games it keeps in flight stand in place of the wave shape, which describes overlap 0
 
       --compare-iterations <COMPARISON_HORIZONS>
           Compare cost and first/final gain values at another horizon; repeatable

@@ -72,9 +72,12 @@ are mutually exclusive, and the budget is stored in the run's resolved
 configuration.
 
 **Iterations overlap by default.** Every game takes whichever slot is free,
-the two games of a pair included. With `--overlap L` (run-file key `overlap`;
-the default is 1) the games of the next `L` iterations start while an
-iteration is still playing, so no slot waits for an iteration's slowest game:
+the two games of a pair included. With an overlap `L` the games of the next
+`L` iterations start while an iteration is still playing, so no slot waits
+for an iteration's slowest game. You normally do not set it: a new tune takes
+the smallest overlap that keeps its slots full for its games per iteration
+and its `--concurrency` (below). `--overlap L` (run-file key `overlap`) sets
+it yourself, and `--overlap 0` turns it off. With an overlap:
 
 - the arms of iteration `k` are built on the centres after `k - L` updates
   (the starting values, for the first `L` iterations), so they stand up to
@@ -95,24 +98,34 @@ of an iteration finishes before the next iteration starts, exactly as in
 versions without the option.
 
 **Games per iteration against the slot count.** With an overlap, games per
-iteration need not be a multiple of the slot count. The slots stay full while
-the iterations in flight hold enough games: at the default overlap of 1, when
-games per iteration is at least the slot count (30 or 32 games on 15 slots
-both do). A smaller mini-match needs a larger overlap, until `(L + 1) ×`
-games per iteration is about twice the slots: 8 games an iteration on 15
-slots want `--overlap 3`. `spsa plan` and `spsa --dry-run` report this as
-`overlap_shape`: the `L + 1` iterations and `(L + 1) ×` games per iteration
-that may be in flight, whether that is at least twice the slots, and the
-smallest overlap that is:
+iteration need not be a multiple of the slot count, or match it at all: set
+the games per iteration the tune wants and the concurrency the machine has.
+The slots stay full while the iterations ahead of the oldest one in flight
+hold enough games, and the default overlap is the smallest, at least 1, for
+which those `L ×` games per iteration are at least twice the slots:
+
+| Games per iteration | Slots | Default overlap |
+|---|---|---|
+| 30 or 32 | 14 or 15 | 1 |
+| 16 | 15 | 2 |
+| 8 | 15 | 4 |
+| 32 | 32 | 2 |
+| 64 | 30 | 1 |
+
+The number is resolved when the run starts, recorded as `settings.overlap`,
+and kept for the run's life: a resume does not choose again. `spsa plan` and
+`spsa --dry-run` report it as `overlap_shape`: the `L + 1` iterations that
+may be in flight, the `L ×` games per iteration ahead of the oldest, whether
+that is at least twice the slots, and the smallest overlap for which it is:
 
 ```text
-overlap: 1; up to 2 iterations in flight, 60 games, at least twice the 15 slots, so they can stay full
+overlap: 1; up to 2 iterations in flight, 30 games ahead of the oldest, at least twice the 15 slots, so they can stay full
 estimated wall time: 0.2..0.3 hours (680..1190 seconds; 510 games on 15 slots kept full)
 ```
 
 With an overlap that holds twice the slots, the plan's wall time is the games
-times the seconds per game over the slots; with one that does not, the plan
-gives no estimate.
+times the seconds per game over the slots; with a smaller one you set
+yourself, the plan gives no estimate.
 
 At `--overlap 0` the slot count matters more: an iteration runs as waves of as
 many games as there are slots, and the update waits for the last wave. A last
@@ -156,7 +169,8 @@ colosseum-cli spsa plan --tune tune.toml --r-end 0.002 \
 
 `spsa plan` is offline. It validates the tune-file invariants, reports total
 iterations/games/pairs and durable checkpoint publications, what the overlap
-keeps in flight at `--concurrency` (`--overlap`, default 1, as above), and
+keeps in flight at `--concurrency` (`--overlap`, by default the one a tune of
+that shape takes, as above), and
 emits every knob's exact `c/a/r` trajectory plus the first perturbation below
 half a UCI integer unit, if one exists. With `--overlap 0` it reports the wave
 shape of one iteration instead (games per wave, waves, slots idle in the last

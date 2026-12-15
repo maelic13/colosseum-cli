@@ -14,7 +14,8 @@ everything: one perturbation, one gain, one mini-match, one update. A tune
 run with `--overlap L` plays iteration `k` around the centre that is `L`
 updates old and applies its update, in iteration order, to the newest
 centre. `L = 0` is the tune as it was. It was the default when this was
-decided; the default is 1 since the same day (*The default*, below).
+decided; since the same day a new tune overlaps by default (*The default*,
+below).
 
 A per-pair update is not a second mechanism. It is this one at two games an
 iteration, with an overlap large enough to fill the slots; nothing more is
@@ -111,13 +112,15 @@ stays the iteration of `G` games.
 
 ### Sizing
 
-Slots are refilled across iteration boundaries while the iterations in
-flight can hold the games: `(L + 1) × G` against the slot count. On the
-recorded tune's spans (below), `(L + 1) × G ≥ 2 × slots` fills them. `spsa
-plan` and the dry run state `L + 1`, `(L + 1) × G` and the smallest overlap
-that reaches twice the slots, in place of the wave shape, which describes
-`L = 0`. The wall-time estimate at an overlap that fills the slots is games
-× seconds over slots.
+Slots are refilled across iteration boundaries while the iterations ahead
+of the oldest one in flight hold games to give them: `L × G` against the
+slot count. On the recorded tune's spans, `L × G ≥ 2 × slots` fills them at
+every shape tried (*The default*, below, which replaced this section's
+first rule, `(L + 1) × G ≥ 2 × slots`: that one left a mini-match equal to
+the slot count at 96–98%). `spsa plan` and the dry run state `L + 1`,
+`L × G` and the smallest overlap that reaches twice the slots, in place of
+the wave shape, which describes `L = 0`. The wall-time estimate at an
+overlap that fills the slots is games × seconds over slots.
 
 ## Why
 
@@ -336,10 +339,12 @@ and ran items 6 and 7.
 
 ## The default (2026-12-15)
 
-**`--overlap 1` is the default of a new tune** (requests step 17), by the
-maintainer's decision on the day the step closed, taken before item (ad)'s
-recovery tune and not after it as this document and the Phase 10 record
-required.
+**A new tune overlaps by default, at the smallest overlap that keeps its
+slots full** (requests step 17). Two decisions of the maintainer, on the day
+the step closed.
+
+**An overlap is the default,** taken before item (ad)'s recovery tune and
+not after it as this document and the Phase 10 record required.
 
 - *For it.* The lag's cost is nil in the argument, in the study and in the
   update sizes of a recorded tune; the mechanism is verified from outside
@@ -348,16 +353,48 @@ required.
 - *What it accepts.* The evidence about the fit is an argument and a model.
   A tune that ends a fraction of an Elo worse would not come back as a
   report, so "fix it when reported" covers operation, not fit.
-- *What is still run.* The recovery tune at overlap 1 against the recorded
-  synchronous one (Phase 10 qualification, section 4: 56 Elo detuned, 1,500
-  iterations, the gate at +57.7 ± 22.4), and the engine projects' first
-  overlapped tunes, read by their own readers. It can show a gross failure,
-  not rank two healthy tunes: a coordinate's floor at these lengths is
-  several Elo and the study's largest difference is a hundredth of one. A
-  cost found there returns the default to 0.
-- *Not chosen.* A default that follows the slot count (the smallest overlap
-  that fills them): the same command would then be a different tune on
-  another machine. The dry run and `spsa plan` name that overlap instead.
+- *What is still run.* The recovery tune at the default overlap against the
+  recorded synchronous one (Phase 10 qualification, section 4: 56 Elo
+  detuned, 1,500 iterations, the gate at +57.7 ± 22.4), and the engine
+  projects' first overlapped tunes, read by their own readers. It can show a
+  gross failure, not rank two healthy tunes: a coordinate's floor at these
+  lengths is several Elo and the study's largest difference is a hundredth
+  of one. A cost found there returns the default to 0.
+
+**The default follows the tune's shape:** `L = max(1, ⌈2 × slots / G⌉)`, the
+smallest overlap, at least 1, whose `L × G` games ahead of the oldest
+iteration in flight are at least twice the slots.
+
+- *Why not a fixed 1.* A user wants one of two things, the synchronous tune
+  or full slots. A fixed 1 gives full slots only when a mini-match is at
+  least the slot count, and 78% at 8 games on 15 slots.
+- *Why this rule.* The recorded tune's spans replayed at 100 shapes, 2 to 64
+  games an iteration on 4 to 128 slots:
+
+  | Rule | Worst slot fill | Shapes under 99% | 30 × 15 | 32 × 32 |
+  |---|---|---|---|---|
+  | `(L + 1) × G ≥ 2 × slots` (*Sizing*'s first rule) | 0.962 | 7 | 1 | 1 |
+  | `L × G ≥ 2 × slots` | 0.997 | 0 | 1 | 2 |
+  | `(L + 1) × G ≥ 3 × slots` | 0.998 | 0 | 1 | 2 |
+
+  The first, this document's sizing rule until this decision, leaves a mini-match
+  equal to the slot count at 96–98%. The second fills as the third does
+  with less lag at small mini-matches, and is the rule. The overlap shape
+  that `spsa plan` and the dry run report is stated on it: the games ahead,
+  `L × G`, against twice the slots.
+- *The lag it can choose.* The rule's lag is about twice the slots in
+  games, whatever the mini-match. The study on the recorded tune's
+  schedule, 64 seeds, lag less synchronous: lag 8, −0.015 ± 0.007 Elo; lag
+  16, −0.025 ± 0.007; lag 32, −0.029 ± 0.009; no cost at any.
+- *The objection dropped.* That the same command becomes a different tune
+  on a machine with other slots was first held against a default that
+  follows the slot count. It does not hold: the concurrency is already part
+  of a run's resolved configuration, and real games do not repeat across
+  machines whatever the overlap. What keeps a run determinate is that the
+  number is resolved once, when the run starts, recorded as
+  `settings.overlap`, and never chosen again: a resume uses the stored
+  number, and a later version that chose otherwise would not change a run
+  already begun.
 
 A run directory keeps the tune it was started as: one with no overlap
 recorded is synchronous and resumes synchronous.

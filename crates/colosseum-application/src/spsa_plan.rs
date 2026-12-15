@@ -212,10 +212,11 @@ pub struct SpsaWaveShape {
 
 /// What a tune run at an overlap `L` can keep in flight, for `slots` slots.
 ///
-/// Slots are refilled across iteration boundaries while the iterations in
-/// flight hold games to give them: at most `L + 1` iterations, `(L + 1) × G`
-/// games. On recorded game lengths, `(L + 1) × G` of at least twice the slots
-/// kept every slot busy.
+/// Slots are refilled across iteration boundaries while the iterations ahead
+/// of the oldest one in flight hold games to give them: `L` iterations,
+/// `L × G` games. On recorded game lengths, `L × G` of at least twice the
+/// slots kept every slot busy at every shape tried; that overlap is the
+/// default ([`crate::spsa_default_overlap`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaOverlapShape {
     pub overlap: u32,
@@ -225,11 +226,13 @@ pub struct SpsaOverlapShape {
     pub iterations_in_flight: u64,
     /// `(L + 1) × G`: the games those iterations hold.
     pub games_in_flight: u64,
-    /// The smallest overlap, at least 1, whose iterations in flight hold at
-    /// least twice the slots' games. At least 1: a synchronous tune refills
-    /// no slot across an iteration boundary, whatever its mini-match holds.
+    /// `L × G`: the games of the iterations ahead of the oldest in flight,
+    /// which are what a slot freed by the oldest one's tail can take.
+    pub games_ahead: u64,
+    /// The smallest overlap, at least 1, whose games ahead are at least
+    /// twice the slots: the overlap a tune runs at when none is asked for.
     pub smallest_overlap_for_twice_the_slots: u32,
-    /// Whether `games_in_flight` is at least twice the slots.
+    /// Whether `games_ahead` is at least twice the slots.
     pub reaches_twice_the_slots: bool,
     /// The wall time at full slots, from a supplied game duration, when the
     /// overlap reaches twice the slots: games times seconds over slots.
@@ -252,19 +255,21 @@ pub struct SpsaOverlapWallTime {
 #[must_use]
 pub fn spsa_overlap_shape(games_per_iteration: u32, overlap: u32, slots: u32) -> SpsaOverlapShape {
     let slots = slots.max(1);
-    let games = u64::from(games_per_iteration.max(1));
     let iterations_in_flight = u64::from(overlap) + 1;
     let games_in_flight = iterations_in_flight * u64::from(games_per_iteration);
-    let twice_the_slots = 2 * u64::from(slots);
-    let smallest = twice_the_slots.div_ceil(games).saturating_sub(1).max(1);
+    let games_ahead = u64::from(overlap) * u64::from(games_per_iteration);
     SpsaOverlapShape {
         overlap,
         slots,
         games_per_iteration,
         iterations_in_flight,
         games_in_flight,
-        smallest_overlap_for_twice_the_slots: u32::try_from(smallest).unwrap_or(u32::MAX),
-        reaches_twice_the_slots: games_in_flight >= twice_the_slots,
+        games_ahead,
+        smallest_overlap_for_twice_the_slots: crate::spsa_default_overlap(
+            games_per_iteration,
+            slots,
+        ),
+        reaches_twice_the_slots: games_ahead >= 2 * u64::from(slots),
         wall_time: None,
     }
 }
@@ -710,8 +715,9 @@ mod tests {
 mod wave_tests {
     use super::*;
 
-    /// `L + 1` iterations and `(L + 1) × G` games in flight, against twice
-    /// the slots; the smallest overlap that reaches it, never 0.
+    /// `L + 1` iterations in flight, and the `L × G` games ahead of the
+    /// oldest against twice the slots; the smallest overlap that reaches it,
+    /// never 0, is the default's.
     #[test]
     fn an_overlap_shape_states_what_is_in_flight_against_twice_the_slots() {
         let shape = spsa_overlap_shape(30, 1, 15);
@@ -719,20 +725,24 @@ mod wave_tests {
             (
                 shape.iterations_in_flight,
                 shape.games_in_flight,
+                shape.games_ahead,
                 shape.smallest_overlap_for_twice_the_slots,
                 shape.reaches_twice_the_slots
             ),
-            (2, 60, 1, true)
+            (2, 60, 30, 1, true)
         );
-        // The decision's shapes: 16 × 15 needs 1, 8 × 15 needs 3, 2 × 15
-        // needs 14 and 32 × 60 needs 3.
-        for (games, slots, smallest) in [(16, 15, 1), (8, 15, 3), (2, 15, 14), (32, 60, 3)] {
+        for (games, slots, smallest) in [(16, 15, 2), (8, 15, 4), (2, 15, 15), (32, 60, 4)] {
             let shape = spsa_overlap_shape(games, 1, slots);
             assert_eq!(shape.smallest_overlap_for_twice_the_slots, smallest);
-            assert_eq!(shape.reaches_twice_the_slots, smallest <= 1);
+            assert_eq!(
+                shape.smallest_overlap_for_twice_the_slots,
+                crate::spsa_default_overlap(games, slots)
+            );
+            assert!(!shape.reaches_twice_the_slots);
+            assert!(!spsa_overlap_shape(games, smallest - 1, slots).reaches_twice_the_slots);
             let reached = spsa_overlap_shape(games, smallest, slots);
             assert!(reached.reaches_twice_the_slots);
-            assert!(reached.games_in_flight >= 2 * u64::from(slots));
+            assert!(reached.games_ahead >= 2 * u64::from(slots));
         }
     }
 
@@ -793,7 +803,7 @@ mod wave_tests {
         .unwrap();
         let shape = small.overlap_shape.unwrap();
         assert!(!shape.reaches_twice_the_slots);
-        assert_eq!(shape.smallest_overlap_for_twice_the_slots, 3);
+        assert_eq!(shape.smallest_overlap_for_twice_the_slots, 4);
         assert!(shape.wall_time.is_none() && small.wall_time.is_none());
     }
 
