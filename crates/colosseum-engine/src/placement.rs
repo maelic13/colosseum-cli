@@ -21,14 +21,45 @@ use crate::topology::{CpuTopology, LogicalCpuId, PhysicalCore};
 /// benefit.
 pub const DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES: usize = 1;
 
+/// Which of a selected physical core's SMT siblings `auto` placement keeps.
+///
+/// A one-thread engine owns its core whichever sibling it runs on, so `auto`
+/// keeps every sibling. An engine that runs several threads in a slot holding
+/// both siblings of its cores is packed by the operating system onto fewer
+/// cores than it has threads, and a thread beside a busy sibling keeps only
+/// part of its core's work. Such a slot is given one logical CPU per physical
+/// core instead, so each of the engine's threads can have a core of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SiblingPolicy {
+    /// Every allowed SMT sibling of each selected core.
+    #[default]
+    AllSiblings,
+    /// The lowest-numbered allowed logical CPU of each selected core, and no
+    /// sibling.
+    OneLogicalCpuPerCore,
+}
+
+impl SiblingPolicy {
+    /// The default, which a resolved configuration leaves unwritten so a
+    /// configuration from before the policy existed keeps its hash.
+    #[must_use]
+    pub fn is_all_siblings(&self) -> bool {
+        *self == Self::AllSiblings
+    }
+}
+
 /// User-selected CPU placement policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case")]
 pub enum CpuPlacementPolicy {
-    /// Select all but `headroom_physical_cores` physical cores.
+    /// Select all but `headroom_physical_cores` physical cores, keeping the
+    /// logical CPUs of each that `siblings` names.
     Auto {
         #[serde(default = "default_auto_headroom_physical_cores")]
         headroom_physical_cores: usize,
+        #[serde(default, skip_serializing_if = "SiblingPolicy::is_all_siblings")]
+        siblings: SiblingPolicy,
     },
     /// Do not select or restrict any CPUs.
     Off,
@@ -38,8 +69,34 @@ pub enum CpuPlacementPolicy {
 
 impl Default for CpuPlacementPolicy {
     fn default() -> Self {
+        Self::auto(DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES)
+    }
+}
+
+impl CpuPlacementPolicy {
+    /// `auto` with this headroom, keeping every sibling of its cores.
+    #[must_use]
+    pub fn auto(headroom_physical_cores: usize) -> Self {
         Self::Auto {
-            headroom_physical_cores: DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES,
+            headroom_physical_cores,
+            siblings: SiblingPolicy::AllSiblings,
+        }
+    }
+
+    /// This policy for slots whose engines run more than one thread: `auto`
+    /// keeps one logical CPU per physical core. Off and explicit CPU lists are
+    /// the user's own statement and are returned unchanged.
+    #[must_use]
+    pub fn for_multi_threaded_engines(self) -> Self {
+        match self {
+            Self::Auto {
+                headroom_physical_cores,
+                ..
+            } => Self::Auto {
+                headroom_physical_cores,
+                siblings: SiblingPolicy::OneLogicalCpuPerCore,
+            },
+            other => other,
         }
     }
 }
@@ -50,8 +107,9 @@ impl Default for CpuPlacementPolicy {
 pub enum CpuPlacementPlan {
     /// The caller deliberately requested normal operating-system scheduling.
     Unrestricted,
-    /// `auto` selected complete physical cores, including every available SMT
-    /// sibling reported for each core.
+    /// `auto` selected whole physical cores: each core carries every available
+    /// SMT sibling reported for it, or only its lowest-numbered one when the
+    /// policy kept one logical CPU per physical core.
     WholePhysicalCores {
         cores: Vec<PhysicalCore>,
         headroom_physical_cores: usize,
@@ -462,6 +520,7 @@ pub fn plan_cpu_placement(
         CpuPlacementPolicy::Off => Ok(CpuPlacementPlan::Unrestricted),
         CpuPlacementPolicy::Auto {
             headroom_physical_cores,
+            siblings,
         } => {
             let cores = available_cores(topology, allowed)?;
             let mut cores = highest_performance_class(&locate_cores(&cores, characteristics)?)?;
@@ -479,7 +538,22 @@ pub fn plan_cpu_placement(
             Ok(CpuPlacementPlan::WholePhysicalCores {
                 cores: cores[*headroom_physical_cores..]
                     .iter()
-                    .map(|core| core.core.clone())
+                    .map(|core| match siblings {
+                        SiblingPolicy::AllSiblings => core.core.clone(),
+                        // The lowest-numbered sibling, as an explicit
+                        // sibling-free list names it. The headroom above stays
+                        // whole cores with all their siblings.
+                        SiblingPolicy::OneLogicalCpuPerCore => PhysicalCore {
+                            logical_cpus: core
+                                .core
+                                .logical_cpus
+                                .iter()
+                                .min()
+                                .into_iter()
+                                .copied()
+                                .collect(),
+                        },
+                    })
                     .collect(),
                 headroom_physical_cores: *headroom_physical_cores,
             })
@@ -934,9 +1008,7 @@ mod tests {
         let plan = plan_with(
             &topology,
             &located(&topology, &metadata),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
+            &CpuPlacementPolicy::auto(0),
         )
         .unwrap();
         assert_eq!(
@@ -957,9 +1029,7 @@ mod tests {
         let error = plan_with(
             &topology,
             &located(&topology, &metadata),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
+            &CpuPlacementPolicy::auto(0),
         )
         .unwrap_err();
         let message = error.to_string();
@@ -981,9 +1051,7 @@ mod tests {
         let error = plan_with(
             &topology,
             &located(&topology, &metadata),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
+            &CpuPlacementPolicy::auto(0),
         )
         .unwrap_err();
         let message = error.to_string();
@@ -1004,9 +1072,7 @@ mod tests {
         let error = plan_with(
             &topology,
             &located(&topology, &metadata),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
+            &CpuPlacementPolicy::auto(0),
         )
         .unwrap_err();
         assert!(error.to_string().contains("only some cores"), "{error}");
@@ -1020,14 +1086,164 @@ mod tests {
         let plan = plan_with(
             &topology,
             &characteristics(&topology),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 1,
-            },
+            &CpuPlacementPolicy::auto(1),
         )
         .unwrap();
         assert_eq!(
             plan.logical_cpus(),
             Some(vec![cpu(1), cpu(5), cpu(2), cpu(6), cpu(3), cpu(7)])
+        );
+    }
+
+    /// Slots for engines that run several threads hold one logical CPU of each
+    /// physical core, so the operating system cannot pack two of an engine's
+    /// threads onto one core's siblings.
+    #[test]
+    fn auto_for_multi_threaded_engines_keeps_one_logical_cpu_per_core() {
+        let topology = smt_topology_of(8);
+        let policy = CpuPlacementPolicy::auto(1).for_multi_threaded_engines();
+        let plan = plan(&topology, &policy).unwrap();
+        // The headroom is still core 0 with both siblings; each game core
+        // keeps its lowest-numbered sibling and loses the other.
+        assert_eq!(
+            plan.logical_cpus(),
+            Some((1..8).map(cpu).collect::<Vec<_>>())
+        );
+        let slots = allocate_game_slots(
+            &plan,
+            &characteristics(&topology),
+            1,
+            SlotAllocation::Shared { cores_per_game: 4 },
+        )
+        .unwrap();
+        assert_eq!(
+            slots[0].engine_a.allocation,
+            CpuAllocation::Enforced(vec![cpu(1), cpu(2), cpu(3), cpu(4)])
+        );
+        assert_eq!(slots[0].engine_a.physical_core_count, 4);
+        assert_eq!(slots[0].engine_a, slots[0].engine_b);
+
+        // The disjoint mode divides the same sibling-free cores.
+        let slots = allocate_game_slots(
+            &plan,
+            &characteristics(&topology),
+            1,
+            SlotAllocation::PerEngine {
+                cores_per_engine: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            slots[0].engine_a.allocation,
+            CpuAllocation::Enforced(vec![cpu(1), cpu(2)])
+        );
+        assert_eq!(
+            slots[0].engine_b.allocation,
+            CpuAllocation::Enforced(vec![cpu(3), cpu(4)])
+        );
+
+        // The same request for one-thread engines keeps both siblings.
+        let whole = plan_with(
+            &topology,
+            &characteristics(&topology),
+            &CpuPlacementPolicy::auto(1),
+        )
+        .unwrap();
+        let slots = allocate_game_slots(
+            &whole,
+            &characteristics(&topology),
+            1,
+            SlotAllocation::Shared { cores_per_game: 4 },
+        )
+        .unwrap();
+        assert_eq!(
+            slots[0].engine_a.allocation,
+            CpuAllocation::Enforced(vec![
+                cpu(1),
+                cpu(9),
+                cpu(2),
+                cpu(10),
+                cpu(3),
+                cpu(11),
+                cpu(4),
+                cpu(12)
+            ])
+        );
+    }
+
+    #[test]
+    fn one_logical_cpu_per_core_keeps_the_allowed_sibling_and_changes_nothing_without_smt() {
+        // A process allowed only the upper sibling of core 1 keeps that one.
+        let topology = smt_topology_of(4);
+        let allowed = AllowedCpuSet::Known {
+            source: AllowedCpuSource::LinuxSchedulerAffinity,
+            cpus: vec![cpu(0), cpu(4), cpu(5), cpu(2), cpu(6), cpu(3), cpu(7)],
+        };
+        let restricted = plan_cpu_placement(
+            &topology,
+            &allowed,
+            &characteristics(&topology),
+            &CpuPlacementPolicy::auto(1).for_multi_threaded_engines(),
+        )
+        .unwrap();
+        // Cores are ordered by their lowest allowed CPU, so core 1 is last.
+        assert_eq!(
+            restricted.logical_cpus(),
+            Some(vec![cpu(2), cpu(3), cpu(5)])
+        );
+
+        // A host without SMT has nothing to drop.
+        let topology = no_smt_topology(4);
+        for policy in [
+            CpuPlacementPolicy::auto(1),
+            CpuPlacementPolicy::auto(1).for_multi_threaded_engines(),
+        ] {
+            assert_eq!(
+                plan(&topology, &policy).unwrap().logical_cpus(),
+                Some(vec![cpu(1), cpu(2), cpu(3)])
+            );
+        }
+    }
+
+    #[test]
+    fn only_auto_changes_for_multi_threaded_engines_and_only_then_names_its_siblings() {
+        let explicit = CpuPlacementPolicy::Explicit {
+            cpus: vec![cpu(0), cpu(4)],
+        };
+        assert_eq!(
+            explicit.clone().for_multi_threaded_engines(),
+            explicit,
+            "an explicit list is the user's statement"
+        );
+        assert_eq!(
+            CpuPlacementPolicy::Off.for_multi_threaded_engines(),
+            CpuPlacementPolicy::Off
+        );
+
+        // The default policy writes nothing new, so a configuration from
+        // before the sibling policy keeps its hash, and reads back as it was.
+        let default = serde_json::to_value(CpuPlacementPolicy::auto(1)).unwrap();
+        assert_eq!(
+            default,
+            serde_json::json!({"mode": "auto", "headroom_physical_cores": 1})
+        );
+        assert_eq!(
+            serde_json::from_value::<CpuPlacementPolicy>(default).unwrap(),
+            CpuPlacementPolicy::auto(1)
+        );
+        let threaded = CpuPlacementPolicy::auto(1).for_multi_threaded_engines();
+        let named = serde_json::to_value(&threaded).unwrap();
+        assert_eq!(
+            named,
+            serde_json::json!({
+                "mode": "auto",
+                "headroom_physical_cores": 1,
+                "siblings": "one-logical-cpu-per-core"
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<CpuPlacementPolicy>(named).unwrap(),
+            threaded
         );
     }
 
@@ -1044,14 +1260,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let characteristics = located(&topology, &metadata);
-        let plan = plan_with(
-            &topology,
-            &characteristics,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let plan = plan_with(&topology, &characteristics, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &plan,
             &characteristics,
@@ -1083,14 +1292,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let characteristics = located(&topology, &metadata);
-        let plan = plan_with(
-            &topology,
-            &characteristics,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let plan = plan_with(&topology, &characteristics, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &plan,
             &characteristics,
@@ -1123,14 +1325,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let characteristics = located(&topology, &metadata);
-        let plan = plan_with(
-            &topology,
-            &characteristics,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let plan = plan_with(&topology, &characteristics, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &plan,
             &characteristics,
@@ -1169,13 +1364,7 @@ mod tests {
                 ],
             },
         };
-        let plan = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 1,
-            },
-        )
-        .unwrap();
+        let plan = plan(&topology, &CpuPlacementPolicy::auto(1)).unwrap();
         assert_eq!(plan.logical_cpus(), Some(vec![cpu(1), cpu(2)]));
     }
 
@@ -1196,25 +1385,13 @@ mod tests {
                     .collect(),
             },
         };
-        let plan = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 2,
-            },
-        )
-        .unwrap();
+        let plan = plan(&topology, &CpuPlacementPolicy::auto(2)).unwrap();
         assert_eq!(plan.logical_cpus(), Some(vec![cpu(2), cpu(3)]));
     }
 
     #[test]
     fn auto_rejects_headroom_that_leaves_no_usable_core() {
-        let error = plan(
-            &smt_topology(),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 4,
-            },
-        )
-        .unwrap_err();
+        let error = plan(&smt_topology(), &CpuPlacementPolicy::auto(4)).unwrap_err();
         assert_eq!(
             error,
             CpuPlacementError::HeadroomExhaustsTopology {
@@ -1355,9 +1532,7 @@ mod tests {
             },
         };
         for policy in [
-            CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 2,
-            },
+            CpuPlacementPolicy::auto(2),
             CpuPlacementPolicy::Explicit { cpus: vec![cpu(0)] },
         ] {
             assert_eq!(
@@ -1389,9 +1564,7 @@ mod tests {
             &topology,
             &allowed,
             &characteristics(&topology),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 1,
-            },
+            &CpuPlacementPolicy::auto(1),
         )
         .unwrap();
         // Allowed: core 1 (CPUs 1 and 5), core 2 (CPU 2 only) and core 3 (CPU
@@ -1421,13 +1594,7 @@ mod tests {
     #[test]
     fn slot_allocation_assigns_configured_physical_cores_to_each_engine() {
         let topology = smt_topology();
-        let placement = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let placement = plan(&topology, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &placement,
             &characteristics(&topology),
@@ -1451,13 +1618,7 @@ mod tests {
     #[test]
     fn concurrent_slots_are_disjoint_and_capacity_is_physical_core_based() {
         let topology = smt_topology();
-        let placement = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let placement = plan(&topology, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &placement,
             &characteristics(&topology),
@@ -1503,13 +1664,7 @@ mod tests {
     #[test]
     fn hybrid_slots_keep_both_engines_on_the_same_core_class() {
         let topology = smt_topology();
-        let placement = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let placement = plan(&topology, &CpuPlacementPolicy::auto(0)).unwrap();
         let characteristics = characterized(
             &topology,
             &[
@@ -1548,13 +1703,7 @@ mod tests {
     #[test]
     fn dual_numa_allocation_keeps_each_engine_local_and_records_node_asymmetry() {
         let topology = smt_topology();
-        let placement = plan(
-            &topology,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let placement = plan(&topology, &CpuPlacementPolicy::auto(0)).unwrap();
         let characteristics = characterized(
             &topology,
             &[
@@ -1653,9 +1802,7 @@ mod tests {
         let plan = plan_with(
             &topology,
             &characteristics(&topology),
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
+            &CpuPlacementPolicy::auto(0),
         )
         .unwrap();
         let slots = allocate_game_slots(
@@ -1696,14 +1843,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let characteristics = located(&topology, &metadata);
-        let plan = plan_with(
-            &topology,
-            &characteristics,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: 0,
-            },
-        )
-        .unwrap();
+        let plan = plan_with(&topology, &characteristics, &CpuPlacementPolicy::auto(0)).unwrap();
         let slots = allocate_game_slots(
             &plan,
             &characteristics,

@@ -126,7 +126,22 @@ impl SharedFlags<'_> {
         a: &EngineLaunchSpec,
         b: &EngineLaunchSpec,
     ) -> Result<match_runner::MatchExecutionPlan, String> {
-        let placement = resolve_placement(self.placement, self.headroom_cores)?;
+        self.execution_hosting(a, b, &[a, b])
+    }
+
+    /// The same, for slots that host every engine in `hosted` in turn, as a
+    /// tournament's do: the placement policy follows any of them that runs
+    /// more than one thread.
+    pub(crate) fn execution_hosting(
+        &self,
+        a: &EngineLaunchSpec,
+        b: &EngineLaunchSpec,
+        hosted: &[&EngineLaunchSpec],
+    ) -> Result<match_runner::MatchExecutionPlan, String> {
+        let placement = match_runner::placement_for_engines(
+            resolve_placement(self.placement, self.headroom_cores)?,
+            hosted.iter().copied(),
+        );
         match_runner::plan_execution(
             a,
             b,

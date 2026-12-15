@@ -137,7 +137,9 @@ fn main() -> std::io::Result<()> {
         let line = line?;
         let line = line.trim();
         if let Some(log) = command_log.as_mut() {
-            writeln!(log, "{} {line}", std::process::id())?;
+            // One write per line: engines of several slots append to one log,
+            // and a line written in pieces interleaves with another engine's.
+            log.write_all(format!("{} {line}\n", std::process::id()).as_bytes())?;
         }
         match line {
             "uci" => {

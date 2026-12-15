@@ -1751,7 +1751,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 5 | — |
 | 6 | — |
 | 16 | — |
 | 7 | — |
@@ -2427,7 +2426,8 @@ Facts from those phases that still govern new work:
   `θ[b(k)]` in every game at overlap 0, 1, 2 and 5, and a tune killed three
   times and resumed ended as the uninterrupted one. The default stayed 0
   at this step; step 17 changed it.
-- **5 Placement for engines with more than one thread — `I2`.** Rarog
+- **5 Placement for engines with more than one thread — `I2`, DONE
+  2026-12-15.** Rarog
   request 5 (was 12.14). An automatic slot holds both SMT siblings of its
   cores, and Windows packs a four-thread engine onto two or three cores'
   siblings in it (Rarog's 4T/1T ratio read 2.5–2.7 against 4.03
@@ -2436,6 +2436,46 @@ Facts from those phases that still govern new work:
   sibling; the resolved configuration names the policy applied. Tests on
   synthetic topologies; Rarog's 4T/1T ratio near 4 is the field check. 10.9h
   stays deferred.
+
+  Done. `CpuPlacementPolicy::Auto` carries a `SiblingPolicy`; with
+  `one-logical-cpu-per-core` each selected core keeps its lowest-numbered
+  allowed logical CPU, the sibling an explicit sibling-free list names, while
+  the headroom stays whole cores. `placement_for_engines` sets it when any
+  hosted engine's thread option (`is_thread_option`) is set above 1: both
+  engines of a `match`, `sprt` or `calibrate`, every participant of a
+  tournament or gauntlet, and an `spsa` engine planned with a tuned thread
+  count at its maximum, as a tuned Hash already was. Off and explicit lists
+  are unchanged. An engine with the option unset counts as one thread: its
+  default is the engine's, unknown to the harness.
+  - Tests: `placement.rs` on synthetic SMT topologies, shared and disjoint,
+    a restricted allowed set keeping the upper sibling, a host without SMT
+    unchanged, and the policy's serialization; `match_runner.rs` through
+    `plan_execution_on` on a 16-core SMT host for either engine at four
+    threads, a string count, unset and one-thread options, an explicit list
+    kept, and a tournament's participants.
+  - Existing configurations: the policy is written only when it applies
+    (`siblings`, skipped when `all-siblings`), so every one-thread
+    configuration keeps its bytes and hash; the golden dry runs and run
+    directories are unchanged. A multi-thread `auto` run started earlier is
+    refused on resume, as its CPUs change.
+  - This host (5950X, 16 cores, 32 logical CPUs): the dry run of a 1T against
+    4T `match` at `--concurrency 3 --cores-per-game 4 --placement auto`
+    resolves to slots 2,4,6,8 / 16,18,20,22 / 24,26,28,30, RAR-M82's own
+    explicit list; at 1T against 1T to the same cores with both siblings.
+  - Field check here, 2026-12-15, idle host: Rarog `e164-pext-pgo` at one
+    thread against itself at four, Hash 256 each, `10+0.1`, six games,
+    `--concurrency 3 --cores-per-game 4 --placement auto`, seed 101, NPS as
+    each side's nodes over its search time from the PGN comments. This
+    branch, sibling-free: 4T/1T **4.04** (2.80 and 11.34 Mnps). The `master`
+    build at `566cca9`, with siblings: 4.00 (2.92 and 11.66 Mnps), so six
+    games on this binary did not reproduce RAR-M81's packing; the change is
+    read on its placement, and Rarog's longer read in its own harness stays
+    the field check of record.
+  - What an engine receives and every one-thread allocation are unchanged,
+    so the parity matrix has nothing new to compare; the oracle replay is
+    the required suite's statistics fixtures. The `nps --scale-threads`
+    sweep pins whole cores with their siblings on its own path and is not
+    `--placement auto`; it is outside this step.
 - **6 Host load, measured and reported — `R2`, then `I2`.** Rarog requests
   6 and 10, one sampler (was 12.15). The CLI alone knows the run's game
   CPUs and has the per-platform adapters, so the measurement is the CLI's.
@@ -2650,6 +2690,47 @@ Facts from those phases that still govern new work:
   `spsa-defaults` shows the default, and `runs/spsa-overlap.json` pins a
   default tune stopped and resumed. The tests of the synchronous abandon and
   of the wave model name `--overlap 0`.
+- **18 A sibling-free `nps` scaling sweep — `I1`, DONE 2026-12-15.** Found
+  while closing step 5: `nps --scale-threads` pins an N-thread point to N
+  whole physical cores with both SMT siblings, on its own path rather than
+  `--placement auto`, so the operating system may put two of the engine's
+  threads on one core and the speedup measures their placement. The
+  maintainer asked for it at once (2026-12-15). Each point now holds the
+  first N cores of the pool with one logical CPU each, through the same
+  `SiblingPolicy` as step 5 (`scaling_placement_policy`,
+  `scaling_point_cpus`); larger points still extend smaller ones, the pool
+  still included CPU 0 (headroom 0, until step 19), and the report's
+  `pinned_physical_cores` is unchanged. The sweep keeps no run directory,
+  so no resume is affected; its resolved CPUs change, and speedups read
+  before are not comparable, which the changelog says.
+  - Tests: `nps.rs` on an eight-core SMT topology, the 1-, 4- and 8-thread
+    points on CPUs 0, 0–3 and 0–7 and no sibling.
+  - This host's dry run of `--scale-threads 1,2,4,8`: CPUs 0 / 0,2 /
+    0,2,4,6 / 0,2,…,14.
+  - This host, idle, Rarog `e164-pext-pgo`, `--scale-threads 1,4`, Hash
+    256 fixed-total, 20 M nodes, five repetitions over startpos and a
+    middlegame FEN: sibling-free 2.43 and 9.24 Mnps, speedup **3.81**; the
+    `master` build at `566cca9`, with siblings, 2.41 and 9.22 Mnps, 3.83. A
+    lone sweep on an idle host was not packed before either, as step 5's
+    six games were not; the change removes the possibility rather than a
+    loss measured here.
+- **19 The `nps` scaling sweep keeps a free core — `I1`, DONE 2026-12-15.**
+  Found while closing step 18: the sweep planned `auto` with headroom 0, so
+  its one-thread point ran on CPU 0, where Windows services most interrupts
+  and which game placement leaves free. The maintainer asked for it at once
+  (2026-12-15). The sweep takes `--headroom-cores N`, the game commands'
+  flag and default (1, `DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES`), accepted
+  only with `--scale-threads`; the headroom is the lowest-numbered whole
+  cores, as for game slots, and the resolved configuration records
+  `headroom_cores`. A point with more threads than the cores left is
+  refused, the headroom named; `--headroom-cores 0` is step 18's pool.
+  - Tests: `nps.rs` on an eight-core SMT topology, headroom 1 putting the
+    1-, 4- and 7-thread points on cores 1, 1–4 and 1–7, headroom 0 on all
+    eight from core 0.
+  - This host's dry run of `--scale-threads 1,2,4,8`: CPUs 2 / 2,4 /
+    2,4,6,8 / 2,4,…,16; with `--headroom-cores 0`, 0 / 0,2 / … as before;
+    `1,16` refused at 15 cores; `--headroom-cores` without a sweep refused
+    by the parser. The command reference is regenerated.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file

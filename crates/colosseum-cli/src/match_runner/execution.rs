@@ -97,6 +97,7 @@ pub fn plan_execution_on(
     if concurrency == 0 {
         return Err(MatchError::ZeroConcurrency);
     }
+    let placement_policy = placement_for_engines(placement_policy, [engine_a, engine_b]);
     if allocation.cores_per_engine() == 0 {
         return Err(MatchError::ZeroCoresPerEngine);
     }
@@ -185,6 +186,34 @@ pub(super) fn direct_engine_placement(allocation: CpuAllocation) -> EngineCpuPla
         numa_nodes: Vec::new(),
         cache_domains: Vec::new(),
     }
+}
+
+/// The placement policy for slots that host these engines: `auto` keeps one
+/// logical CPU per physical core when any of them runs more than one thread,
+/// and every policy is otherwise returned as it was given.
+pub fn placement_for_engines<'a>(
+    policy: CpuPlacementPolicy,
+    engines: impl IntoIterator<Item = &'a EngineLaunchSpec>,
+) -> CpuPlacementPolicy {
+    if engines.into_iter().any(runs_several_threads) {
+        policy.for_multi_threaded_engines()
+    } else {
+        policy
+    }
+}
+
+/// Whether an engine is configured to search with more than one thread: its
+/// thread-count option, recognised by name, is set above one. An engine whose
+/// thread option is left unset runs at its own default, which the harness
+/// cannot know and counts as one thread.
+pub(crate) fn runs_several_threads(engine: &EngineLaunchSpec) -> bool {
+    engine
+        .options
+        .iter()
+        .filter(|(name, _)| is_thread_option(name))
+        .filter_map(|(_, value)| value.command_value())
+        .filter_map(|value| value.trim().parse::<u64>().ok())
+        .any(|threads| threads > 1)
 }
 
 pub(super) fn configured_hash_mb(engine: &EngineLaunchSpec) -> Option<u64> {

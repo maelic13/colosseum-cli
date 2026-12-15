@@ -126,9 +126,7 @@ fn recorded_topology_corpus_selects_exact_expected_cpu_lists() {
             &topology,
             &allowed,
             &characteristics,
-            &CpuPlacementPolicy::Auto {
-                headroom_physical_cores: fixture.headroom_physical_cores,
-            },
+            &CpuPlacementPolicy::auto(fixture.headroom_physical_cores),
         )
         .unwrap_or_else(|error| panic!("{} planning failed: {error}", fixture.name));
         assert_eq!(

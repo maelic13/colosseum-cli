@@ -6,6 +6,11 @@
 //! abandon plays the fixture engine, which thinks for ten minutes a move, so
 //! it ends only by being abandoned. Which games are synthetic is not part of
 //! a run's identity, so one run directory takes both.
+//!
+//! What is timed is only what the tests claim: that an abandoned run ends long
+//! before the move it abandoned would have, measured from the interrupt. How
+//! long a busy host takes to start the first game is not timed; a run that
+//! ends before any search, or never starts one, fails with its logs.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,9 +26,15 @@ use super::run_spsa_command;
 
 const ITERATIONS: u32 = 6;
 const GAMES_PER_ITERATION: u32 = 4;
-const THINKING_MS: u64 = 600_000;
-/// Far below a move of the fixture and far above what a busy host needs.
-const PROMPTLY: Duration = Duration::from_secs(60);
+const THINKING: Duration = Duration::from_secs(600);
+/// An abandoned run must end before this, measured from the interrupt: a
+/// quarter of the fixture's move, so a run that waited for the move instead of
+/// abandoning it cannot pass, and minutes of margin for a slow host's process
+/// teardown and final writes.
+const ABANDONED_WITHIN: Duration = Duration::from_secs(150);
+/// Not a measurement: how long a run may take to reach its first search before
+/// the test gives up and reports it as hung, with its logs.
+const HANG_GUARD: Duration = Duration::from_secs(600);
 
 /// The fixture engine, in the profile directory this test executable is
 /// somewhere under. Cargo names it to integration tests only, and builds it
@@ -72,7 +83,7 @@ impl Tune {
             "colosseum-cli".to_owned(),
             "spsa".into(),
             path(&fixture()),
-            format!("--engine-arg=--sleep-ms={THINKING_MS}"),
+            format!("--engine-arg=--sleep-ms={}", THINKING.as_millis()),
             format!("--engine-arg=--log-commands={}", path(&self.command_log())),
             "--tune".into(),
             path(&self.root.path().join("tune.toml")),
@@ -100,14 +111,29 @@ impl Tune {
 
     /// Wait until an engine is searching: a game is in flight.
     async fn searching(&self) {
-        let deadline = Instant::now() + PROMPTLY;
-        while !std::fs::read_to_string(self.command_log())
-            .unwrap_or_default()
-            .contains(" go ")
-        {
-            assert!(Instant::now() < deadline, "no engine was sent a search");
+        let searched = |log: String| {
+            log.lines().any(|line| {
+                line.split_once(' ')
+                    .is_some_and(|(_, command)| command.starts_with("go "))
+            })
+        };
+        while !searched(std::fs::read_to_string(self.command_log()).unwrap_or_default()) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+
+    /// What a failure needs to explain itself: the run's own log and every
+    /// command the engines were sent.
+    fn logs(&self, run: &Path) -> String {
+        let read = |path: PathBuf| {
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| format!("<{} unreadable: {error}>", path.display()))
+        };
+        format!(
+            "run.log:\n{}\ncommands.log:\n{}",
+            read(run.join("run.log")),
+            read(self.command_log())
+        )
     }
 }
 
@@ -163,16 +189,31 @@ async fn abandon_after(
     let kept = (1..=committed * GAMES_PER_ITERATION).collect::<Vec<_>>();
     assert_eq!(journalled(&run), kept);
 
-    let interrupted = async {
-        tune.searching().await;
-        interrupt(&cancellation);
-        Instant::now()
+    // The run plays while the test watches for its first search; it is not
+    // timed until the interrupt.
+    let mut play = Box::pin(tune.play(&run, false, cancellation.clone()));
+    tokio::select! {
+        code = &mut play => panic!(
+            "the run ended with {code:?} before any engine was sent a search\n{}",
+            tune.logs(&run)
+        ),
+        reached = tokio::time::timeout(HANG_GUARD, tune.searching()) => {
+            if reached.is_err() {
+                panic!(
+                    "no engine was sent a search within {HANG_GUARD:?}: the run hung\n{}",
+                    tune.logs(&run)
+                );
+            }
+        }
+    }
+    interrupt(&cancellation);
+    let since = Instant::now();
+    let Ok(code) = tokio::time::timeout(ABANDONED_WITHIN, play).await else {
+        panic!(
+            "the run did not end within {ABANDONED_WITHIN:?} of the interrupt: it waited for its mini-match\n{}",
+            tune.logs(&run)
+        );
     };
-    let (code, since) = tokio::time::timeout(2 * PROMPTLY, async {
-        tokio::join!(tune.play(&run, false, cancellation.clone()), interrupted)
-    })
-    .await
-    .expect("the run waited for its mini-match");
     let took = since.elapsed();
 
     assert_eq!(code, ExitCode::from(CANCELLED_EXIT_CODE));
@@ -212,7 +253,7 @@ async fn the_end_of_the_grace_period_abandons_the_mini_match() {
     let grace = Duration::from_secs(1);
     let took = abandon_after(2, Cancellation::new(grace), Cancellation::request_stop).await;
     assert!(
-        took >= grace.mul_f64(0.9) && took < PROMPTLY,
+        took >= grace.mul_f64(0.9),
         "the run ended {took:?} after the interrupt, with a grace period of {grace:?}"
     );
 }
@@ -223,9 +264,11 @@ async fn a_second_interrupt_abandons_the_mini_match_at_once() {
         cancellation.request_stop();
         cancellation.request_abandon();
     };
-    let took = abandon_after(2, Cancellation::new(10 * PROMPTLY), interrupt_twice).await;
+    // A grace period longer than the fixture's move: ending within
+    // `ABANDONED_WITHIN` shows the second interrupt waited for neither.
+    let took = abandon_after(2, Cancellation::new(2 * THINKING), interrupt_twice).await;
     assert!(
-        took < PROMPTLY,
+        took < ABANDONED_WITHIN,
         "the run ended {took:?} after the interrupt"
     );
 }
@@ -234,10 +277,10 @@ async fn a_second_interrupt_abandons_the_mini_match_at_once() {
 /// run is cancelled and resumable all the same.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_first_mini_match_is_abandoned_like_any_other() {
-    let cancellation = Cancellation::new(10 * PROMPTLY);
+    let cancellation = Cancellation::new(2 * THINKING);
     let took = abandon_after(0, cancellation, Cancellation::request_abandon).await;
     assert!(
-        took < PROMPTLY,
+        took < ABANDONED_WITHIN,
         "the run ended {took:?} after the interrupt"
     );
 }

@@ -588,9 +588,7 @@ pub(crate) fn resolve_placement(
 ) -> Result<CpuPlacementPolicy, String> {
     match value {
         "off" => Ok(CpuPlacementPolicy::Off),
-        "auto" => Ok(CpuPlacementPolicy::Auto {
-            headroom_physical_cores: headroom_cores,
-        }),
+        "auto" => Ok(CpuPlacementPolicy::auto(headroom_cores)),
         explicit => parse_cpu_list(explicit)
             .map(|cpus| CpuPlacementPolicy::Explicit { cpus })
             .map_err(|error| error.to_string()),

@@ -102,6 +102,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one started without resumes as before
 
 ### Changed
+- `--placement auto` gives engines that run more than one thread one logical
+  CPU per physical core. When any engine of a run has its thread option
+  (`Threads` and the like) set above 1, each slot holds the lowest-numbered
+  logical CPU of each of its cores and no SMT sibling, so the operating
+  system can no longer put two of an engine's threads on one core: a
+  four-thread engine read 2.5–2.7 times its one-thread speed in a slot with
+  siblings and about 4 without. Give the slot as many cores as threads with
+  `--cores-per-game` or `--cores-per-engine`. The resolved configuration says
+  `"siblings": "one-logical-cpu-per-core"` in its placement policy when the
+  rule applies; one-thread runs, explicit CPU lists and `--placement off` are
+  unchanged, and so are their configurations. An interrupted run with a
+  multi-thread engine under `auto`, started by an earlier version, is
+  refused on resume; start it again
+- `nps --scale-threads` pins each point to one logical CPU per physical
+  core, with no SMT sibling: its N-thread point holds N logical CPUs where it
+  held N whole cores with their siblings, so the engine's threads cannot
+  share a core and the speedup measures the engine rather than where its
+  threads were put. Speedups read before are not comparable with new ones
+- `nps --scale-threads` leaves one whole physical core free, as game
+  placement does, so CPU 0 is no longer measured: the sweep's points start
+  at core 1, and a 16-core host sweeps up to 15 threads. `--headroom-cores N`
+  sets how many cores are left free; `--headroom-cores 0` restores every
+  core
 - The PGN `TimeControl` tag has the standard form, in seconds: `3+0.03`
   where it was `white 3000ms+30ms; black 3000ms+30ms`. A fixed time per move
   is `0.1/move`, and fixed nodes or depth are `-`, with the depth in the new
