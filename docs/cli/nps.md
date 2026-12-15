@@ -54,7 +54,11 @@ explicit: Colosseum does not guess a non-standard engine control. Every point
 sets that advertised option to the requested count and pins the process to the
 same number of physical cores, one logical CPU of each and no SMT sibling, so
 no two of the engine's threads share a core; larger points use a stable prefix
-of the same detected core pool. A sweep refuses to run when exact SMT sibling identity,
+of the same detected core pool. The pool leaves one whole physical core free
+for the harness and the operating system, the lowest-numbered, so CPU 0 is
+never measured; `--headroom-cores N` changes how many, and
+`--headroom-cores 0` measures on every core. A point with more threads than
+the pool has cores is refused. A sweep refuses to run when exact SMT sibling identity,
 the allowed CPU set, hard affinity, or CPU-class/NUMA evidence is unavailable.
 
 Hash policy must be interpretable across points:

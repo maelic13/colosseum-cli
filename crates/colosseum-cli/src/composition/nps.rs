@@ -70,6 +70,14 @@ pub(crate) struct NpsCommand {
     /// Advertised UCI spin option controlling engine search threads.
     #[arg(long, requires = "scale_threads")]
     pub(crate) threads_option: Option<String>,
+    /// Whole physical cores a scaling sweep leaves free for the harness and
+    /// the operating system, counted from the lowest-numbered.
+    #[arg(
+        long,
+        requires = "scale_threads",
+        default_value_t = colosseum_engine::DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES
+    )]
+    pub(crate) headroom_cores: usize,
     /// Hash allocation rule used by a scaling sweep.
     #[arg(long, value_enum, default_value_t = NpsHashPolicyArg::FixedTotal)]
     pub(crate) hash_policy: NpsHashPolicyArg,
@@ -379,7 +387,7 @@ pub(crate) async fn run_nps_scaling(
         &topology,
         &allowed,
         &characteristics,
-        &scaling_placement_policy(),
+        &scaling_placement_policy(command.headroom_cores),
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -393,9 +401,10 @@ pub(crate) async fn run_nps_scaling(
     };
     if threads.last().copied().unwrap_or(0) as usize > cores.len() {
         eprintln!(
-            "configuration error: requested {} threads but only {} allowed physical cores are available",
+            "configuration error: requested {} threads but only {} allowed physical cores are available after --headroom-cores {}",
             threads.last().copied().unwrap_or(0),
-            cores.len()
+            cores.len(),
+            command.headroom_cores
         );
         return ExitCode::from(2);
     }
@@ -507,6 +516,7 @@ pub(crate) async fn run_nps_scaling(
             "hash_policy": hash_policy,
             "threads_option": threads_option,
             "hash_option": command.hash_option,
+            "headroom_cores": command.headroom_cores,
             "jobs": jobs,
             "topology": topology,
             "characteristics": characteristics,
@@ -597,13 +607,16 @@ pub(crate) async fn run_nps_scaling(
     ExitCode::SUCCESS
 }
 
-/// The placement a scaling sweep divides between its points: every allowed
-/// physical core, one logical CPU of each and no SMT sibling. An engine's
-/// threads beside each other's siblings do only part of a core's work each,
-/// so a point holding both siblings of its cores would measure where the
-/// operating system put the threads, not how the engine scales.
-pub(crate) fn scaling_placement_policy() -> CpuPlacementPolicy {
-    CpuPlacementPolicy::auto(0).for_multi_threaded_engines()
+/// The placement a scaling sweep divides between its points: the allowed
+/// physical cores but `headroom` whole ones, one logical CPU of each and no
+/// SMT sibling. An engine's threads beside each other's siblings do only part
+/// of a core's work each, so a point holding both siblings of its cores would
+/// measure where the operating system put the threads, not how the engine
+/// scales. The headroom is the lowest-numbered cores, as for game slots, so
+/// CPU 0, where the operating system services most interrupts, is never a
+/// measured CPU by default.
+pub(crate) fn scaling_placement_policy(headroom: usize) -> CpuPlacementPolicy {
+    CpuPlacementPolicy::auto(headroom).for_multi_threaded_engines()
 }
 
 /// The logical CPUs of one point: the first `threads` cores of the sweep's
@@ -737,10 +750,10 @@ mod tests {
     };
 
     /// Each point of a sweep on an SMT host holds one logical CPU per
-    /// physical core, as many as its threads, and larger points extend the
-    /// smaller ones.
+    /// physical core, as many as its threads, off the headroom core, and
+    /// larger points extend the smaller ones.
     #[test]
-    fn a_scaling_point_holds_one_logical_cpu_per_core_and_no_sibling() {
+    fn a_scaling_point_holds_one_logical_cpu_per_core_off_the_headroom() {
         // Core `i` owns CPUs `i` and `i + 8`.
         let topology = CpuTopology {
             source: TopologySource::LinuxThreadSiblingsList,
@@ -763,7 +776,7 @@ mod tests {
             &topology,
             &allowed,
             &characteristics,
-            &scaling_placement_policy(),
+            &scaling_placement_policy(1),
         )
         .unwrap() else {
             panic!("a sweep plans whole physical cores");
@@ -774,8 +787,28 @@ mod tests {
                 .map(|cpu| cpu.number)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(numbers(1), vec![0]);
-        assert_eq!(numbers(4), vec![0, 1, 2, 3]);
-        assert_eq!(numbers(8), (0..8).collect::<Vec<_>>());
+        // Core 0, CPUs 0 and 8, is the headroom and is never measured.
+        assert_eq!(cores.len(), 7);
+        assert_eq!(numbers(1), vec![1]);
+        assert_eq!(numbers(4), vec![1, 2, 3, 4]);
+        assert_eq!(numbers(7), (1..8).collect::<Vec<_>>());
+
+        // No headroom gives the sweep every core again, CPU 0 first.
+        let CpuPlacementPlan::WholePhysicalCores { cores, .. } = plan_cpu_placement(
+            &topology,
+            &allowed,
+            &characteristics,
+            &scaling_placement_policy(0),
+        )
+        .unwrap() else {
+            panic!("a sweep plans whole physical cores");
+        };
+        assert_eq!(
+            scaling_point_cpus(&cores, 8)
+                .iter()
+                .map(|cpu| cpu.number)
+                .collect::<Vec<_>>(),
+            (0..8).collect::<Vec<_>>()
+        );
     }
 }

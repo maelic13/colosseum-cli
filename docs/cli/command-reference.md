@@ -1084,6 +1084,11 @@ Options:
       --threads-option <THREADS_OPTION>
           Advertised UCI spin option controlling engine search threads
 
+      --headroom-cores <HEADROOM_CORES>
+          Whole physical cores a scaling sweep leaves free for the harness and the operating system, counted from the lowest-numbered
+
+          [default: 1]
+
       --hash-policy <HASH_POLICY>
           Hash allocation rule used by a scaling sweep
 

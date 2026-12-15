@@ -2699,7 +2699,7 @@ Facts from those phases that still govern new work:
   first N cores of the pool with one logical CPU each, through the same
   `SiblingPolicy` as step 5 (`scaling_placement_policy`,
   `scaling_point_cpus`); larger points still extend smaller ones, the pool
-  still includes CPU 0 (headroom 0, as before), and the report's
+  still included CPU 0 (headroom 0, until step 19), and the report's
   `pinned_physical_cores` is unchanged. The sweep keeps no run directory,
   so no resume is affected; its resolved CPUs change, and speedups read
   before are not comparable, which the changelog says.
@@ -2714,6 +2714,23 @@ Facts from those phases that still govern new work:
     lone sweep on an idle host was not packed before either, as step 5's
     six games were not; the change removes the possibility rather than a
     loss measured here.
+- **19 The `nps` scaling sweep keeps a free core — `I1`, DONE 2026-12-15.**
+  Found while closing step 18: the sweep planned `auto` with headroom 0, so
+  its one-thread point ran on CPU 0, where Windows services most interrupts
+  and which game placement leaves free. The maintainer asked for it at once
+  (2026-12-15). The sweep takes `--headroom-cores N`, the game commands'
+  flag and default (1, `DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES`), accepted
+  only with `--scale-threads`; the headroom is the lowest-numbered whole
+  cores, as for game slots, and the resolved configuration records
+  `headroom_cores`. A point with more threads than the cores left is
+  refused, the headroom named; `--headroom-cores 0` is step 18's pool.
+  - Tests: `nps.rs` on an eight-core SMT topology, headroom 1 putting the
+    1-, 4- and 7-thread points on cores 1, 1–4 and 1–7, headroom 0 on all
+    eight from core 0.
+  - This host's dry run of `--scale-threads 1,2,4,8`: CPUs 2 / 2,4 /
+    2,4,6,8 / 2,4,…,16; with `--headroom-cores 0`, 0 / 0,2 / … as before;
+    `1,16` refused at 15 cores; `--headroom-cores` without a sweep refused
+    by the parser. The command reference is regenerated.
 
 **Exit criterion for each:** its tests pass, the command reference is
 regenerated, `CHANGELOG.md` Unreleased names each change, and the run-file

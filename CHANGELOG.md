@@ -120,6 +120,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   held N whole cores with their siblings, so the engine's threads cannot
   share a core and the speedup measures the engine rather than where its
   threads were put. Speedups read before are not comparable with new ones
+- `nps --scale-threads` leaves one whole physical core free, as game
+  placement does, so CPU 0 is no longer measured: the sweep's points start
+  at core 1, and a 16-core host sweeps up to 15 threads. `--headroom-cores N`
+  sets how many cores are left free; `--headroom-cores 0` restores every
+  core
 - The PGN `TimeControl` tag has the standard form, in seconds: `3+0.03`
   where it was `white 3000ms+30ms; black 3000ms+30ms`. A fixed time per move
   is `0.1/move`, and fixed nodes or depth are `-`, with the depth in the new
