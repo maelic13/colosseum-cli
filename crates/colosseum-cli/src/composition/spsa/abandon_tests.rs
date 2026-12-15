@@ -111,10 +111,13 @@ impl Tune {
 
     /// Wait until an engine is searching: a game is in flight.
     async fn searching(&self) {
-        while !std::fs::read_to_string(self.command_log())
-            .unwrap_or_default()
-            .contains(" go ")
-        {
+        let searched = |log: String| {
+            log.lines().any(|line| {
+                line.split_once(' ')
+                    .is_some_and(|(_, command)| command.starts_with("go "))
+            })
+        };
+        while !searched(std::fs::read_to_string(self.command_log()).unwrap_or_default()) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }

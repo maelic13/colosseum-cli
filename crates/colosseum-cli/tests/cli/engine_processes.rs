@@ -326,3 +326,56 @@ fn a_tournament_slot_hands_each_participant_its_own_kept_engine() {
     // one out between its two, so at most four processes in all.
     assert!(started <= 4, "{started} processes for 12 engine-games");
 }
+
+/// Engines of several slots log to one file, and tests read that log to know
+/// what each engine was sent; a line written in pieces would interleave with
+/// another engine's and hide a command. Every line must stay whole.
+#[test]
+fn engines_logging_to_one_file_keep_every_line_whole() {
+    use std::io::Write;
+    const ENGINES: usize = 6;
+    const COMMANDS: usize = 400;
+    let root = tempfile::tempdir().unwrap();
+    let log = root.path().join("commands.log");
+    let fixture = Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
+    let mut engines = (0..ENGINES)
+        .map(|_| {
+            std::process::Command::new(fixture)
+                .arg(format!("--log-commands={}", log.display()))
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    // Every engine is sent all its commands at once, so they log together.
+    let script = format!(
+        "{}quit\n",
+        "position startpos moves e2e4\n".repeat(COMMANDS)
+    );
+    for engine in &mut engines {
+        engine
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(script.as_bytes())
+            .unwrap();
+    }
+    let pids = engines
+        .iter_mut()
+        .map(|engine| {
+            assert!(engine.wait().unwrap().success());
+            engine.id().to_string()
+        })
+        .collect::<Vec<_>>();
+    let text = std::fs::read_to_string(&log).unwrap();
+    for line in text.lines() {
+        let (pid, command) = line.split_once(' ').unwrap_or(("", line));
+        assert!(
+            pids.iter().any(|known| known == pid)
+                && (command == "position startpos moves e2e4" || command == "quit"),
+            "a broken log line: {line:?}"
+        );
+    }
+    assert_eq!(text.lines().count(), ENGINES * (COMMANDS + 1));
+}
