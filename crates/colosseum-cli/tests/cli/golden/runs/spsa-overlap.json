@@ -992,7 +992,7 @@
             "mode": "startpos",
             "warning": "no opening book: every game starts from startpos; opening diversity is absent"
           },
-          "pgn_annotation_writer": "colosseum-move-comment/3",
+          "pgn_annotation_writer": "colosseum-move-comment/4",
           "ponder": false,
           "progress": {
             "every": 1,
@@ -2428,7 +2428,7 @@
             "mode": "startpos",
             "warning": "no opening book: every game starts from startpos; opening diversity is absent"
           },
-          "pgn_annotation_writer": "colosseum-move-comment/3",
+          "pgn_annotation_writer": "colosseum-move-comment/4",
           "ponder": false,
           "progress": {
             "every": 1,
