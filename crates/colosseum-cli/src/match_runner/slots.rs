@@ -89,7 +89,10 @@ pub(crate) struct Slots<'a> {
 /// The loop ends when nothing is in flight and nothing is to be launched,
 /// or when the cancellation abandons the units in flight: one cancellation
 /// path, which gives them their bounded grace before aborting them. Whether a
-/// stop still launches units is `next`'s to say.
+/// stop still launches units is `next`'s to say. An error from `next`, from
+/// `done` or from a worker ends it too. However it ends, no unit's work
+/// outlives the call: the units still in flight are aborted and waited for,
+/// so their engine processes have been ended when it returns.
 pub(crate) async fn run_on_slots<S, U, O, E, F>(
     state: &mut S,
     slots: Slots<'_>,
@@ -110,8 +113,13 @@ where
     let mut workers = tokio::task::JoinSet::new();
     loop {
         while workers.len() < concurrency {
-            let Some(unit) = next(state)? else {
-                break;
+            let unit = match next(state) {
+                Ok(Some(unit)) => unit,
+                Ok(None) => break,
+                Err(error) => {
+                    end_in_flight(&mut workers).await;
+                    return Err(error);
+                }
             };
             let position = pool
                 .take()
@@ -126,17 +134,35 @@ where
         let joined = tokio::select! {
             joined = workers.join_next() => joined,
             () = abandon.abandon() => {
-                workers.abort_all();
+                end_in_flight(&mut workers).await;
                 return Ok(SlotsEnded::Abandoned);
             }
         };
         let Some(joined) = joined else {
             return Ok(SlotsEnded::Drained);
         };
-        let (position, output) = joined.map_err(&worker_failed)?;
+        let (position, output) = match joined {
+            Ok(joined) => joined,
+            Err(error) => {
+                end_in_flight(&mut workers).await;
+                return Err(worker_failed(error));
+            }
+        };
         pool.give_back(position);
-        done(state, output)?;
+        if let Err(error) = done(state, output) {
+            end_in_flight(&mut workers).await;
+            return Err(error);
+        }
     }
+}
+
+/// Abort the units in flight and wait until each is gone. A unit's future is
+/// dropped when it is aborted, and with it the engine processes it holds,
+/// which are killed on drop; waiting for the aborts means that has happened
+/// before the loop returns, not at some later point of the runtime's choosing.
+async fn end_in_flight<T: 'static>(workers: &mut tokio::task::JoinSet<T>) {
+    workers.abort_all();
+    while workers.join_next().await.is_some() {}
 }
 
 /// Microseconds since the Unix epoch, anchored once per process to the wall
