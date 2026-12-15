@@ -270,9 +270,70 @@ Owed on a real machine, maintainer-run, before the step closes:
    `spsa history --csv` equals the 0.5.0 build's byte for byte, and its
    `spsa read --json` agrees.
 
-Offered, not required: continuing two copies of that tune from its stop,
-one synchronous and one converted to `--overlap 1`, for the same number of
-iterations. It shows the mode on a real surface at a real state (its fill,
-its faults, its reads); it cannot rank the two tunes, since a coordinate's
-floor at that length is several Elo and the study's largest difference is a
-hundredth of one. Ranking is item (ad)'s recovery test.
+## Results (2026-12-15)
+
+The implementation is commits `52854dd` to `3625b5b` on
+`spsa-without-barrier`. Items 1 to 5 are in the suite (PLAN, step 4,
+*Implementation evidence*). The review repeated them from outside the code
+and ran items 6 and 7.
+
+- **The arms, from outside.** A scripted UCI engine that logs every option
+  value it is sent, and whose results depend only on those values, played
+  tunes of 240 games on 4 slots at overlap 0, 1, 2 and 5. Every game's two
+  engines had been sent exactly the rounded arms on `θ[b(k)]`, with the
+  centres taken from `spsa history`. Where the newest centre would give
+  other arms (13, 31 and 35 iterations of 40) no game had them. Every
+  update's size equals `c r |D|`, with `D` recounted from the journal, to
+  1e-13.
+- **A hard kill.** Three kills of the process in one tune, at overlap 1 and
+  at overlap 2, each resumed: the finished tune's centres and scores equal
+  the uninterrupted tune's, the journal holds 240 games in order, once
+  each, and no engine process is left.
+- **Synchronous identity.** The same synchronous tune from this build and
+  from `master` at `0cba703`: the configuration hash, the resolved
+  configuration, the result, the tuned options and the schedule are
+  byte-identical; the journal and the PGN differ only in clock and slot
+  fields, as two runs of `master` do. A run stopped by `master` and resumed
+  by this build ends as `master`'s uninterrupted one.
+- **Abandoning.** With Ethereal 14.40, eight slots and overlap 3, a stop
+  whose grace period is one second returned 1.05 s after it was asked, up
+  to sixteen engine processes searching at the time, and left none.
+- **Item 7, a real journal.** On a copy of Rarog's RAR-S149 run directory
+  (CLI 0.5.0, 1,529 iterations, 159 knobs, 45,870 games), `spsa history
+  --csv` from this build equals the 0.5.0 build's byte for byte; `spsa
+  status`, `spsa read` and `spsa history` equal `master`'s, text and JSON;
+  the read's integrity line finds the checkpoint's centres exactly; no file
+  of the copy changed. A 0.5.0 run directory from an EPD book does not
+  resume under `master` or under this build, which resolve the same
+  configuration: `openings.move_counters`, added with the book's move
+  counters, is the one difference from 0.5.0's, and the changelog says so.
+  The continuation of two copies of that tune, offered here before, is
+  therefore not possible and is withdrawn.
+- **Item 6, the check.** Rarog's `e17fit` tune binary, surface, book and run
+  file, read in place; 15 slots, `3+0.03`, margin 20 ms, 30 games an
+  iteration, 17 iterations, seed 1530; the release build; four runs
+  alternated, each in a new directory outside that repository; the host idle
+  but for the desktop application this session ran in (0 to 22% of one
+  processor's time in bursts). Figures from `tools/spsa_slot_fill.py`,
+  first game's start to last game's end:
+
+  | Run | Overlap | Games an hour | Slot fill | Whole process, s |
+  |---|---|---|---|---|
+  | 1 | 0 | 4,502 | 0.790 | 408.4 |
+  | 2 | 1 | 5,601 | 0.970 | 328.3 |
+  | 3 | 0 | 4,679 | 0.807 | 393.0 |
+  | 4 | 1 | 5,749 | 0.983 | 319.9 |
+
+  Overlap 1 over the synchronous run before it: 1.244 and 1.229. No fault
+  and no time loss in 2,040 games. Slot fill is above 95% in both overlapped
+  runs. Against RAR-M88's 4,864 games an hour, measured on another tune
+  binary, the two read 1.152 and 1.182 by game spans; by a stopwatch round
+  the whole process, as RAR-M88 timed it, 1.150 and 1.180 (5,592 and 5,739
+  against 5,594), so the first run sits on that line and the second clears
+  it. The like-for-like reading is the alternated one, and it is the 1.24
+  RAR-M88 said was available.
+
+Item (ad)'s recovery tune in both modes, gated by `sprt --apply`, is still
+owed before the default may change. Ranking two real tunes is its job: a
+coordinate's floor at these lengths is several Elo and the study's largest
+difference is a hundredth of one.

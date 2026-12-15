@@ -1749,13 +1749,12 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 4 | — |
 | 5 | — |
 | 6 | — |
 | 16 | — |
 | 7 | — |
 | 8 | the maintainer wanting the platforms |
-| 9 | steps 4–8 and 16, and the maintainer's release |
+| 9 | steps 5–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
 
@@ -2327,7 +2326,7 @@ Facts from those phases that still govern new work:
     old tag and needs the new form before it reads a 0.6.0 PGN. Its
     `loss_by_cell.py` and Rarog's `loss_table.py` read both forms, but not
     sides with different controls.
-- **4 SPSA without an iteration barrier — `R3`, then `I2`.** Rarog request 1
+- **4 SPSA without an iteration barrier — `R3`, then `I2`, DONE 2026-12-15.** Rarog request 1
   (was 12.13). Reopens 10.9t
   ([record](docs/architecture/phase-10-record.md), item (ad)) on Rarog's
   evidence (RAR-M88): tunes filled 80% of their slots against 98% for
@@ -2407,6 +2406,24 @@ Facts from those phases that still govern new work:
   0.976 at overlap 1, and each run's replay of its own spans under its own
   rule gives 0.724 and 0.978: the driver launches as the rule the study
   replayed.
+
+  **Exit evidence (2026-12-15, the review and items 6 and 7;
+  [results](docs/architecture/spsa-overlap-decision.md)):** on Rarog's
+  prepared `e17fit` tune (15 slots, `3+0.03`, 30 games an iteration, 510
+  games a run, four runs alternated) overlap 1 filled 97.0% and 98.3% of its
+  slots against 79.0% and 80.7%, and played 5,601 and 5,749 games an hour
+  against 4,502 and 4,679: 1.244 and 1.229 times the synchronous run before
+  it, with no fault and no time loss in 2,040 games. Against RAR-M88's
+  4,864, measured on another binary, that is 1.152 and 1.182 by game spans,
+  and 1.150 and 1.180 by a stopwatch round the whole process: the first run
+  on the 1.15 line, the second past it. A synchronous tune from this build
+  equals `master`'s in its configuration hash and every artifact but clock
+  and slot fields, and on a copy of a recorded 0.5.0 tune of 1,529
+  iterations `spsa history --csv` equals the 0.5.0 build's byte for byte.
+  From outside the code, a logging engine was sent exactly the arms on
+  `θ[b(k)]` in every game at overlap 0, 1, 2 and 5, and a tune killed three
+  times and resumed ended as the uninterrupted one. The default stays 0
+  until item (ad)'s recovery tune.
 - **5 Placement for engines with more than one thread — `I2`.** Rarog
   request 5 (was 12.14). An automatic slot holds both SMT siblings of its
   cores, and Windows packs a four-thread engine onto two or three cores'
