@@ -45,7 +45,7 @@ pub use openings::{
 pub use pgn::GamePairIdentity;
 pub use placement::{
     CpuPlacementError, CpuPlacementPlan, CpuPlacementPolicy, DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES,
-    EngineCpuPlacement, GameSlotCpuAllocation, PlacementAsymmetry, SlotAllocation,
+    EngineCpuPlacement, GameSlotCpuAllocation, PlacementAsymmetry, SiblingPolicy, SlotAllocation,
     allocate_game_slots, plan_cpu_placement,
 };
 #[cfg(feature = "runner")]

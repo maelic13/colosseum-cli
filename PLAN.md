@@ -1751,7 +1751,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 5 | — |
 | 6 | — |
 | 16 | — |
 | 7 | — |
@@ -2427,7 +2426,8 @@ Facts from those phases that still govern new work:
   `θ[b(k)]` in every game at overlap 0, 1, 2 and 5, and a tune killed three
   times and resumed ended as the uninterrupted one. The default stayed 0
   at this step; step 17 changed it.
-- **5 Placement for engines with more than one thread — `I2`.** Rarog
+- **5 Placement for engines with more than one thread — `I2`, DONE
+  2026-12-15.** Rarog
   request 5 (was 12.14). An automatic slot holds both SMT siblings of its
   cores, and Windows packs a four-thread engine onto two or three cores'
   siblings in it (Rarog's 4T/1T ratio read 2.5–2.7 against 4.03
@@ -2436,6 +2436,46 @@ Facts from those phases that still govern new work:
   sibling; the resolved configuration names the policy applied. Tests on
   synthetic topologies; Rarog's 4T/1T ratio near 4 is the field check. 10.9h
   stays deferred.
+
+  Done. `CpuPlacementPolicy::Auto` carries a `SiblingPolicy`; with
+  `one-logical-cpu-per-core` each selected core keeps its lowest-numbered
+  allowed logical CPU, the sibling an explicit sibling-free list names, while
+  the headroom stays whole cores. `placement_for_engines` sets it when any
+  hosted engine's thread option (`is_thread_option`) is set above 1: both
+  engines of a `match`, `sprt` or `calibrate`, every participant of a
+  tournament or gauntlet, and an `spsa` engine planned with a tuned thread
+  count at its maximum, as a tuned Hash already was. Off and explicit lists
+  are unchanged. An engine with the option unset counts as one thread: its
+  default is the engine's, unknown to the harness.
+  - Tests: `placement.rs` on synthetic SMT topologies, shared and disjoint,
+    a restricted allowed set keeping the upper sibling, a host without SMT
+    unchanged, and the policy's serialization; `match_runner.rs` through
+    `plan_execution_on` on a 16-core SMT host for either engine at four
+    threads, a string count, unset and one-thread options, an explicit list
+    kept, and a tournament's participants.
+  - Existing configurations: the policy is written only when it applies
+    (`siblings`, skipped when `all-siblings`), so every one-thread
+    configuration keeps its bytes and hash; the golden dry runs and run
+    directories are unchanged. A multi-thread `auto` run started earlier is
+    refused on resume, as its CPUs change.
+  - This host (5950X, 16 cores, 32 logical CPUs): the dry run of a 1T against
+    4T `match` at `--concurrency 3 --cores-per-game 4 --placement auto`
+    resolves to slots 2,4,6,8 / 16,18,20,22 / 24,26,28,30, RAR-M82's own
+    explicit list; at 1T against 1T to the same cores with both siblings.
+  - Field check here, 2026-12-15, idle host: Rarog `e164-pext-pgo` at one
+    thread against itself at four, Hash 256 each, `10+0.1`, six games,
+    `--concurrency 3 --cores-per-game 4 --placement auto`, seed 101, NPS as
+    each side's nodes over its search time from the PGN comments. This
+    branch, sibling-free: 4T/1T **4.04** (2.80 and 11.34 Mnps). The `master`
+    build at `566cca9`, with siblings: 4.00 (2.92 and 11.66 Mnps), so six
+    games on this binary did not reproduce RAR-M81's packing; the change is
+    read on its placement, and Rarog's longer read in its own harness stays
+    the field check of record.
+  - What an engine receives and every one-thread allocation are unchanged,
+    so the parity matrix has nothing new to compare; the oracle replay is
+    the required suite's statistics fixtures. The `nps --scale-threads`
+    sweep pins whole cores with their siblings on its own path and is not
+    `--placement auto`; it is outside this step.
 - **6 Host load, measured and reported — `R2`, then `I2`.** Rarog requests
   6 and 10, one sampler (was 12.15). The CLI alone knows the run's game
   CPUs and has the per-platform adapters, so the measurement is the CLI's.

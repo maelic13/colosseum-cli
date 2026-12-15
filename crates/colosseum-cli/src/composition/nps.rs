@@ -379,9 +379,7 @@ pub(crate) async fn run_nps_scaling(
         &topology,
         &allowed,
         &characteristics,
-        &CpuPlacementPolicy::Auto {
-            headroom_physical_cores: 0,
-        },
+        &CpuPlacementPolicy::auto(0),
     ) {
         Ok(value) => value,
         Err(error) => {

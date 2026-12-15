@@ -679,8 +679,12 @@ pub(super) fn prepare_spsa(
     configure_ponder(&mut engine, conditions.ponder)?;
     let adjudication = shared.adjudication();
     let mut planning_engine = engine.clone();
+    // A tuned Hash is planned at its largest value, and a tuned thread count
+    // the same way: an arm may play at it, so the slots must suit it.
     for parameter in &tune.parameters {
-        if colosseum_core::is_hash_option(&parameter.name) {
+        if colosseum_core::is_hash_option(&parameter.name)
+            || colosseum_core::is_thread_option(&parameter.name)
+        {
             planning_engine.options.insert(
                 parameter.name.clone(),
                 colosseum_application::UciOptionValue::Spin(parameter.max),

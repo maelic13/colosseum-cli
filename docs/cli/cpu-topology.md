@@ -58,7 +58,7 @@ The placement-policy resolver has three modes:
 
 | Mode | Selection |
 |---|---|
-| `auto` | Physical cores from the allowed set, highest-performance class only where classes differ, leaving one whole physical core free by default; the headroom is configurable |
+| `auto` | Physical cores from the allowed set, highest-performance class only where classes differ, leaving one whole physical core free by default; the headroom is configurable. Each core carries all its SMT siblings, or one logical CPU when an engine runs more than one thread |
 | `off` | No CPU selection or affinity request |
 | explicit CPU list | Exactly the named group-qualified logical CPU identities |
 
@@ -90,15 +90,34 @@ unreported in the run record. An explicit CPU list is always accepted; it is
 your statement about the machine rather than the tool's inference.
 
 `auto` counts cores only after applying the allowed set and keeps every allowed
-SMT sibling belonging to a selected core. Explicit lists are canonicalized and
+SMT sibling belonging to a selected core, except for engines that run more
+than one thread (below). Explicit lists are canonicalized and
 validated against both the discovered and allowed logical identities, but may
 intentionally name part of a physical core. Both modes require the exact
 sibling map; on macOS they therefore report that the selection cannot yet be
 resolved rather than guessing CPU identities. `off` remains available without
 a sibling map or allowed-set identity.
 
+**Engines with more than one thread.** When any engine of a run is set to
+search with more than one thread, `auto` gives every slot one logical CPU per
+physical core and no SMT sibling: the lowest-numbered allowed logical CPU of
+each core. A slot holding both siblings of its cores lets the operating
+system put two of an engine's threads on one core, and a thread beside a busy
+sibling does only part of its core's work, so a four-thread engine on four
+cores' siblings searches well short of four times as fast as on one. An engine
+counts as running more than one thread when its thread-count option
+(`Threads`, `Cores`, `MaxThreads` and the other names Colosseum recognises) is
+set above 1; an engine whose option is left unset runs at its own default and
+counts as one thread. A tournament applies the rule when any participant runs
+more than one thread, and an SPSA tune when the engine does or a tuned thread
+count can exceed 1. Give the slot as many cores as the engine has threads,
+with `--cores-per-game` or `--cores-per-engine`. The headroom stays whole
+cores with all their siblings, an explicit CPU list is used exactly as given,
+and the resolved configuration names the rule when it applies, as
+`"siblings": "one-logical-cpu-per-core"` in the placement policy.
+
 The selected pool is divided into disjoint concurrent game slots, and each
-slot's cores carry every available SMT sibling belonging to them. How a slot's
+slot's cores carry the logical CPUs `auto` kept for them. How a slot's
 cores are divided between its two engines is the allocation mode:
 
 | Mode | Flag | Cores a slot consumes |
@@ -134,9 +153,10 @@ mutually exclusive. It is required with `--ponder`, and a shared request with
 `--ponder` is refused: a pondering engine searches on its opponent's time, so
 both engines of a game can run at once and cannot share a core.
 
-Either way the allocation is independent of the engine's UCI worker-thread
-option: changing `Threads` never changes `cores-per-game` or
-`cores-per-engine`, or vice versa. A request that does not fit the pool is
+Either way the number of cores is independent of the engine's UCI
+worker-thread option: changing `Threads` never changes `cores-per-game` or
+`cores-per-engine`, or vice versa; it only decides whether `auto` keeps each
+core's siblings. A request that does not fit the pool is
 rejected, and the refusal names the arithmetic it applied. The mode and every
 engine allocation are in the run record and in `--dry-run` output.
 

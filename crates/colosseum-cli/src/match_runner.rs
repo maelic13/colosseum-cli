@@ -15,7 +15,7 @@ use std::time::Duration;
 use colosseum_application::{CompletePair, CpuAllocation, EngineLaunchSpec};
 use colosseum_core::{
     AdjudicationConfig, EngineId, GameId, GameResult, OpeningBook, OpeningFormat, OpeningOrder,
-    Termination, TimeControl, is_hash_option,
+    Termination, TimeControl, is_hash_option, is_thread_option,
 };
 use colosseum_engine::{
     AllowedCpuSet, ClockAccountingReport, CoreClass, CpuCharacteristics, CpuPlacementPolicy,
@@ -352,6 +352,143 @@ mod tests {
         assert_ne!(
             plan.slots[0].engine_a.allocation,
             plan.slots[0].engine_b.allocation
+        );
+    }
+
+    /// A host of `cores` SMT cores; core `i` owns CPUs `i` and `i + cores`.
+    fn smt_host(cores: u32) -> HostCpus {
+        let topology = CpuTopology {
+            source: colosseum_engine::TopologySource::LinuxThreadSiblingsList,
+            physical_core_count: cores as usize,
+            logical_cpu_count: cores as usize * 2,
+            sibling_mapping: colosseum_engine::SiblingMapping::Known {
+                cores: (0..cores)
+                    .map(|cpu| colosseum_engine::PhysicalCore {
+                        logical_cpus: vec![cpu.into(), (cpu + cores).into()],
+                    })
+                    .collect(),
+            },
+        };
+        HostCpus {
+            allowed: AllowedCpuSet::Known {
+                source: colosseum_engine::AllowedCpuSource::LinuxSchedulerAffinity,
+                cpus: (0..cores * 2).map(Into::into).collect(),
+            },
+            characteristics: CpuCharacteristics::unknown(&topology).unwrap(),
+            topology,
+        }
+    }
+
+    fn with_threads(threads: &str) -> EngineLaunchSpec {
+        let mut engine = EngineLaunchSpec::path_only("engine".into());
+        engine.options.insert(
+            "Threads".into(),
+            colosseum_application::UciOptionValue::String(threads.into()),
+        );
+        engine
+    }
+
+    /// The slots of a game whose engine runs four threads hold one logical
+    /// CPU per physical core, and the plan names the policy it applied.
+    #[test]
+    fn auto_placement_drops_siblings_when_either_engine_runs_several_threads() {
+        let plan_for = |a: &EngineLaunchSpec, b: &EngineLaunchSpec| {
+            plan_execution_on(
+                || Ok(smt_host(16)),
+                a,
+                b,
+                3,
+                SlotAllocation::Shared { cores_per_game: 4 },
+                CpuPlacementPolicy::default(),
+                None,
+            )
+            .unwrap()
+        };
+        let one = with_threads("1");
+        let four = with_threads("4");
+
+        let threaded = plan_for(&one, &four);
+        assert_eq!(
+            threaded.placement_policy,
+            CpuPlacementPolicy::default().for_multi_threaded_engines()
+        );
+        for slot in &threaded.slots {
+            let CpuAllocation::Enforced(cpus) = &slot.engine_a.allocation else {
+                panic!("auto placement pins every slot: {slot:?}");
+            };
+            assert_eq!(cpus.len(), 4, "{slot:?}");
+            assert!(
+                cpus.iter().all(|cpu| cpu.number < 16),
+                "a sibling: {slot:?}"
+            );
+            assert_eq!(slot.engine_a.physical_core_count, 4);
+        }
+        let serialized = serde_json::to_value(&threaded).unwrap();
+        assert_eq!(
+            serialized["placement_policy"]["siblings"],
+            "one-logical-cpu-per-core"
+        );
+
+        // Engine A alone is enough, and so is a thread count in a string.
+        let spaced = with_threads(" 2 ");
+        assert_eq!(
+            plan_for(&spaced, &one).placement_policy,
+            threaded.placement_policy
+        );
+
+        // One-thread engines, and engines that leave the option unset, keep
+        // whole cores with both siblings, and the policy writes nothing new.
+        for (a, b) in [
+            (&one, &one),
+            (
+                &EngineLaunchSpec::path_only("a".into()),
+                &EngineLaunchSpec::path_only("b".into()),
+            ),
+        ] {
+            let whole = plan_for(a, b);
+            assert_eq!(whole.placement_policy, CpuPlacementPolicy::default());
+            for slot in &whole.slots {
+                let CpuAllocation::Enforced(cpus) = &slot.engine_a.allocation else {
+                    panic!("auto placement pins every slot: {slot:?}");
+                };
+                assert_eq!(cpus.len(), 8, "{slot:?}");
+            }
+            let serialized = serde_json::to_value(&whole).unwrap();
+            assert!(serialized["placement_policy"].get("siblings").is_none());
+        }
+    }
+
+    #[test]
+    fn an_explicit_list_is_kept_for_multi_threaded_engines() {
+        let plan = plan_execution_on(
+            || Ok(smt_host(4)),
+            &with_threads("4"),
+            &with_threads("4"),
+            1,
+            SlotAllocation::Shared { cores_per_game: 2 },
+            CpuPlacementPolicy::Explicit {
+                cpus: vec![1.into(), 5.into(), 2.into(), 6.into()],
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.slots[0].engine_a.allocation,
+            CpuAllocation::Enforced(vec![1.into(), 5.into(), 2.into(), 6.into()])
+        );
+    }
+
+    #[test]
+    fn a_tournament_follows_any_participant_that_runs_several_threads() {
+        let one = with_threads("1");
+        let four = with_threads("4");
+        assert_eq!(
+            placement_for_engines(CpuPlacementPolicy::default(), [&one, &one, &four]),
+            CpuPlacementPolicy::default().for_multi_threaded_engines()
+        );
+        assert_eq!(
+            placement_for_engines(CpuPlacementPolicy::default(), [&one, &one]),
+            CpuPlacementPolicy::default()
         );
     }
 

@@ -751,9 +751,15 @@ fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTourname
     )?;
     validate_ponder(command.ponder, &[time_control])?;
     let adjudication = shared.adjudication();
-    let execution = shared.execution(
+    let hosted = plan
+        .participants
+        .iter()
+        .map(|participant| &participant.participant.launch)
+        .collect::<Vec<_>>();
+    let execution = shared.execution_hosting(
         &plan.participants[0].participant.launch,
         &plan.participants[1].participant.launch,
+        &hosted,
     )?;
     let (master_seed, master_seed_generated) = shared.master_seed()?;
     // A tournament plays every game of one encounter from the same opening, so

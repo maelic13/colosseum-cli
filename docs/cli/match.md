@@ -191,7 +191,10 @@ schedule order. CPU placement defaults to `--placement off`, which makes no
 hard request and works on platforms without affinity. Use `--placement auto`
 with optional `--headroom-cores N` to allocate whole physical cores through the
 detected topology, or provide an explicit logical CPU pool such as
-`--placement 0-7`.
+`--placement 0-7`. When either engine is set to more than one thread
+(`--b-option Threads=4`), `auto` gives each slot one logical CPU per physical
+core and no SMT sibling, so give the slot as many cores as threads with
+`--cores-per-game 4` ([CPU topology](cpu-topology.md)).
 
 Each slot keeps its two engine processes from game to game by default
 (`--engine-processes per-slot`). Before a game a kept engine is sent the
