@@ -189,8 +189,10 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-        // Each engine writes its pid file as it starts.
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // Each engine writes its pid file as it starts. How long a busy host
+        // takes to start them is not what this test claims, so this is only a
+        // guard against a hung run; a match that ends early fails at once.
+        let deadline = Instant::now() + Duration::from_secs(600);
         let pids = loop {
             if let [Some(a), Some(b)] = pid_files.each_ref().map(|path| read_pid(path)) {
                 break [a, b];
@@ -199,13 +201,18 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
                 child.try_wait().unwrap().is_none(),
                 "{mode}: the match ended before both engines started"
             );
-            assert!(Instant::now() < deadline, "{mode}: no engines started");
+            assert!(
+                Instant::now() < deadline,
+                "{mode}: no engines started within ten minutes: the run hung"
+            );
             thread::sleep(Duration::from_millis(10));
         };
         child.kill().unwrap();
         child.wait().unwrap();
-        // The operating system ends them; wait for it to have done so.
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // The operating system ends them; wait for it to have done so. Engine
+        // A never answers its search, so an engine the kill missed would live
+        // on indefinitely: two minutes tells the two apart on any host.
+        let deadline = Instant::now() + Duration::from_secs(120);
         while pids.iter().any(|pid| colosseum_uci::process_is_alive(*pid)) {
             assert!(
                 Instant::now() < deadline,
