@@ -70,8 +70,10 @@ try {
         }
     }
 
+    # A command that plays games reports its progress on stderr, so only the
+    # exit code says it failed; every other command must write none.
     function Invoke-Cli {
-        param([string[]]$Arguments, [string]$Label)
+        param([string[]]$Arguments, [string]$Label, [switch]$Progress)
         $stderrPath = Join-Path $work "$Label.stderr"
         Push-Location $work
         try {
@@ -85,7 +87,7 @@ try {
             throw "$Label failed with exit code ${exitCode}: $diagnostics"
         }
         $diagnostics = if (Test-Path $stderrPath) { ((Get-Content $stderrPath -Raw) ?? "").Trim() } else { "" }
-        if ($diagnostics) { throw "$Label wrote unexpected stderr: $diagnostics" }
+        if ($diagnostics -and -not $Progress) { throw "$Label wrote unexpected stderr: $diagnostics" }
         return ($stdout -join [Environment]::NewLine)
     }
 
@@ -111,6 +113,28 @@ try {
     ) -Label "json-workflow"
     $planJson = $plan | ConvertFrom-Json
     if ($planJson.type -ne "stats-fixed-plan") { throw "deterministic workflow stdout has the wrong JSON type" }
+
+    # A short match with the archive's own executable as both engines: its
+    # hidden deterministic stub plays four plies a game, so the games end
+    # drawn at the move limit with no fault. It places, spawns and plays real
+    # engine processes through the run directory, which self-test does not.
+    $match = Invoke-Cli -Arguments @(
+        "--json", "match", $binary, $binary,
+        "--games", "2",
+        "--a-engine-arg=__uci-stub", "--b-engine-arg=__uci-stub",
+        "--max-moves", "2",
+        "--dir", "match-run"
+    ) -Label "match" -Progress
+    $matchReport = ($match | ConvertFrom-Json).report
+    if ($matchReport.status -ne "completed" -or $matchReport.games_completed -ne 2) {
+        throw "match smoke did not complete its two games: $match"
+    }
+    foreach ($fault in @("engine_a", "engine_b", "infrastructure")) {
+        if ($matchReport.faults.$fault -ne 0) { throw "match smoke recorded a fault ($fault): $match" }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $work "match-run/games.pgn") -PathType Leaf)) {
+        throw "match smoke wrote no games.pgn"
+    }
 
     Write-Host "Exact archive smoke passed: $expectedName"
 } finally {

@@ -127,10 +127,22 @@ jobs:
             platform: linux
             arch: x64
             extension: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            platform: linux
+            arch: arm64
+            extension: tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             platform: macos
             arch: arm64
+            extension: tar.gz
+          # Intel: the archive is built and smoked natively, not cross-built
+          # on Apple Silicon, so its own executable plays the smoke's match.
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            platform: macos
+            arch: x64
             extension: tar.gz
     runs-on: ${{ matrix.os }}
     steps:
@@ -206,9 +218,11 @@ jobs:
             "colosseum-cli-${version}-windows-x64.zip"
             "colosseum-cli-${version}-windows-arm64.zip"
             "colosseum-cli-${version}-linux-x64.tar.gz"
+            "colosseum-cli-${version}-linux-arm64.tar.gz"
             "colosseum-cli-${version}-macos-arm64.tar.gz"
+            "colosseum-cli-${version}-macos-x64.tar.gz"
           )
-          test "$(find release-artifacts -maxdepth 1 -type f | wc -l)" -eq 4
+          test "$(find release-artifacts -maxdepth 1 -type f | wc -l)" -eq "${#expected[@]}"
           for file in "${expected[@]}"; do test -f "release-artifacts/$file"; done
           (cd release-artifacts && sha256sum "${expected[@]}" > SHA256SUMS)
           (cd release-artifacts && sha256sum --check SHA256SUMS)
