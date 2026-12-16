@@ -360,6 +360,16 @@ not after it as this document and the Phase 10 record required.
   gross failure, not rank two healthy tunes: a coordinate's floor at these
   lengths is several Elo and the study's largest difference is a hundredth
   of one. A cost found there returns the default to 0.
+- *What it found* (Rarog, RAR-M98, 2026-12-16, on `master` at `566cca9`).
+  The recovery tune at the default overlap, 1 for 30 games on 15 slots,
+  1,500 iterations, seed 47: no fault, time loss, rail or clamp, every game
+  on the centre `max(0, k − 1)` updates old, slot fill 0.9998, 6,154 games
+  an hour against 4,913 (1.25×). Its gate, `sprt --apply`, nElo [0, 10],
+  accepted H1 at 289 pairs, +45.9 ± 18.8 Elo, beside the synchronous run's
+  +57.7 ± 22.4 at 252 pairs: no gross failure, and the two cannot be
+  ranked, as foreseen. The default stands. A slot check at 8 games an
+  iteration, the default overlap 4, filled 0.995 of the slots
+  (PLAN step 9).
 
 **The default follows the tune's shape:** `L = max(1, ⌈2 × slots / G⌉)`, the
 smallest overlap, at least 1, whose `L × G` games ahead of the oldest

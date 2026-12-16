@@ -2636,6 +2636,43 @@ Facts from those phases that still govern new work:
   The changelog names what refuses a resume: an interrupted EPD-book run
   started by an earlier version, and an SPRT run started with a preset.
   **Exit:** the release published from `master`, its archives smoked.
+
+  **Rarog's pre-release check, 2026-12-16: passed** (RAR-M98: Rarog's
+  `docs/experiments/RAR-M98.md` at `8e662c7` and
+  `analysis/colosseum_cli_060_2026-12-15.md`, run directories under
+  `local/tools/results/cli060-preview/`). Build: `master` at `566cca9`,
+  `colosseum-cli.exe` SHA-256 `D2362DBCE8000DE683FBA4F043EBFF73310A94E21315CAD5B253FEBA1BC6D0BB`;
+  idle host, 15 slots, 3+0.03, one thread.
+  - Slot check: `spsa`, 8 games an iteration at overlap 4, 120 iterations,
+    960 games. No fault, journal rule clean, slot fill 0.995, 6,271 games
+    an hour.
+  - The Phase 10 qualification's recovery tune (section 4b), only the
+    runner changed: 30 games an iteration at overlap 1, 1,500 iterations,
+    45,000 games, seed 47. No fault, time loss, rail or clamp; every game's
+    `center_updates` is `max(0, k − 1)`, at most two iterations in flight;
+    slot fill 0.9998; 6,154 games an hour against the synchronous run's
+    4,913 (1.25×). `spsa read` agrees with the checkpoint, `result.json`
+    and Rarog's own reader (worst deviation 0.0).
+  - Its gate as section 4c, `sprt --apply`, nElo [0, 10], seed 49: H1 at
+    289 pairs, +45.9 ± 18.8 Elo (nElo +70.0 ± 28.3), pentanomial
+    [8, 47, 119, 91, 24], no fault. The synchronous control accepted at
+    252 pairs, +57.7 ± 22.4; the two cannot be ranked.
+
+  The recovery tune found no cost, so step 17's overlap default stands
+  ([`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md),
+  *The default*). Not covered: everything after `566cca9` (steps 5–8, 18
+  and 19 on `master`, 6 and 16 open), and the tuned values against the
+  engine's defaults, the full recovery of the detune's −56.2 ± 10.2 Elo,
+  which is the project's to show. Before the tag, Rarog is given the
+  release candidate's revision and repeats its cheap checks and the
+  10-minute slot check (about 40 minutes); its 7-hour tune is repeated only
+  if the candidate changes the SPSA scheduler or the journal. Nothing after
+  `566cca9` touches the scheduler; step 6 adds one optional field to each
+  game's journal record (`slot.outside_share_max`) and the run record's
+  `host_load` (schema 7), which Rarog is told with the revision. Rarog's two
+  notes: `execution.hash_memory.formula`'s ASCII `x` is intended and dates
+  from 0.4.0 (2026-10-22), not this release; the EPD-book resume refusal is
+  in the changelog already.
 - **13 `spsa` abandons its mini-match when asked — `I2`, DONE
   2026-12-14.** Found in step 2,
   taken by the maintainer on 2026-11-22. A stopped tune plays its
