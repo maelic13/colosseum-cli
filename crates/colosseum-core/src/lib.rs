@@ -18,6 +18,7 @@ pub mod spsa;
 pub mod spsa_read;
 pub mod standings;
 pub mod stats;
+pub mod student_t;
 pub mod time;
 pub mod tournament;
 

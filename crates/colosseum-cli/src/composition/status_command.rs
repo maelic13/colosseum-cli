@@ -28,12 +28,19 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
         .and_then(|analysis| analysis.tournament)
         .filter(|tournament| tournament.standings_unavailable.is_none())
         .map(|tournament| tournament.standings);
+    // An NPS read's figures are computed from its journal, as its last
+    // session computed them.
+    let nps = (record.command == "nps").then(|| crate::nps_driver::read_status(run_directory));
     if machine {
         print_json(&MachineOutput::RunStatus {
             run_directory,
             record,
             durable: durable.map(|durable| durable.to_json()),
             standings,
+            nps: nps.map(|read| match read {
+                Ok(read) => serde_json::to_value(read).expect("an nps read is serializable"),
+                Err(error) => json!({ "refused": error }),
+            }),
         });
     } else {
         println!("command: {}", record.command);
@@ -52,9 +59,15 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
         // nothing, and `status` never invents a second account of the run.
         // An earlier version stored its blocks with non-ASCII symbols; they
         // are printed as this version prints them.
-        match &record.progress {
-            Some(block) => print!("{}", progress::ascii(&block.render())),
-            None => println!("progress: {}", first_block_due(&record)),
+        match (&nps, &record.progress) {
+            (Some(Ok(read)), _) => {
+                for line in crate::nps_driver::summary_lines(read) {
+                    println!("{line}");
+                }
+            }
+            (Some(Err(error)), _) => println!("nps read: refused: {error}"),
+            (None, Some(block)) => print!("{}", progress::ascii(&block.render())),
+            (None, None) => println!("progress: {}", first_block_due(&record)),
         }
         if let Some(standings) = &standings {
             println!("standings, ratings with 95% intervals:");

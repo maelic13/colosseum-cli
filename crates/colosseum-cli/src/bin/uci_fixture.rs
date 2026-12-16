@@ -35,6 +35,12 @@ struct FixtureArgs {
     /// platform pins, then exit. A planted load for host-load tests.
     spin_ms: Option<u64>,
     spin_cpu: Option<u32>,
+    /// On a position whose command contains this text, each search of the
+    /// process reports a different node count and, every other search, a
+    /// different move: a search that is not deterministic there.
+    vary_on: Option<String>,
+    /// Report no `info` line at all before `bestmove`.
+    no_info: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -77,6 +83,10 @@ fn arguments() -> FixtureArgs {
             parsed.spin_ms = Some(value.parse().expect("--spin-ms needs an integer"));
         } else if let Some(value) = argument.strip_prefix("--spin-cpu=") {
             parsed.spin_cpu = Some(value.parse().expect("--spin-cpu needs an integer"));
+        } else if let Some(value) = argument.strip_prefix("--vary-on=") {
+            parsed.vary_on = Some(value.to_owned());
+        } else if argument == "--no-info" {
+            parsed.no_info = true;
         } else if let Some(value) = argument.strip_prefix("--log-commands=") {
             parsed.log_commands = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--uciok-after-ms=") {
@@ -153,6 +163,7 @@ fn main() -> std::io::Result<()> {
         ),
         None => None,
     };
+    let mut searches = 0_u64;
     let script = match &arguments.script {
         Some(path) => read_script(path)?,
         None => Vec::new(),
@@ -205,8 +216,19 @@ fn main() -> std::io::Result<()> {
                 if let Some(phases) = arguments.phases {
                     write_timed_search(&mut stdout, phases)?;
                 }
-                let nodes = arguments.reported_nodes.unwrap_or(1);
-                if arguments.script.is_some() {
+                searches += 1;
+                let varies = arguments
+                    .vary_on
+                    .as_deref()
+                    .is_some_and(|text| position.contains(text));
+                let nodes =
+                    arguments.reported_nodes.unwrap_or(1) + if varies { searches } else { 0 };
+                if varies && searches.is_multiple_of(2) {
+                    writeln!(stdout, "info depth 1 nodes {nodes} score cp 0")?;
+                    writeln!(stdout, "bestmove d2d4")?;
+                } else if arguments.no_info {
+                    writeln!(stdout, "bestmove e2e4")?;
+                } else if arguments.script.is_some() {
                     writeln!(stdout, "info depth 1 nodes {nodes} score cp 0")?;
                     writeln!(stdout, "bestmove {}", scripted_move(&script, &position))?;
                 } else if arguments.legal_sequence {

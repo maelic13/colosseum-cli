@@ -215,6 +215,16 @@ impl RunRecorder {
     /// Resume ownership of an interrupted run without replacing its identity,
     /// timestamps, sample or anomaly history.
     pub fn resume(directory: &RunDirectory) -> Result<Self, RunRecordError> {
+        Self::reopen(directory, false)
+    }
+
+    /// Resume a run, or extend one that completed: a read given more cycles
+    /// than it has. A run that ended invalid stays closed.
+    pub fn extend(directory: &RunDirectory) -> Result<Self, RunRecordError> {
+        Self::reopen(directory, true)
+    }
+
+    fn reopen(directory: &RunDirectory, extend: bool) -> Result<Self, RunRecordError> {
         let path = directory.paths().root.join("run-record.json");
         let mut record = RunRecord::read(&directory.paths().root)?;
         if record.config_sha256 != directory.config_sha256() {
@@ -223,15 +233,23 @@ impl RunRecorder {
                 requested: directory.config_sha256().to_owned(),
             });
         }
-        if matches!(record.status, RunStatus::Completed | RunStatus::Invalid) {
+        let extended = extend && record.status == RunStatus::Completed;
+        if matches!(record.status, RunStatus::Completed | RunStatus::Invalid) && !extended {
             return Err(RunRecordError::TerminalResume(record.status));
         }
         record.status = RunStatus::Running;
         // From here on this version writes the record.
         record.schema_version = RUN_RECORD_SCHEMA_VERSION;
-        record.anomalies.push(Anomaly {
-            code: "run-resumed".into(),
-            message: "workflow resumed from its durable run directory".into(),
+        record.anomalies.push(if extended {
+            Anomaly {
+                code: "run-extended".into(),
+                message: "a completed run was extended from its durable run directory".into(),
+            }
+        } else {
+            Anomaly {
+                code: "run-resumed".into(),
+                message: "workflow resumed from its durable run directory".into(),
+            }
         });
         let mut recorder = Self {
             path,

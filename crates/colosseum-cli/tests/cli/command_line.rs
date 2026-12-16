@@ -674,8 +674,16 @@ fn nps_comparison_records_seeded_warm_schedule_and_robust_summaries() {
     assert_eq!(value["type"], "nps-comparison");
     assert_eq!(value["report"]["design"]["seed"], 42);
     assert_eq!(value["report"]["design"]["state_policy"], "warm");
-    assert_eq!(value["report"]["schedule"].as_array().unwrap().len(), 6);
-    assert_eq!(value["report"]["samples"].as_array().unwrap().len(), 4);
+    // Two measured cycles of one position, each build once a cycle, in
+    // pairs; the warm-up pass is run and counted nowhere.
+    assert_eq!(value["report"]["cycles"], 2);
+    let samples = value["report"]["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 4);
+    assert!(
+        samples
+            .iter()
+            .all(|sample| sample["schedule"]["warmup"] == false && sample["schedule"]["pair"] == 0)
+    );
     assert_eq!(value["report"]["arms"].as_array().unwrap().len(), 2);
     assert!(
         value["report"]["arms"]

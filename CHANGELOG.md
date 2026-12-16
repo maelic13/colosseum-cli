@@ -7,6 +7,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Durable, extendable NPS reads.** `nps --dir <DIR>` keeps an A/B read in a
+  run directory: every search in `searches.jsonl`, a checkpoint, the figures
+  in `result.json`, and `status` computes them again from the journal. An
+  interrupted read resumes, a cycle it cut short is run again whole, and a
+  completed read given more `--cycles` runs only the new ones. Positions
+  come from `--positions-file` (`.epd`, `.fen`, or `.jsonl` with a `fen`
+  field). `--a-option` and `--b-option` set UCI options per arm. `--state
+  session` gives each build a fresh process per cycle that searches every
+  position in the file's order with nothing cleared between them, and
+  `--cold-init-depth D` warms a cold process with `go depth D` before the
+  charged search. A read reports each build's rate in each cycle (its nodes
+  over its summed time), each arm's cycle rate and its deviation from the
+  arm's median cycle, the difference of the arms' levels with pooled and
+  Welch Student-t intervals (and a paired one when the arms hold the same
+  bytes), how many searches' node counts reached the budget, fell short or
+  were missing, and how many searches differ in move or node count from
+  their arm's first search of the same position. A durable read also records
+  each cycle's busy share of the host outside the read. See
+  [docs/cli/nps.md](docs/cli/nps.md)
 - **How busy the game CPUs are with other work, measured and recorded.**
   Before its first game every `match`, `sprt`, `calibrate`, `spsa` and
   `tournament` run reads its game CPUs for `--idle-window` seconds (default
@@ -127,6 +146,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one started without resumes as before
 
 ### Changed
+- `nps` comparisons search each build at each position once a cycle, in
+  pairs whose partners rotate, instead of every A build against every B
+  build: a read of four builds an arm takes a quarter of the time. A seed
+  gives a different order than in 0.5.0. `--repetitions` is now `--cycles`
+  (the old name still works). The JSON report no longer lists the schedule
+  (each sample carries its own place in it), and `per_round_ratio_sd`
+  moved into `contrasts`
+- `nps` no longer refuses a search whose last reported node count is below
+  the budget, which every search of an engine that reports only completed
+  iterations was: the count is recorded and counted, and the rate is still
+  the requested nodes over the harness time
+- The self pair's ±0.5% warning has no default: `--self-tolerance-percent`
+  warns only when given. The self pair's difference is always reported
 - `--placement auto` gives engines that run more than one thread one logical
   CPU per physical core. When any engine of a run has its thread option
   (`Threads` and the like) set above 1, each slot holds the lowest-numbered

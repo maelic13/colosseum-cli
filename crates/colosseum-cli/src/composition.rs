@@ -41,9 +41,9 @@ mod durable;
 mod engine;
 mod host_load_command;
 mod match_command;
-mod nps;
+pub(crate) mod nps;
 mod self_test_command;
-mod shared;
+pub(crate) mod shared;
 mod sprt;
 mod spsa;
 mod stats;
@@ -192,7 +192,11 @@ pub async fn run() -> ExitCode {
                 None => run_spsa_command(command, cli.json, cli.dry_run, cancellation).await,
             }
         }
-        Command::Nps(command) => run_nps(*command, cli.json, cli.dry_run).await,
+        // Boxed: a durable read's future would otherwise sit in this one, on
+        // the main thread's stack.
+        Command::Nps(command) => {
+            Box::pin(run_nps(*command, cli.json, cli.dry_run, cancellation)).await
+        }
         Command::Calibrate(command) => {
             run_calibration(*command, cli.json, cli.dry_run, cancellation).await
         }

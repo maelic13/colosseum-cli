@@ -240,7 +240,9 @@ mod windows {
                     job,
                 } => {
                     members.insert(process.pid, Member { handle, last: 0 });
-                    (job, false)
+                    // Without its descendants, its job's other processes are
+                    // not its own.
+                    (job.filter(|_| process.descendants), false)
                 }
                 ProcessIdentity::Scripted => (None, true),
             };
@@ -540,6 +542,7 @@ mod unix {
         members: HashMap<(u32, u64), u64>,
         counted: u64,
         scripted: bool,
+        descendants: bool,
     }
 
     pub(super) struct Counters {
@@ -569,6 +572,7 @@ mod unix {
                     members: HashMap::new(),
                     counted: 0,
                     scripted,
+                    descendants: process.descendants,
                 },
             );
         }
@@ -599,7 +603,9 @@ mod unix {
                         let last = tree.members.get(&(pid, start)).copied().unwrap_or(0);
                         tree.counted = tree.counted.saturating_add(time.saturating_sub(last));
                         seen.insert((pid, start), last.max(time));
-                        stack.extend(platform::children(pid));
+                        if tree.descendants {
+                            stack.extend(platform::children(pid));
+                        }
                     }
                 } else {
                     vanished.push(id);

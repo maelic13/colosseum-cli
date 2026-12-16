@@ -31,6 +31,11 @@ conclusion.
 it never resumes, repairs, checkpoints or changes the run. Use `--json` for the
 common single-document machine output.
 
+For an `nps --dir` read it prints the read's figures instead of a progress
+block, computed from its search journal as the read computes them, with each
+complete cycle, the session that ran it and the host's load during it; in
+`--json` they are under `nps`.
+
 For a run that plays games it adds one line about the journal, which is where
 the games are (see [run directories](run-directories.md)):
 

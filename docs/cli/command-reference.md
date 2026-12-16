@@ -1098,30 +1098,42 @@ Options:
       --b-build <B_BUILDS>
           Additional executable in arm B; repeat for pooled builds
 
+      --a-option <NAME=VALUE>
+          UCI option NAME=VALUE for every build of arm A; repeat for several
+
+      --b-option <NAME=VALUE>
+          UCI option NAME=VALUE for every build of arm B; repeat for several
+
       --self-pair
           Compare the primary executable with itself instead of using --against
 
       --positions <POSITIONS>
           UCI FEN to search; repeat for a suite. Omit to use startpos
 
+      --positions-file <FILE>
+          Positions from a file: .epd, .fen, or .jsonl with a `fen` field
+
       --move <MOVES>
           Move following the selected position; repeat to provide a move list
 
-      --repetitions <REPETITIONS>
-          Measured repetitions of the complete position/build schedule
+      --cycles <CYCLES>
+          Measured cycles: each build searches each position once a cycle. With --dir, the read's total; more than it holds extends it
 
           [default: 5]
 
       --warmup <WARMUP>
-          Unreported repetitions run before measurement
+          Unmeasured passes run before the first cycle of each session
 
           [default: 1]
 
       --state <STATE>
-          Restart per sample (cold) or retain each engine process (warm)
+          A fresh process per search (cold), one per build kept (warm), or one per build per cycle searching the positions in order (session)
 
           [default: warm]
-          [possible values: cold, warm]
+          [possible values: cold, warm, session]
+
+      --cold-init-depth <D>
+          Under --state cold, a `go depth D` before the charged search, between two ucinewgame, outside the timed interval
 
       --seed <SEED>
           Master seed for position, pair and warm-up scheduling
@@ -1134,9 +1146,19 @@ Options:
           [default: 10000]
 
       --self-tolerance-percent <SELF_TOLERANCE_PERCENT>
-          Maximum absolute self-pair median difference before warning
+          Warn when a self pair's median difference exceeds this many per cent
 
-          [default: 0.5]
+      --dir <RUN_DIRECTORY>
+          A durable read: an existing matching directory resumes or extends
+
+      --restart
+          Archive an existing --dir and start a fresh read there
+
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
 
       --scale-threads <1,2,4,8>
           Comma-separated search-thread counts; enables a pinned scaling sweep

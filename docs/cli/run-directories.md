@@ -17,7 +17,9 @@ The run stores canonical `resolved-config.json`, `config.sha256` and
 
 Four files carry a running `match`, `calibrate`, `sprt`, `spsa` or
 `tournament run`, and each has one job (a position `suite` plays no games and
-keeps its completed positions in its checkpoint):
+keeps its completed positions in its checkpoint; a durable `nps` read keeps
+every search in `searches.jsonl` and its complete cycles in its checkpoint,
+see [NPS](nps.md#a-durable-read)):
 
 | File | Written | Holds |
 |---|---|---|
