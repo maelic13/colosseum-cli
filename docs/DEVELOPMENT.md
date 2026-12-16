@@ -297,14 +297,14 @@ packaged documentation links and runs version/help/self-test/deterministic JSON
 smoke and a two-game `match` (the executable's hidden stub as both engines)
 against each unpacked archive. Linux Arm64 and macOS x64 have release archives
 but no CI test cells, as Windows Arm64 has none: declaring them supported is
-the recurring procedure in `GUIDE.md`.
+a recurring procedure in `PLAN.md` §S8.
 
 1. **The release commit, by pull request.** On a branch from `master` (it may
    carry the changes being released), `crates/colosseum-cli/Cargo.toml` reads
    `X.Y.Z`, `Cargo.lock` agrees, and the changelog's `[Unreleased]` becomes
-   `## [X.Y.Z] — YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it. A
-   release record goes under `docs/architecture/` when the release decided
-   something. `cargo xtask release-check vX.Y.Z` passes. The pull request is
+   `## [X.Y.Z] — YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it. The
+   finished steps' text moves from `PLAN.md` to the release's record under
+   `docs/architecture/`, so the plan keeps only open steps. `cargo xtask release-check vX.Y.Z` passes. The pull request is
    titled "Release X.Y.Z".
 2. **The rehearsal is that pull request.** Both required checks must be
    green. A candidate whose version is a plain, not yet tagged `X.Y.Z`

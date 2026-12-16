@@ -28,7 +28,8 @@ CLI with `cargo run -p colosseum-cli -- --help`; builds and archives through
 `cargo xtask build|package cli`. Before implementation work, read `AGENTS.md`,
 `PLAN.md` and `GUIDE.md` (and `PLAN_GUI.md`, `GUIDE_GUI.md` for the desktop
 programme). `PLAN.md` and `GUIDE.md` are the maintainer-facing requests plan
-and tracker; `README.md`, `packaging/cli/README.md`, `docs/cli/` and
+(policy, binding requirements and open steps) and the board of its open
+steps; finished steps are recorded under `docs/architecture/`; `README.md`, `packaging/cli/README.md`, `docs/cli/` and
 `CHANGELOG.md` are **user-facing** (keep them simple, no phase/internal-
 method detail); `docs/DEVELOPMENT.md` holds implemented build, test, workspace
 and release facts.
@@ -93,7 +94,7 @@ drivers against fixture engines, and the CLI surface
 repository-only. Real-engine runner/UCI smoke targets require the explicit
 `real-engine-smoke` feature and `COLOSSEUM_SMOKE_ENGINE`; they do not count as
 release or platform evidence. A change to anything that plays games repeats the
-oracle replay and parity checks (`GUIDE.md`, recurring procedures).
+oracle replay and parity checks (`PLAN.md` §S8, *Recurring procedures*).
 
 ## Implementation and commits
 

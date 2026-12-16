@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-16
+
+More to measure, and nothing decided for you: `nps` A/B reads that resume
+and extend, the load on the game CPUs measured in every run, SPSA tunes
+that keep every slot busy and `spsa read` for their gradient figures,
+clocks with moves per period, and the commit every build came from. Games
+change where an engine was sent something wrong before (the opponent's
+increment, an EPD book's move counters) and where a multi-thread engine
+shared a core with its own threads. An interrupted run that 0.5.0 started
+from an EPD book, with a multi-thread engine under `--placement auto` or
+with an `sprt` preset is refused on resume, and the refusal names what
+changed.
+
 ### Added
 - **Durable, extendable NPS reads.** `nps --dir <DIR>` keeps an A/B read in a
   run directory: every search in `searches.jsonl`, a checkpoint, the figures
