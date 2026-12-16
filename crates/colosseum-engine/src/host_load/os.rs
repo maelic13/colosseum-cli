@@ -774,10 +774,24 @@ mod linux {
 mod macos {
     use super::*;
 
+    // The Mach calls `libc` keeps only as deprecated, declared here rather
+    // than taking a crate for three stable system functions.
+    #[repr(C)]
+    struct TimebaseInfo {
+        numer: u32,
+        denom: u32,
+    }
+
+    unsafe extern "C" {
+        fn mach_timebase_info(info: *mut TimebaseInfo) -> libc::c_int;
+        fn mach_host_self() -> libc::c_uint;
+        static mach_task_self_: libc::c_uint;
+    }
+
     fn timebase() -> (u64, u64) {
-        let mut info = libc::mach_timebase_info { numer: 0, denom: 0 };
+        let mut info = TimebaseInfo { numer: 0, denom: 0 };
         // SAFETY: a live out-pointer.
-        unsafe { libc::mach_timebase_info(&mut info) };
+        unsafe { mach_timebase_info(&mut info) };
         if info.numer == 0 || info.denom == 0 {
             (1, 1)
         } else {
@@ -835,7 +849,7 @@ mod macos {
         // kernel allocates the array, freed below.
         let status = unsafe {
             libc::host_processor_info(
-                libc::mach_host_self(),
+                mach_host_self(),
                 libc::PROCESSOR_CPU_LOAD_INFO,
                 &mut count,
                 &mut info,
@@ -872,7 +886,7 @@ mod macos {
         // `info_count` integers.
         unsafe {
             libc::vm_deallocate(
-                libc::mach_task_self(),
+                mach_task_self_,
                 info as libc::vm_address_t,
                 (info_count as usize * std::mem::size_of::<libc::integer_t>()) as libc::vm_size_t,
             );
