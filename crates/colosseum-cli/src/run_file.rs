@@ -242,17 +242,10 @@ const PLANNING_COMMANDS: &[&[&str]] = &[&["spsa", "plan"], &["tournament", "plan
 /// The planning command the command line names, as typed, with every long
 /// option it accepts; `None` for any other command.
 fn planning_command(arguments: &[OsString]) -> Option<(String, BTreeSet<String>)> {
-    let words = arguments
+    let words = command_words(arguments);
+    let path = PLANNING_COMMANDS
         .iter()
-        .filter_map(|argument| argument.to_str())
-        .filter(|argument| !argument.starts_with('-'))
-        .collect::<Vec<_>>();
-    let path = PLANNING_COMMANDS.iter().find(|path| {
-        words
-            .iter()
-            .position(|word| *word == path[0])
-            .is_some_and(|at| words[at..].starts_with(path))
-    })?;
+        .find(|path| words.starts_with(path))?;
     let root = crate::command_spec();
     let mut accepted = root
         .get_arguments()
@@ -573,28 +566,73 @@ fn explicit_long_names(arguments: &[OsString]) -> BTreeSet<String> {
         .collect()
 }
 
+/// The top-level commands a command line or run file may name.
+const COMMANDS: &[&str] = &[
+    "book",
+    "calibrate",
+    "capabilities",
+    "engine",
+    "gauntlet",
+    "match",
+    "nps",
+    "self-test",
+    "sprt",
+    "spsa",
+    "stats",
+    "status",
+    "suite",
+    "tournament",
+];
+
+/// The command line's words from its command on: the first word that names
+/// a command, then the words after it. A word that is an option's value
+/// (`--format gauntlet`) is neither, so a value that happens to spell a
+/// command never turns into one.
+fn command_words(arguments: &[OsString]) -> Vec<&str> {
+    let takes_value = value_options();
+    let mut words = Vec::new();
+    let mut value_next = false;
+    for argument in arguments.iter().filter_map(|argument| argument.to_str()) {
+        if let Some(flag) = argument.strip_prefix("--") {
+            value_next = !flag.contains('=') && takes_value.contains(flag);
+            continue;
+        }
+        if argument.starts_with('-') {
+            value_next = false;
+            continue;
+        }
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if words.is_empty() && !COMMANDS.contains(&argument) {
+            continue;
+        }
+        words.push(argument);
+    }
+    words
+}
+
+/// Every long option, anywhere in the command tree, that takes a value.
+fn value_options() -> BTreeSet<String> {
+    fn collect(command: &clap::Command, into: &mut BTreeSet<String>) {
+        for argument in command.get_arguments() {
+            if argument.get_action().takes_values()
+                && let Some(long) = argument.get_long()
+            {
+                into.insert(long.to_owned());
+            }
+        }
+        for subcommand in command.get_subcommands() {
+            collect(subcommand, into);
+        }
+    }
+    let mut options = BTreeSet::new();
+    collect(&crate::command_spec(), &mut options);
+    options
+}
+
 fn has_explicit_command(arguments: &[OsString]) -> bool {
-    const COMMANDS: &[&str] = &[
-        "book",
-        "calibrate",
-        "capabilities",
-        "engine",
-        "gauntlet",
-        "match",
-        "nps",
-        "self-test",
-        "sprt",
-        "spsa",
-        "stats",
-        "status",
-        "suite",
-        "tournament",
-    ];
-    arguments.iter().any(|argument| {
-        argument
-            .to_str()
-            .is_some_and(|argument| COMMANDS.contains(&argument))
-    })
+    !command_words(arguments).is_empty()
 }
 
 fn option_pointer(name: &str) -> String {
@@ -912,6 +950,40 @@ mod tests {
         );
         assert!(planning_command(&words(&["spsa", "engine", "--tune", "t.toml"])).is_none());
         assert!(planning_command(&words(&["tournament", "run", "--engine", "a"])).is_none());
+        // A tournament run in the gauntlet format plays; it plans nothing.
+        let gauntlet_run = words(&[
+            "--run-file",
+            "g.toml",
+            "tournament",
+            "run",
+            "--format",
+            "gauntlet",
+        ]);
+        assert!(planning_command(&gauntlet_run).is_none());
+        assert!(has_explicit_command(&gauntlet_run));
+        // An option's value that spells a command names none.
+        let value_only = words(&[
+            "--run-file",
+            "g.toml",
+            "--format",
+            "gauntlet",
+            "--seed",
+            "7",
+        ]);
+        assert!(!has_explicit_command(&value_only));
+        assert!(planning_command(&value_only).is_none());
+        assert_eq!(
+            planning_command(&words(&[
+                "--json",
+                "tournament",
+                "plan",
+                "--format",
+                "gauntlet"
+            ]))
+            .unwrap()
+            .0,
+            "tournament plan"
+        );
     }
 
     #[test]

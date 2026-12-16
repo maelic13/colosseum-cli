@@ -162,3 +162,46 @@ fn a_plan_reads_the_run_file_of_the_run_it_plans() {
         "{stderr}"
     );
 }
+
+/// A tournament run in the gauntlet format plays the run file it is given:
+/// `--format gauntlet` is a value, not the `gauntlet` planner, so none of
+/// the run file's options is left out, whether the command line names the
+/// command or the run file does.
+#[test]
+fn a_gauntlet_format_tournament_run_keeps_every_run_file_option() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = env!("CARGO_BIN_EXE_colosseum-cli").replace('\\', "/");
+    let run_file = root.path().join("gauntlet.toml");
+    std::fs::write(
+        &run_file,
+        format!(
+            "command = [\"tournament\", \"run\"]\n[options]\n\
+             engine = [\"{engine}\", \"{engine}\", \"{engine}\"]\n\
+             concurrency = 2\nbase-ms = 4000\nincrement-ms = 40\n"
+        ),
+    )
+    .unwrap();
+    for command in [
+        &["tournament", "run", "--format", "gauntlet"][..],
+        &["--format", "gauntlet"],
+    ] {
+        let output = crate::cli_command()
+            .arg("--run-file")
+            .arg(&run_file)
+            .args(command)
+            .args(["--dry-run", "--json"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{command:?}: {stderr}");
+        assert!(!stderr.contains("leaves out"), "{command:?}: {stderr}");
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let text = value["resolved_configuration"].to_string();
+        assert!(text.contains("\"concurrency\":2"), "{command:?}: {text}");
+        assert!(text.contains("\"base_ms\":4000"), "{command:?}: {text}");
+        assert!(
+            text.contains("\"format\":{\"Gauntlet\""),
+            "{command:?}: {text}"
+        );
+    }
+}

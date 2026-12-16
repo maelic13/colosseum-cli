@@ -1204,6 +1204,19 @@ step says otherwise.
   flags plan, a command-line flag still overrides it, and a tournament's
   run file plans a tournament.
 
+  Rarog's re-check of the first candidate (`3f0adae`) found that `tournament
+  run --format gauntlet` was taken for the `gauntlet` planner: the command
+  was looked for as any word of the command line, and the format's value
+  spelled it, so the run dropped its run file's book, concurrency and
+  placement with only a note (its clock was the default anyway). The
+  command is now the first word that names one and is not an option's value
+  (`command_words`, which reads from the Clap model which options take a
+  value), and the same rule decides whether the command line names a
+  command at all, where a value such as `--format gauntlet` without a
+  command counted as one before. Tests: the unit cases, and a CLI test in
+  which a gauntlet-format run, its command on the command line or in the
+  run file, keeps every run-file option.
+
 ## Refused
 
 Requests the CLI does not take, each with what it offers instead.
