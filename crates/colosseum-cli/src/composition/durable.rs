@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::composition::shared::{PROGRESS_POLL, log_event};
 use crate::composition::stats::{RESULTS_FILE, run_results_lines};
+use crate::host_load::{HostLoadArgs, HostLoadRun};
 use crate::journal::{self, GameRecord, JournalAnchor, JournalResume, LoadMode, LoadedJournal};
 use crate::progress::RunClock;
 use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
@@ -551,6 +552,29 @@ impl OpenedRun {
     }
 }
 
+/// Read the run's game CPUs over the start window and start its host-load
+/// sampler: said in one line to a person, and kept in the run record from
+/// now on, so a start is never unrecorded. A host that cannot be read is
+/// recorded as such and the run goes on; only a record that refuses ends it.
+pub(crate) async fn begin_host_load(
+    args: &HostLoadArgs,
+    execution: &match_runner::MatchExecutionPlan,
+    recorder: &mut RunRecorder,
+    machine: bool,
+) -> Result<Arc<HostLoadRun>, StartFailure> {
+    let run = HostLoadRun::begin(execution, args.window(), recorder.earlier_host_load()).await;
+    if !machine && let Some(line) = run.start_line() {
+        eprintln!("{line}");
+    }
+    recorder
+        .attach_host_load(Arc::clone(&run))
+        .map_err(|error| StartFailure {
+            message: format!("run record failed: {error}"),
+            code: 3,
+        })?;
+    Ok(run)
+}
+
 /// Drive `run` to its end, calling `publish` whenever `schedule` says a
 /// progress block is due for the units `units` reports.
 ///
@@ -663,6 +687,7 @@ mod tests {
                 index: 0,
                 started_unix_us: from * SECOND,
                 ended_unix_us: to * SECOND,
+                outside_share_max: None,
             }),
             ..record(number)
         }

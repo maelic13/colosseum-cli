@@ -31,6 +31,10 @@ struct FixtureArgs {
     /// its `go` allowed: an engine that ignores its node budget. One when
     /// not given.
     reported_nodes: Option<u64>,
+    /// Not an engine at all: spin this long, on `spin_cpu` where the
+    /// platform pins, then exit. A planted load for host-load tests.
+    spin_ms: Option<u64>,
+    spin_cpu: Option<u32>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -69,6 +73,10 @@ fn arguments() -> FixtureArgs {
             parsed.script = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--reported-nodes=") {
             parsed.reported_nodes = Some(value.parse().expect("--reported-nodes needs an integer"));
+        } else if let Some(value) = argument.strip_prefix("--spin-ms=") {
+            parsed.spin_ms = Some(value.parse().expect("--spin-ms needs an integer"));
+        } else if let Some(value) = argument.strip_prefix("--spin-cpu=") {
+            parsed.spin_cpu = Some(value.parse().expect("--spin-cpu needs an integer"));
         } else if let Some(value) = argument.strip_prefix("--log-commands=") {
             parsed.log_commands = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--uciok-after-ms=") {
@@ -107,6 +115,22 @@ fn arguments() -> FixtureArgs {
 
 fn main() -> std::io::Result<()> {
     let arguments = arguments();
+    if let Some(millis) = arguments.spin_ms {
+        if let Some(cpu) = arguments.spin_cpu
+            && cfg!(any(windows, target_os = "linux"))
+        {
+            colosseum_engine::apply_process_affinity(
+                std::process::id(),
+                &colosseum_application::CpuAllocation::Enforced(vec![cpu.into()]),
+            )
+            .map_err(std::io::Error::other)?;
+        }
+        let until = std::time::Instant::now() + Duration::from_millis(millis);
+        while std::time::Instant::now() < until {
+            std::hint::spin_loop();
+        }
+        return Ok(());
+    }
     if let Some(path) = &arguments.pid_file {
         if arguments.append_pid_file {
             use std::fs::OpenOptions;

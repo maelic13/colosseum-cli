@@ -14,7 +14,7 @@ use std::process::Command;
 use serde_json::Value;
 
 fn cli() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"));
+    let mut command = crate::cli_command();
     command.arg("--json");
     command
 }

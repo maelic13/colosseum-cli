@@ -22,8 +22,8 @@ use crate::cancellation::Cancellation;
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
-    DurableSession, ResultsFailure, ResumeFacts, announce_resume, log_stop, open_run,
-    publish_final, record_run_results, settle, with_progress,
+    DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load, log_stop,
+    open_run, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
@@ -204,7 +204,7 @@ pub(crate) async fn run_calibration(
         Some(games_planned),
     );
     let players = Players::new(&prepared.engine_a, &prepared.engine_b);
-    let request = match_runner::FixedMatchRequest {
+    let mut request = match_runner::FixedMatchRequest {
         engine_a: prepared.engine_a,
         engine_b: prepared.engine_b,
         games: prepared.design.games,
@@ -224,6 +224,7 @@ pub(crate) async fn run_calibration(
         identity_override: None,
         kept_engines: None,
         observer: Some(observer.clone()),
+        host_load: None,
     };
     if !machine {
         eprintln!(
@@ -231,6 +232,18 @@ pub(crate) async fn run_calibration(
             directory.paths().root.display()
         );
     }
+    let host_load = match begin_host_load(
+        &command.conditions.host_load,
+        &request.execution,
+        &mut recorder,
+        machine,
+    )
+    .await
+    {
+        Ok(run) => run,
+        Err(failure) => return failure.exit(),
+    };
+    request.host_load = Some(Arc::clone(&host_load));
     announce_resume(&writer, resume);
     let mut schedule = ProgressSchedule::new(
         command.progress_every,
@@ -375,6 +388,7 @@ pub(crate) async fn run_calibration(
             report,
             resume,
             results,
+            host_load: Some(host_load.report()),
         });
     } else {
         print_calibration(&report, results.as_ref(), &directory.paths().root);

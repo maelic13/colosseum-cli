@@ -19,6 +19,7 @@ colosseum-cli nps ./my-engine --nodes 10000000
 colosseum-cli tournament plan --engine ./engine-a --engine ./engine-b --engine ./engine-c
 colosseum-cli tournament run --engine ./engine-a --engine ./engine-b --engine ./engine-c --games-per-pair 2
 colosseum-cli capabilities
+colosseum-cli host-load
 colosseum-cli self-test
 colosseum-cli status ./colosseum-runs/my-run
 ```
@@ -46,5 +47,6 @@ Detailed contracts:
 - [Run directories and checkpoint recovery](run-directories.md)
 - [Official run records and read-only status](status.md)
 - [CPU topology, restrictions and affinity capabilities](cpu-topology.md)
+- [Host load: other work on the game CPUs](host-load.md)
 - [How to trust and report a result](trust-results.md)
 - [Engine compatibility, limits and failure behavior](compatibility.md)

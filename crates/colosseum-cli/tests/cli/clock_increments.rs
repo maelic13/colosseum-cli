@@ -5,7 +5,6 @@
 //! mover is told its opponent's real increment, not its own twice.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -63,7 +62,7 @@ fn searches(log: &Path) -> Vec<(char, String)> {
 fn unequal_clocks_tell_each_engine_both_sides_own_increments() {
     let root = tempfile::tempdir().unwrap();
     let (a_log, b_log) = (root.path().join("a.log"), root.path().join("b.log"));
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .args(["match", "--games", "2"])
         .arg(fixture())
         .arg(fixture())

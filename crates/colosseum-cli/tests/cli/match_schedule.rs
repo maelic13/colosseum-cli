@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn fixture() -> &'static Path {

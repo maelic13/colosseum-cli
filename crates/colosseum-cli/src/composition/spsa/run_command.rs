@@ -17,7 +17,8 @@ use crate::cancellation::Cancellation;
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, shared_flags};
 use crate::composition::durable::{
-    OpenedJournal, ResumeFacts, announce_resume, open_journal, publish_final, settle, with_progress,
+    OpenedJournal, ResumeFacts, announce_resume, begin_host_load, open_journal, publish_final,
+    settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, print_json, print_output,
@@ -292,6 +293,11 @@ pub(crate) async fn run_spsa_command(
         eprintln!("run record failed: {error}");
         return ExitCode::from(3);
     }
+    let host_load =
+        match begin_host_load(&conditions.host_load, &execution, &mut recorder, machine).await {
+            Ok(run) => run,
+            Err(failure) => return failure.exit(),
+        };
     let observer = match DurableSpsaOutput::new(
         writer.clone(),
         &replay.completed_iterations,
@@ -337,6 +343,7 @@ pub(crate) async fn run_spsa_command(
             openings: openings.clone(),
             synthetic_games: conditions.synthetic_games,
             engines: kept_engines.clone(),
+            host_load: Some(Arc::clone(&host_load)),
         },
         execution: execution.clone(),
         fault_policy,
@@ -486,6 +493,7 @@ pub(crate) async fn run_spsa_command(
             run_directory: directory.paths().root.clone(),
             report: Box::new(report),
             resume,
+            host_load: Some(host_load.report()),
         });
     } else {
         print_spsa(&report, &directory.paths().root);

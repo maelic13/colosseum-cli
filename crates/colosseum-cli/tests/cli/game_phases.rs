@@ -6,7 +6,6 @@
 //! clock in `colosseum_engine::runner`, with synthetic instants.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -18,7 +17,7 @@ fn fixture() -> &'static Path {
 fn a_game_journals_its_phases_and_stats_reports_every_phase() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .args(["match", "--games", "1"])
         .arg(fixture())
         .arg(fixture())
@@ -75,7 +74,7 @@ fn a_game_journals_its_phases_and_stats_reports_every_phase() {
         phase("between_searches_ns") + phase("position_write_ns") + phase("after_bestmove_ns");
     assert!(parts <= uncharged, "{phases}");
 
-    let stats = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let stats = crate::cli_command()
         .arg("stats")
         .arg(&run)
         .arg("--json")
@@ -105,7 +104,7 @@ fn a_game_journals_its_phases_and_stats_reports_every_phase() {
             "outside-runner"
         ]
     );
-    let text = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let text = crate::cli_command()
         .arg("stats")
         .arg(&run)
         .output()

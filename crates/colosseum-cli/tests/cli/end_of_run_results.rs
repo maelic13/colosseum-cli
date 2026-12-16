@@ -12,7 +12,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn stub() -> PathBuf {
@@ -142,7 +142,7 @@ fn a_match_ends_with_each_engines_games_by_colour_and_its_search() {
     // The run record keeps exactly what the run printed, and a later replay
     // of the directory reaches the same figures.
     let stored = record(&run);
-    assert_eq!(stored["schema_version"], 6);
+    assert_eq!(stored["schema_version"], 7);
     assert_eq!(&stored["results"], results);
     let replayed = replay(&run);
     assert_eq!(&replayed["by_colour"], by_colour);

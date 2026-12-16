@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cancellation::Cancellation;
+use crate::host_load::HostLoadRun;
 use crate::journal::GameRecord;
 use crate::match_runner::{
     ConfiguredTimeControl, EngineProcesses, FaultPolicy, FixedMatchRequest, MatchExecutionPlan,
@@ -166,6 +167,8 @@ pub struct TournamentRunRequest {
     pub completed_games: Vec<TournamentGame>,
     pub cancellation: Cancellation,
     pub observer: Option<Arc<dyn TournamentObserver>>,
+    /// The run's host-load sampler; `None` when nothing samples.
+    pub host_load: Option<Arc<HostLoadRun>>,
 }
 
 impl std::fmt::Debug for TournamentRunRequest {
@@ -345,6 +348,7 @@ pub async fn run_tournament(
                 .map(|kept| std::mem::replace(kept, [Some(scheduled.white), Some(scheduled.black)]))
                 .unwrap_or_default();
             let kept_engines = kept_engines.clone();
+            let host_load = request.host_load.clone();
             let execution = MatchExecutionPlan {
                 concurrency: 1,
                 allocation: request.execution.allocation,
@@ -392,6 +396,7 @@ pub async fn run_tournament(
                     identity_override: Some(encounter_identity(&scheduled, &opening)),
                     kept_engines,
                     observer: None,
+                    host_load,
                 })
                 .await
                 .map_err(|error| error.to_string())?;

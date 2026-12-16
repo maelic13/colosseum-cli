@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use colosseum_cli::{RunDirectory, RunRecorder, RunStatus, built_in_defaults, resolve_config};
 use serde_json::json;
@@ -43,7 +42,7 @@ fn status_is_json_clean_and_strictly_read_only() {
         .finish(RunStatus::Cancelled)
         .unwrap();
     let before = files(&run.paths().root);
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .args(["status", "--json"])
         .arg(&run.paths().root)
         .output()

@@ -1019,6 +1019,7 @@
         "command": "match",
         "config_sha256": "<volatile>",
         "host": "<volatile>",
+        "host_load": "<volatile>",
         "official_sample": {
           "committed_units": 4,
           "completed_pairs": 2,
@@ -1279,7 +1280,7 @@
             }
           }
         },
-        "schema_version": 6,
+        "schema_version": 7,
         "started_unix_ms": "<volatile>",
         "stats_version": 1,
         "status": "completed",
@@ -1449,6 +1450,7 @@
     },
     "stderr": [],
     "stdout": {
+      "host_load": "<volatile>",
       "report": {
         "adjudication": {
           "draw": null,
@@ -3048,6 +3050,7 @@
         "command": "match",
         "config_sha256": "<volatile>",
         "host": "<volatile>",
+        "host_load": "<volatile>",
         "official_sample": {
           "committed_units": 4,
           "completed_pairs": 2,
@@ -3308,7 +3311,7 @@
             }
           }
         },
-        "schema_version": 6,
+        "schema_version": 7,
         "started_unix_ms": "<volatile>",
         "stats_version": 1,
         "status": "completed",

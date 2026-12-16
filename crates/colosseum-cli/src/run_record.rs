@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::RunDirectory;
+use crate::host_load::{HostLoadReport, HostLoadRun};
 use crate::progress::ProgressBlock;
 use crate::run_writer::RunWriter;
 
@@ -21,10 +23,12 @@ use crate::run_writer::RunWriter;
 /// `cores_per_engine` count with the slot allocation mode that produced it;
 /// version 5 retains the run's most recent progress block so `status` reports
 /// what the console last showed; version 6 adds a two-engine run's end-of-run
-/// `results`, its games by colour and its search telemetry.
-pub const RUN_RECORD_SCHEMA_VERSION: u64 = 6;
-/// The oldest record this version reads. Version 5 differs only in lacking
-/// `results`, so `status` still reads a run an earlier release left.
+/// `results`, its games by colour and its search telemetry; version 7 adds the
+/// run's `host_load`.
+pub const RUN_RECORD_SCHEMA_VERSION: u64 = 7;
+/// The oldest record this version reads. Versions 5 and 6 differ only in
+/// lacking `results` and `host_load`, so `status` still reads a run an
+/// earlier release left.
 const OLDEST_READABLE_SCHEMA_VERSION: u64 = 5;
 static RECORD_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -117,6 +121,11 @@ pub struct RunRecord {
     /// until the run ends, and for other commands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Value>,
+    /// The game CPUs' load outside the run: the reading before each
+    /// invocation's first game, and each group's figures over the run.
+    /// Absent in a run an earlier release started until it is resumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_load: Option<Value>,
     pub host: HostSummary,
     pub workflow: Value,
     pub anomalies: Vec<Anomaly>,
@@ -137,6 +146,7 @@ impl RunRecord {
             official_sample: OfficialSample::default(),
             progress: None,
             results: None,
+            host_load: None,
             host: HostSummary::current(),
             workflow: json!({
                 "applicability": "not-yet-populated",
@@ -173,6 +183,9 @@ pub struct RunRecorder {
     /// Once a run is going, the record is written by the run's writer on its
     /// blocking thread, in order with everything else the run writes.
     writer: Option<RunWriter>,
+    /// The run's host-load sampler, whose figures every write of the record
+    /// carries.
+    host_load: Option<Arc<HostLoadRun>>,
 }
 
 impl std::fmt::Debug for RunRecorder {
@@ -192,6 +205,7 @@ impl RunRecorder {
             path: directory.paths().root.join("run-record.json"),
             record: RunRecord::new(directory, command),
             writer: None,
+            host_load: None,
         };
         recorder.note_replaced_run_file_lists();
         recorder.persist()?;
@@ -223,6 +237,7 @@ impl RunRecorder {
             path,
             record,
             writer: None,
+            host_load: None,
         };
         recorder.note_replaced_run_file_lists();
         recorder.touch();
@@ -247,6 +262,23 @@ impl RunRecorder {
     /// ends.
     pub fn write_through(&mut self, writer: RunWriter) {
         self.writer = Some(writer);
+    }
+
+    /// What an earlier invocation of this run recorded of its host load.
+    pub(crate) fn earlier_host_load(&self) -> Option<HostLoadReport> {
+        serde_json::from_value(self.record.host_load.clone()?).ok()
+    }
+
+    /// From now on, every write of the record carries `host_load`'s figures;
+    /// its start reading is written now.
+    pub(crate) fn attach_host_load(
+        &mut self,
+        host_load: Arc<HostLoadRun>,
+    ) -> Result<(), RunRecordError> {
+        self.require_running()?;
+        self.host_load = Some(host_load);
+        self.touch();
+        self.persist()
     }
 
     pub fn update_sample(&mut self, sample: OfficialSample) -> Result<(), RunRecordError> {
@@ -317,6 +349,9 @@ impl RunRecorder {
     }
 
     fn persist(&mut self) -> Result<(), RunRecordError> {
+        if let Some(host_load) = &self.host_load {
+            self.record.host_load = Some(serde_json::to_value(host_load.report())?);
+        }
         let Some(writer) = &self.writer else {
             return write_atomic(&self.path, &self.record);
         };

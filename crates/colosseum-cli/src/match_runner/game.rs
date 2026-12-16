@@ -137,6 +137,8 @@ pub struct PairGameSettings {
     /// The engines kept per slot, when a slot keeps its engines between
     /// games.
     pub engines: Option<Arc<SlotEngines>>,
+    /// The run's host-load sampler; `None` when nothing samples.
+    pub host_load: Option<Arc<HostLoadRun>>,
 }
 
 /// Execute both colours of one opening as a single scheduler value. The second
@@ -196,6 +198,7 @@ pub async fn play_pair_game(
         number,
         slot: slot.slot_index,
         engines: settings.engines.clone(),
+        host_load: settings.host_load.clone(),
         identity_override: None,
         engine_a,
         engine_b,
@@ -284,6 +287,7 @@ pub(super) fn synthetic_game(
             index: slot.slot_index,
             started_unix_us,
             ended_unix_us: unix_us(),
+            outside_share_max: None,
         }),
     }
 }
@@ -294,6 +298,8 @@ pub(super) struct GameRequest {
     pub(super) slot: usize,
     /// The slot's kept engines, when it keeps them between games.
     pub(super) engines: Option<Arc<SlotEngines>>,
+    /// The run's host-load sampler, told when the game holds its slot.
+    pub(super) host_load: Option<Arc<HostLoadRun>>,
     pub(super) identity_override: Option<GamePairIdentity>,
     pub(super) engine_a: EngineGameSpec,
     pub(super) engine_b: EngineGameSpec,
@@ -310,6 +316,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         number,
         slot,
         engines,
+        host_load,
         identity_override,
         engine_a,
         engine_b,
@@ -374,6 +381,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
             opening_label: opening_assignment.label.clone(),
         })),
         slot: Some(slot),
+        host_load: host_load.as_ref().and_then(|run| run.registry()),
     };
     let live = LiveGameState::new_handle(
         game_id,
@@ -383,6 +391,9 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         spec.start_fen.clone(),
         white_time_control.control,
     );
+    if let Some(run) = &host_load {
+        run.begin_game(slot);
+    }
     let started_unix_us = unix_us();
     // `run_game` returns once both engine processes have exited; with kept
     // engines, once both are ready for the slot's next game or have exited.
@@ -402,6 +413,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         None => run_game(spec, live).await,
     };
     let ended_unix_us = unix_us();
+    let outside_share_max = host_load.as_ref().and_then(|run| run.end_game(slot));
     MatchGame {
         number,
         white: white_side,
@@ -417,6 +429,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
             index: slot,
             started_unix_us,
             ended_unix_us,
+            outside_share_max,
         }),
     }
 }

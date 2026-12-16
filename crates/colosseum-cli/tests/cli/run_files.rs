@@ -1,8 +1,6 @@
 //! Run files as a run reads them: what the command line replaces is said, and
 //! kept in the run record.
 
-use std::process::Command;
-
 use serde_json::Value;
 
 /// A side's option list on the command line replaces the run file's, as
@@ -22,7 +20,7 @@ fn a_command_line_option_list_that_drops_run_file_entries_is_warned_and_recorded
     )
     .unwrap();
     let run = root.path().join("run");
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .arg("--run-file")
         .arg(&run_file)
         .args([

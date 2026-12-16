@@ -1,8 +1,6 @@
-use std::process::Command;
-
 #[test]
 fn an_ordinary_uci_path_passes_without_descriptors_or_options() {
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .args(["engine", "check", "--json"])
         .arg(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
         .output()

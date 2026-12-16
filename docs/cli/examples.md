@@ -7,6 +7,7 @@ use `--dry-run --json` before a costly live workflow.
 | Command | Example |
 |---|---|
 | `capabilities` | `colosseum-cli capabilities --json` |
+| `host-load` | `colosseum-cli host-load --window 5 -- match ./candidate ./baseline --games 100 --concurrency 7` |
 | `engine inspect` | `colosseum-cli engine inspect ./engine` |
 | `engine check` | `colosseum-cli engine check ./engine --option Hash=64` |
 | `match` | `colosseum-cli match ./candidate ./baseline --games 100 --a-movetime-ms 100 --b-movetime-ms 100` |

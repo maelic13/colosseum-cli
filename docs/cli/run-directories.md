@@ -67,7 +67,10 @@ the CPU slot the game ran on (`index`, counting from zero) and when it held
 it, in microseconds since the Unix epoch: `started_unix_us` before its
 engines were started or refreshed, `ended_unix_us` after both had exited or,
 when the slot keeps its engines, were ready for its next game. Two games'
-spans on one slot never overlap. It never holds moves.
+spans on one slot never overlap. `outside_share_max`, when present, is the
+highest share of the slot's CPU time that went to work outside the run in a
+500 ms interval during the game ([host load](host-load.md)). It never holds
+moves.
 Nothing is ever rewritten: a game is committed by appending its line.
 
 **`games.pgn`** is appended one game at a time and never rewritten. Its tags

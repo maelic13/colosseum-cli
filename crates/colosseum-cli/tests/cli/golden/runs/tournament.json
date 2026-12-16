@@ -1683,6 +1683,7 @@
         "command": "tournament",
         "config_sha256": "<volatile>",
         "host": "<volatile>",
+        "host_load": "<volatile>",
         "official_sample": {
           "committed_units": 6,
           "completed_pairs": 3,
@@ -2137,7 +2138,7 @@
             "unpaired_games": 0
           }
         },
-        "schema_version": 6,
+        "schema_version": 7,
         "started_unix_ms": "<volatile>",
         "stats_version": 1,
         "status": "completed",
@@ -2186,6 +2187,7 @@
     },
     "stderr": [],
     "stdout": {
+      "host_load": "<volatile>",
       "report": {
         "adjudication": {
           "draw": null,

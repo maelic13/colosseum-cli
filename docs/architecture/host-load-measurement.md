@@ -152,7 +152,9 @@ figures during the run:
 
 1. **During the run, the figure is a slot's, not a CPU's** (findings 2 and
    3): each game's journal record carries the highest share outside the run
-   that its slot reached in any 500 ms interval overlapping the game, and
+   that its slot reached in any 500 ms interval overlapping the game and
+   closed when it ended (a record is not held back for the interval in
+   progress; a game shorter than what remained of one interval has none), and
    the run record and `status` keep each slot's time-weighted mean, 95th
    percentile and maximum over the run's intervals. With placement off, and
    on macOS, the one group is every allowed CPU (finding 4), and every
@@ -170,7 +172,10 @@ figures during the run:
    `--idle-window` (default 3 s), each covered CPU's busy share, which is its
    share outside the run because nothing of the run runs yet, and each
    slot's share over its covered CPUs; both the mean over the window and the
-   highest interval.
+   highest interval. Each invocation reads, so a resumed run keeps one
+   reading per start. `--idle-window 0` skips it and says so, and the
+   environment variable `COLOSSEUM_IDLE_WINDOW` gives the default, which the
+   test suite sets to 0.
 5. **`host-load` reads every logical CPU** the same way over `--window`, the
    mean and the highest 500 ms interval, and with a run's command line or run
    file names each slot's covered CPUs and their figures.
@@ -183,3 +188,35 @@ figures during the run:
    (readings are not simultaneous) is read as zero.
 
 Nothing here is a threshold: no figure changes a run's pace or its result.
+
+## As built (2026-12-16)
+
+The `I2` part implements the contract above. Two things it found:
+
+- **An idle CPU's busy count can step back.** Windows brings an idle CPU's
+  idle-cycle count up to date a little late, so between two readings its
+  busy count (the time-stamp counter less idle cycles) can fall by a fraction
+  of a millisecond. A difference taken as an unsigned wrap read that as a
+  wholly busy interval; the real-host test that planted a spinner found it.
+  Differences are taken as signed amounts, summed over the covered CPUs, and
+  only the share is clamped to 0–1.
+- **The sampler's own cost** is one reading of the covered CPUs and the
+  run's registered engine processes. Listing every process on the host to
+  find the engines took 3.4 ms on Windows, so the runner registers each
+  engine when it spawns it instead. With `--placement auto` the sampler's
+  thread runs on the CPUs no slot covers.
+
+Field evidence on this host, in use, with the release build: Rarog 2.8.0
+against 2.7.0 at 10+0.1, `--placement auto`.
+
+- One thread, four slots of two siblings, a spinner pinned to CPU 6 (slot 2)
+  for 20 s: slot 2's two games that overlapped it read 51.4% and 49.7%
+  (expected 50%), its next game 2.5%. Slot 3 stayed below 6% throughout;
+  slots 0 and 1 caught bursts of other work on this host (up to 34%).
+- Two threads, three sibling-free slots of two cores, a spinner on CPU 3,
+  the free sibling of slot 0's CPU 2, for 20 s: slot 0 covers CPUs 2–5, and
+  its two games that overlapped the spinner read 28.0% and 28.7% (one CPU
+  of four, plus this host's load on core 2), its next game 6.8%; the other
+  slots 1.6–8.7%. Each game's figure agreed with `tools/host_load_study.py`
+  sampling the same run within 0.2–1.2 points, the study's being the
+  higher, as its windows start at every 100 ms.

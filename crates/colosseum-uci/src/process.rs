@@ -695,6 +695,16 @@ impl EngineProcess {
         self.child.id()
     }
 
+    /// The job object that holds this engine and every process it starts,
+    /// for a reader of their CPU time.
+    #[cfg(windows)]
+    #[must_use]
+    pub fn job(&self) -> std::os::windows::io::BorrowedHandle<'_> {
+        // SAFETY: the containment owns the job handle and closes it only when
+        // dropped with this process, which the borrow outlives not.
+        unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(self.containment.job) }
+    }
+
     /// Write a command line to the engine. The line and its newline go to
     /// the pipe in one write, so the engine never sees half a command.
     async fn send(&mut self, line: &str) -> Result<(), UciError> {

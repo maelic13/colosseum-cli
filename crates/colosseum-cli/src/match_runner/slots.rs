@@ -13,6 +13,12 @@ pub struct SlotOccupancy {
     pub index: usize,
     pub started_unix_us: u64,
     pub ended_unix_us: u64,
+    /// The highest share of the slot's covered CPUs' time that went to work
+    /// outside the run, over the 500 ms intervals that overlapped the game
+    /// and had closed when it ended. Absent where the host is not measured,
+    /// and for a game shorter than what remained of one interval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside_share_max: Option<LoadShare>,
 }
 
 /// The slots of a run's execution plan that no unit holds.

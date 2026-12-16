@@ -1751,7 +1751,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 6 | — |
 | 16 | — |
 | 9 | steps 5–8 and 16, and the maintainer's release |
 
@@ -2474,7 +2473,8 @@ Facts from those phases that still govern new work:
     the required suite's statistics fixtures. The `nps --scale-threads`
     sweep pins whole cores with their siblings on its own path and is not
     `--placement auto`; it is outside this step.
-- **6 Host load, measured and reported — `R2`, then `I2`.** Rarog requests
+- **6 Host load, measured and reported — `R2`, then `I2`, DONE
+  2026-12-16.** Rarog requests
   6 and 10, one sampler (was 12.15). The CLI alone knows the run's game
   CPUs and has the per-platform adapters, so the measurement is the CLI's.
   Whether a busy host is worth waiting for, or a game worth discarding, is
@@ -2532,6 +2532,58 @@ Facts from those phases that still govern new work:
   in that slot's figures and in the games it overlapped, one on a free
   sibling in its slot's, and an undisturbed run's figures stay near zero;
   `host-load --json` reports a planted busy CPU.
+
+  Done (`I2`, 2026-12-16). `colosseum-engine`'s `host_load` holds the
+  sampler: a thread of its own, pinned with `--placement auto` to the CPUs
+  no slot covers, reading every 500 ms each covered CPU and the run's engine
+  processes, which the runner registers as it spawns them (with their job
+  object on Windows, so a process an engine starts counts as the run's);
+  per-platform readers on Windows (TSC cycles on x64, ticks on Arm64),
+  Linux and macOS, a process's last moments recovered from a held handle or
+  the CLI's reaped-children totals. The CLI's `host_load` builds the groups
+  from the execution plan, reads the start window, keeps every write of the
+  run record carrying the figures (schema 7; 5 and 6 still read), merges a
+  resumed run's earlier figures when its groups are the same, and gives each
+  game its `slot.outside_share_max`; `--json` output, `status` and the new
+  `host-load` command (`-- <command>` reads that run's slots through its own
+  dry run; a run file after `--` is the command's) report them.
+  `--idle-window` (default 3, 0 skips) and `COLOSSEUM_IDLE_WINDOW` are in
+  every game-playing command, outside the run's identity. Evidence:
+  - The sampler's logic against scripted counters: a slot's figure shows a
+    process taking part of its engine's CPU (12.5% for half a CPU of four)
+    and one on its free sibling (25%), and not the run's own engines (0%),
+    nor work on a CPU in no slot; a game's figure is its intervals'; the
+    run's figures count only intervals in which a slot held a game; one
+    group takes every engine when they are not confined; figures merge and
+    their p95 is the nearest-rank step. Group building on synthetic
+    topologies, the window parser, CPU ranges.
+  - The real host, on Windows here and on Linux in WSL 2 (the CI's macOS
+    cell runs the same tests): a spinner pinned to one CPU reads at least
+    80% busy over a window, and once registered as the run reads below 50%
+    outside its group while it spins, exits and is reaped; the tick-based
+    Windows counters read. That test found the one defect: a busy count
+    stepping back by a fraction of a millisecond on an idle CPU read as a
+    wholly busy interval, now differenced as a signed amount.
+  - The CLI (`tests/cli/host_load.rs`): a run of CPU-burning fixture games
+    keeps a start reading of every covered CPU, one group of both slots with
+    `--placement off`, figures within their definitions, every game longer
+    than an interval with its share, the same `host_load` in the run record
+    and `status`; a resumed run keeps two starts and more intervals;
+    `host-load --json` reads a planted spinner's CPU at least 80% busy; a
+    command line's and a run file's slots after `--`; a command that places
+    no games refused.
+  - Field, this host in use, release build, Rarog 2.8.0 against 2.7.0 at
+    10+0.1: one-thread slots with a spinner on CPU 6 for 20 s, slot 2's
+    overlapping games 51.4% and 49.7% (expected 50%), its next 2.5%;
+    sibling-free two-thread slots with a spinner on CPU 3, slot 0 (CPUs 2–5)
+    28.0% and 28.7% (one CPU of four and core 2's own load), its next 6.8%,
+    every game within 0.2–1.2 points of the study tool sampling the same run
+    ([`host-load-measurement.md`](docs/architecture/host-load-measurement.md),
+    *As built*).
+  - The golden runs mask `host_load` and `outside_share_max` with the host
+    and the clock; nothing else in them changed but the record's schema.
+    What an engine receives and how a game is played are unchanged, so the
+    parity matrix has nothing new to compare.
 - **7 The clock left on every move — `I1`, DONE 2026-12-15.** Rarog
   request 7 (was 12.16).
   The mover's clock after the move, in milliseconds, in each PGN move

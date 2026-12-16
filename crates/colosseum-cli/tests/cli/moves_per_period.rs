@@ -18,7 +18,7 @@ fn fixture() -> &'static Path {
 }
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn succeeded(output: &Output) -> Value {

@@ -15,6 +15,7 @@ mod cancellation;
 mod config;
 mod digest;
 mod engine_args;
+mod host_load;
 mod journal;
 mod pgn_telemetry;
 mod progress;

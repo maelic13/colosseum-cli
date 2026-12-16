@@ -15,7 +15,7 @@ use std::process::Command;
 use serde_json::Value;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn dry_run(arguments: &[&str]) -> Value {

@@ -41,6 +41,7 @@ fn game(round: u32, fen: &str) -> GameSpec {
         handshake_timeout: Duration::from_secs(5),
         identity: None,
         slot: None,
+        host_load: None,
     }
 }
 

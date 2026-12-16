@@ -16,7 +16,7 @@ use colosseum_engine::load_openings;
 const ANNOTATED: &str = include_str!("../../../../tests/fixtures/annotated-games.pgn");
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 #[test]

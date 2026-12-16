@@ -11,6 +11,8 @@ directory is initialized. It is the official status source and contains:
 - the official durably committed sample, including paired pentanomial bins and
   any unpaired games;
 - the most recent progress block the run published;
+- the [host load](host-load.md): the game CPUs' busy share before each
+  start, and each slot's share of work outside the run over the games;
 - an OS/architecture/visible-CPU and capability summary;
 - structured anomalies, including invalidation or unexpected owner loss.
 

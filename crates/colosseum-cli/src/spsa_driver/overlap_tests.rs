@@ -336,6 +336,7 @@ impl Case {
                 openings: resolve_openings(None, 0, 0, false, SEED).unwrap(),
                 synthetic_games: true,
                 engines: None,
+                host_load: None,
             },
             execution: plan_execution(
                 &engine,

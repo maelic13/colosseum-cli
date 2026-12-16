@@ -30,7 +30,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cancellation::Cancellation;
+use crate::host_load::HostLoadRun;
 use crate::journal::GameRecord;
+use colosseum_engine::host_load::LoadShare;
 
 mod execution;
 mod faults;
@@ -559,6 +561,7 @@ mod tests {
             openings,
             synthetic_games: false,
             engines: None,
+            host_load: None,
         };
         let launched = settings.clone();
         assert!(Arc::ptr_eq(
