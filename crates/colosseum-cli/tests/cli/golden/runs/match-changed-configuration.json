@@ -3480,7 +3480,7 @@
       ]
     },
     "stderr": [
-      "configuration error: run configuration mismatch in run: stored <sha256>, requested <sha256>"
+      "configuration error: run configuration mismatch in run: stored <sha256>, requested <sha256>; 3 fields differ: /games (stored 4, requested 6), /openings/last_index (stored 1, requested 2), /openings/scheduled_openings (stored 2, requested 3); the run is refused: run the command it was started with to resume it, or add --restart to archive it and start afresh"
     ],
     "stdout": ""
   }

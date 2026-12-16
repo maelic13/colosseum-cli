@@ -57,6 +57,7 @@ pub(crate) async fn run_engine(command: EngineAction, machine: bool, dry_run: bo
             wave_shape: None,
             overlap_shape: None,
             rail_warnings: None,
+            run_directory: None,
         };
         print_output(&output, machine);
         return ExitCode::SUCCESS;

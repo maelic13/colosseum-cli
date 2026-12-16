@@ -249,18 +249,28 @@ async fn prepare_and_run(
     let design: SuiteDesign = serde_json::from_value(resolved.value()["design"].clone())
         .expect("resolved suite design retains its schema");
     if dry_run {
-        let output = json!({
+        let preview = command
+            .run_directory
+            .as_deref()
+            .map(|path| RunDirectory::preview(path, &resolved, command.restart));
+        let mut output = json!({
             "type": "dry-run",
             "command": "suite",
             "config_sha256": resolved.sha256(),
             "resolved_configuration": resolved.value(),
             "invocations": [&participant.launch],
         });
+        if let Some(preview) = &preview {
+            output["run_directory"] = serde_json::to_value(preview).expect("JSON output");
+        }
         if machine {
             println!("{}", serde_json::to_string(&output).expect("JSON output"));
         } else {
             println!("suite dry-run configuration SHA-256: {}", resolved.sha256());
             println!("{} entries", design.entries.len());
+            if let Some(preview) = &preview {
+                println!("{}", preview.summary());
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }

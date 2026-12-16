@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 use crate::composition::shared::{MachineOutput, executable_sha256, print_json};
 use crate::digest::hex;
 use crate::host_load::{HostLoadReport, HostLoadRun, load_groups};
+use crate::run_directory::{RunDirectoryOutcome, RunDirectoryPreview};
 use crate::{Cancellation, OfficialSample, ResolvedConfig, RunDirectory, RunRecorder, RunStatus};
 
 /// The journal of every search, one JSON object a line.
@@ -534,6 +535,77 @@ fn configuration(message: impl std::fmt::Display) -> ExitCode {
 fn infrastructure_exit(operation: &str, error: impl std::fmt::Display) -> ExitCode {
     eprintln!("infrastructure error: {operation}: {error}");
     ExitCode::from(3)
+}
+
+/// What `--dir` would do with this read, for a dry run: what it would do for
+/// any durable command, and, for a read with this configuration, whether
+/// `--cycles` resumes it, extends a completed one, reports one that already
+/// holds them, or is refused because it would drop cycles.
+pub(crate) fn preview_durable(
+    root: &Path,
+    resolved: &ResolvedConfig,
+    restart: bool,
+    cycles: u32,
+) -> RunDirectoryPreview {
+    let preview = RunDirectory::preview(root, resolved, restart);
+    let Some(status) = preview
+        .status
+        .filter(|status| *status != RunStatus::Invalid)
+    else {
+        return preview;
+    };
+    let checkpoint = if root.join("checkpoint.json").exists()
+        || root.join("checkpoint.previous.json").exists()
+    {
+        match RunDirectory::read_checkpoint_snapshot::<NpsCheckpoint>(root) {
+            Ok(checkpoint) => checkpoint,
+            Err(error) => {
+                return RunDirectoryPreview {
+                    outcome: RunDirectoryOutcome::Refused,
+                    reason: Some(format!("its checkpoint cannot be read: {error}")),
+                    ..preview
+                };
+            }
+        }
+    } else {
+        NpsCheckpoint::default()
+    };
+    let completed = checkpoint.cycles.len() as u32;
+    let (outcome, reason) = if cycles < completed {
+        (
+            RunDirectoryOutcome::Refused,
+            format!(
+                "the read already holds {completed} complete cycles; --cycles {cycles} would drop some"
+            ),
+        )
+    } else if status != RunStatus::Completed {
+        (
+            RunDirectoryOutcome::Resume,
+            format!(
+                "the read holds {completed} of {cycles} complete cycles; an interrupted cycle is run again whole"
+            ),
+        )
+    } else if cycles > completed {
+        (
+            RunDirectoryOutcome::Extend,
+            format!(
+                "the completed read holds {completed} cycles; {} more are run",
+                cycles - completed
+            ),
+        )
+    } else {
+        (
+            RunDirectoryOutcome::Report,
+            format!(
+                "the read already holds its {completed} cycles; nothing runs and its figures are reported"
+            ),
+        )
+    };
+    RunDirectoryPreview {
+        outcome,
+        reason: Some(reason),
+        ..preview
+    }
 }
 
 pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {

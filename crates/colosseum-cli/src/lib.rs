@@ -14,6 +14,7 @@ mod uci_stub;
 
 mod cancellation;
 mod config;
+mod config_diff;
 mod digest;
 mod engine_args;
 mod host_load;

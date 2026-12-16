@@ -105,6 +105,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   next search. A side on a fixed time per move, nodes or depth has no
   clock and no `c`. The comment form is `colosseum-move-comment/4` in the
   run record
+- A resume refused for a changed configuration names every field that
+  differs, as a JSON Pointer with its stored and requested value, where it
+  named only the two hashes. `--dry-run` with `--dir` says what the
+  directory would do before anything runs: `start`, `resume`, `restart`,
+  `refused` (with the reason and the differing fields) or, for a durable
+  `nps` read, `extend` or `report`, in the `run_directory` value of the
+  dry run's output. See
+  [docs/cli/run-directories.md](docs/cli/run-directories.md)
 - Release archives for Linux on Arm (`linux-arm64`) and macOS on Intel
   (`macos-x64`), beside the Windows x64 and Arm, Linux x64 and macOS Apple
   Silicon ones. Every archive is now checked before release with a short

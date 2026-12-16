@@ -504,6 +504,11 @@ pub(crate) enum MachineOutput<'a> {
         /// range; empty when none does.
         #[serde(skip_serializing_if = "Option::is_none")]
         rail_warnings: Option<Vec<SpsaRailWarning>>,
+        /// With `--dir`: whether the run would start there, resume, extend,
+        /// restart or be refused, and the fields a changed configuration
+        /// differs in.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_directory: Option<crate::run_directory::RunDirectoryPreview>,
     },
     EngineInspection {
         inspection: EngineInspection,
@@ -989,6 +994,16 @@ pub(crate) fn resolve_slot_allocation(
     }
 }
 
+/// What `--dir` would do with a run of this configuration, for a dry run;
+/// nothing without `--dir`.
+pub(crate) fn preview_run_directory(
+    run_directory: Option<&Path>,
+    resolved: &crate::ResolvedConfig,
+    restart: bool,
+) -> Option<crate::run_directory::RunDirectoryPreview> {
+    run_directory.map(|path| crate::RunDirectory::preview(path, resolved, restart))
+}
+
 pub(crate) fn print_output(output: &MachineOutput<'_>, machine: bool) {
     if machine {
         print_json(output);
@@ -997,6 +1012,13 @@ pub(crate) fn print_output(output: &MachineOutput<'_>, machine: bool) {
             "{}",
             serde_json::to_string_pretty(output).expect("machine output is serializable")
         );
+        if let MachineOutput::DryRun {
+            run_directory: Some(preview),
+            ..
+        } = output
+        {
+            eprintln!("{}", preview.summary());
+        }
     }
 }
 

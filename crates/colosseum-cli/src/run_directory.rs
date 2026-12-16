@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::ResolvedConfig;
+use crate::config_diff::{self, ConfigDifference};
 use crate::digest::hex;
+use crate::run_record::{RunRecord, RunStatus};
 
 static UNIQUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// Version 2 holds aggregates and the journal position they cover, where
@@ -120,6 +122,7 @@ impl RunDirectory {
         if stored != config.sha256() {
             return Err(RunDirectoryError::ConfigMismatch {
                 path: root.to_path_buf(),
+                differences: stored_differences(root, config),
                 stored,
                 requested: config.sha256().to_owned(),
             });
@@ -129,6 +132,79 @@ impl RunDirectory {
             resumed: true,
             archived: None,
         })
+    }
+
+    /// What [`Self::open_explicit`] would do with `root`, read without
+    /// writing anything: start a run there, resume it, archive it for a
+    /// restart, or refuse it, and why. A refusal for a changed configuration
+    /// names the fields that differ. A completed run is refused here; a
+    /// command that extends one (`nps`) reads its own checkpoint on top.
+    #[must_use]
+    pub fn preview(root: &Path, config: &ResolvedConfig, restart: bool) -> RunDirectoryPreview {
+        let preview = |outcome, reason: Option<String>| RunDirectoryPreview {
+            path: root.to_path_buf(),
+            outcome,
+            reason,
+            status: None,
+            differences: Vec::new(),
+        };
+        if !root.exists() {
+            return preview(RunDirectoryOutcome::Start, None);
+        }
+        if restart {
+            return preview(
+                RunDirectoryOutcome::Restart,
+                Some(
+                    "--restart archives the existing directory beside it and starts afresh".into(),
+                ),
+            );
+        }
+        let refused = |reason: String| preview(RunDirectoryOutcome::Refused, Some(reason));
+        let stored = match read_config_hash(root) {
+            Ok(stored) => stored,
+            Err(error) => return refused(error.to_string()),
+        };
+        if stored != config.sha256() {
+            let differences = stored_differences(root, config);
+            return RunDirectoryPreview {
+                differences,
+                ..refused(format!(
+                    "its stored configuration {stored} is not this one; run the command it was started with to resume it, or add --restart to archive it and start afresh"
+                ))
+            };
+        }
+        if (root.join("checkpoint.json").exists() || root.join("checkpoint.previous.json").exists())
+            && let Err(error) = Self::read_checkpoint_snapshot::<Value>(root)
+        {
+            return refused(error.to_string());
+        }
+        let status = match RunRecord::read(root) {
+            Ok(record) => record.status,
+            Err(error) => return refused(format!("its run record cannot be read: {error}")),
+        };
+        let mut preview = match status {
+            RunStatus::Completed => refused(
+                "the run has completed and is not resumed; add --restart to archive it and start afresh"
+                    .into(),
+            ),
+            RunStatus::Invalid => refused(
+                "the run ended invalid and is not resumed; add --restart to archive it and start afresh"
+                    .into(),
+            ),
+            RunStatus::Running | RunStatus::Cancelled | RunStatus::Aborted => preview(
+                RunDirectoryOutcome::Resume,
+                Some("the stored configuration is this one".into()),
+            ),
+        };
+        preview.status = Some(status);
+        preview
+    }
+
+    /// The stored run directory at `root`, for reading its checkpoint without
+    /// taking ownership of the run. Nothing is written.
+    pub fn inspect(root: &Path) -> Result<Self, RunDirectoryError> {
+        let stored = read_config_hash(root)?;
+        Ok(Self::from_existing(root.to_path_buf(), stored))
     }
 
     fn initialize(root: PathBuf, config: &ResolvedConfig) -> Result<Self, RunDirectoryError> {
@@ -282,11 +358,17 @@ pub enum RunDirectoryError {
     UniqueNameExhausted(PathBuf),
     #[error("explicit run directory {0} has no stored configuration identity")]
     MissingConfig(PathBuf),
-    #[error("run configuration mismatch in {path}: stored {stored}, requested {requested}")]
+    #[error(
+        "run configuration mismatch in {path}: stored {stored}, requested {requested}; {}; the run is refused: run the command it was started with to resume it, or add --restart to archive it and start afresh",
+        mismatch_detail(differences)
+    )]
     ConfigMismatch {
         path: PathBuf,
         stored: String,
         requested: String,
+        /// Every field that differs; empty when the stored configuration
+        /// could not be read to compare.
+        differences: Vec<ConfigDifference>,
     },
     #[error("no valid checkpoint: current: {current}; previous: {previous}")]
     NoValidCheckpoint { current: String, previous: String },
@@ -309,6 +391,83 @@ pub enum RunDirectoryError {
     EarlierLayout { path: PathBuf, found: u64 },
     #[error("cannot archive run path without a final name: {0}")]
     UnnameableArchive(PathBuf),
+}
+
+/// What a run directory would do with this invocation, as a dry run reports
+/// it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunDirectoryPreview {
+    pub path: PathBuf,
+    pub outcome: RunDirectoryOutcome,
+    /// Why, in a sentence; absent for a new run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The stored run's status, when its configuration is this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<RunStatus>,
+    /// Each field the stored configuration has differently, when it differs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<ConfigDifference>,
+}
+
+impl RunDirectoryPreview {
+    /// One line for a person: the directory, what would happen there, why,
+    /// and the fields that differ.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let outcome = match self.outcome {
+            RunDirectoryOutcome::Start => "a new run starts",
+            RunDirectoryOutcome::Resume => "the run resumes",
+            RunDirectoryOutcome::Extend => "the read is extended",
+            RunDirectoryOutcome::Report => "nothing runs; the read is reported",
+            RunDirectoryOutcome::Restart => "the directory is archived and a new run starts",
+            RunDirectoryOutcome::Refused => "refused",
+        };
+        let mut line = format!("run directory {}: {outcome}", self.path.display());
+        if let Some(reason) = &self.reason {
+            line.push_str(&format!(" ({reason})"));
+        }
+        if !self.differences.is_empty() {
+            line.push_str(&format!("; {}", config_diff::describe(&self.differences)));
+        }
+        line
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunDirectoryOutcome {
+    /// No directory yet: a new run starts there.
+    Start,
+    /// The stored run, with this configuration, continues.
+    Resume,
+    /// A completed read continues with more cycles.
+    Extend,
+    /// A completed read already holds the cycles asked for: nothing runs and
+    /// its figures are reported.
+    Report,
+    /// The existing directory is archived and a new run starts.
+    Restart,
+    /// The run is not started; `reason` says why.
+    Refused,
+}
+
+/// The fields the stored configuration has differently from `config`, or
+/// none when the stored one cannot be read.
+fn stored_differences(root: &Path, config: &ResolvedConfig) -> Vec<ConfigDifference> {
+    fs::read(root.join("resolved-config.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .map(|stored| config_diff::differences(&stored, config.value()))
+        .unwrap_or_default()
+}
+
+fn mismatch_detail(differences: &[ConfigDifference]) -> String {
+    if differences.is_empty() {
+        "the stored resolved-config.json could not be read to name the fields that differ".into()
+    } else {
+        config_diff::describe(differences)
+    }
 }
 
 fn unique_name(command: &str) -> String {
@@ -548,6 +707,72 @@ mod tests {
             RunDirectory::open_explicit(&path, &mismatch, false),
             Err(RunDirectoryError::ConfigMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn a_refused_resume_names_the_fields_that_differ() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("chosen-run");
+        RunDirectory::open_explicit(&path, &config(root.path(), 1), false).unwrap();
+        let error = RunDirectory::open_explicit(&path, &config(root.path(), 2), false).unwrap_err();
+        let RunDirectoryError::ConfigMismatch { differences, .. } = &error else {
+            panic!("expected a configuration mismatch, got {error}");
+        };
+        assert_eq!(differences.len(), 1);
+        let text = error.to_string();
+        assert!(
+            text.contains("1 field differs: /value (stored 1, requested 2)"),
+            "{text}"
+        );
+        assert!(text.contains("--restart"), "{text}");
+
+        // Without the stored configuration the refusal still names both
+        // hashes and says why it cannot name fields.
+        std::fs::remove_file(path.join("resolved-config.json")).unwrap();
+        let text = RunDirectory::open_explicit(&path, &config(root.path(), 2), false)
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains("could not be read"), "{text}");
+    }
+
+    #[test]
+    fn a_preview_says_what_the_directory_would_do_and_writes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("chosen-run");
+        let one = config(root.path(), 1);
+        let two = config(root.path(), 2);
+        let fresh = RunDirectory::preview(&path, &one, false);
+        assert_eq!(fresh.outcome, RunDirectoryOutcome::Start);
+        assert!(!path.exists());
+
+        let opened = RunDirectory::open_explicit(&path, &one, false).unwrap();
+        let recorder = crate::RunRecorder::begin(&opened.directory, "match").unwrap();
+        let listing = || {
+            let mut names = std::fs::read_dir(&path)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<Vec<_>>();
+            names.sort();
+            names
+        };
+        let before = listing();
+        let resume = RunDirectory::preview(&path, &one, false);
+        assert_eq!(resume.outcome, RunDirectoryOutcome::Resume);
+        assert_eq!(resume.status, Some(RunStatus::Running));
+        let changed = RunDirectory::preview(&path, &two, false);
+        assert_eq!(changed.outcome, RunDirectoryOutcome::Refused);
+        assert_eq!(changed.differences.len(), 1);
+        assert_eq!(changed.differences[0].pointer, "/value");
+        assert_eq!(
+            RunDirectory::preview(&path, &two, true).outcome,
+            RunDirectoryOutcome::Restart
+        );
+
+        recorder.finish(RunStatus::Completed).unwrap();
+        let completed = RunDirectory::preview(&path, &one, false);
+        assert_eq!(completed.outcome, RunDirectoryOutcome::Refused);
+        assert_eq!(completed.status, Some(RunStatus::Completed));
+        assert_eq!(listing(), before);
     }
 
     #[test]

@@ -28,8 +28,8 @@ use crate::composition::durable::{
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
-    fault_allowance_text, fault_counts_text, forfeit_allowance, print_json, print_output,
-    publish_progress,
+    fault_allowance_text, fault_counts_text, forfeit_allowance, preview_run_directory, print_json,
+    print_output, publish_progress,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -133,6 +133,11 @@ pub(crate) async fn run_calibration(
                 wave_shape: None,
                 overlap_shape: None,
                 rail_warnings: None,
+                run_directory: preview_run_directory(
+                    command.conditions.run_directory.as_deref(),
+                    &prepared.resolved,
+                    command.conditions.restart,
+                ),
             },
             machine,
         );

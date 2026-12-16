@@ -21,8 +21,8 @@ use crate::composition::durable::{
     settle, with_progress,
 };
 use crate::composition::shared::{
-    MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, print_json, print_output,
-    resolve_time_control, validate_ponder,
+    MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, preview_run_directory,
+    print_json, print_output, resolve_time_control, validate_ponder,
 };
 use crate::composition::spsa::{
     DurableSpsaOutput, SPSA_RESULT_SCHEMA_VERSION, SpsaCentreTracker, SpsaCommand, SpsaReport,
@@ -107,6 +107,11 @@ pub(crate) async fn run_spsa_command(
                     )
                 }),
                 rail_warnings: Some(rail_warnings),
+                run_directory: preview_run_directory(
+                    conditions.run_directory.as_deref(),
+                    &resolved,
+                    conditions.restart,
+                ),
             },
             machine,
         );
