@@ -179,6 +179,9 @@ pub struct SearchObservation {
     pub best_move: String,
     pub ponder: Option<String>,
     pub reported_nodes: Option<u64>,
+    /// The last depth the engine reported, if any.
+    #[serde(default)]
+    pub reported_depth: Option<u32>,
     pub reported_time_ms: Option<u64>,
     pub reported_nps: Option<u64>,
     pub harness_elapsed_ns: u64,

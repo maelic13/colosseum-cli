@@ -5,21 +5,26 @@ use std::process::ExitCode;
 
 use clap::{Args, ValueEnum};
 use colosseum_application::{
-    CompareNps, EngineLaunchSpec, MeasureNps, NpsExperimentDesign, NpsExperimentParticipant,
-    NpsHashPolicy, NpsReport, NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant,
-    UciOptionValue, scaling_hash_mb, summarize_nps_scaling,
+    CompareNps, EngineLaunchSpec, MeasureNps, NPS_SCHEDULE_VERSION, NodeReport,
+    NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsReport,
+    NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant, SuiteEntry, UciOptionValue,
+    scaling_hash_mb, summarize_nps_scaling,
 };
 use colosseum_core::ParticipantId;
 use colosseum_engine::{
-    CpuPlacementPlan, CpuPlacementPolicy, detect_allowed_cpu_set, detect_cpu_characteristics,
-    detect_cpu_topology, plan_cpu_placement,
+    CpuPlacementPlan, CpuPlacementPolicy, SuiteInputFormat, detect_allowed_cpu_set,
+    detect_cpu_characteristics, detect_cpu_topology, parse_suite_input, plan_cpu_placement,
 };
 use colosseum_uci::AffinityUciSessionFactory;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
-use crate::composition::shared::{MachineOutput, print_json, print_output};
-use crate::{EngineArgs, built_in_defaults, resolve_config};
+use crate::composition::shared::{MachineOutput, executable_sha256, print_json, print_output};
+use crate::digest::hex;
+use crate::host_load::HostLoadArgs;
+use crate::nps_driver::thousands;
+use crate::{Cancellation, EngineArgs, built_in_defaults, resolve_config};
 
 #[derive(Debug, Args)]
 pub(crate) struct NpsCommand {
@@ -37,33 +42,61 @@ pub(crate) struct NpsCommand {
     /// Additional executable in arm B; repeat for pooled builds.
     #[arg(long = "b-build")]
     pub(crate) b_builds: Vec<PathBuf>,
+    /// UCI option NAME=VALUE for every build of arm A; repeat for several.
+    #[arg(long = "a-option", value_name = "NAME=VALUE")]
+    pub(crate) a_options: Vec<String>,
+    /// UCI option NAME=VALUE for every build of arm B; repeat for several.
+    #[arg(long = "b-option", value_name = "NAME=VALUE")]
+    pub(crate) b_options: Vec<String>,
     /// Compare the primary executable with itself instead of using --against.
     #[arg(long, conflicts_with = "against")]
     pub(crate) self_pair: bool,
     /// UCI FEN to search; repeat for a suite. Omit to use startpos.
     #[arg(long)]
     pub(crate) positions: Vec<String>,
+    /// Positions from a file: .epd, .fen, or .jsonl with a `fen` field.
+    #[arg(long, value_name = "FILE", conflicts_with = "positions")]
+    pub(crate) positions_file: Option<PathBuf>,
     /// Move following the selected position; repeat to provide a move list.
     #[arg(long = "move")]
     pub(crate) moves: Vec<String>,
-    /// Measured repetitions of the complete position/build schedule.
-    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..))]
-    pub(crate) repetitions: u32,
-    /// Unreported repetitions run before measurement.
+    /// Measured cycles: each build searches each position once a cycle. With
+    /// --dir, the read's total; more than it holds extends it.
+    #[arg(
+        long,
+        alias = "repetitions",
+        default_value_t = 5,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    pub(crate) cycles: u32,
+    /// Unmeasured passes run before the first cycle of each session.
     #[arg(long, default_value_t = 1)]
     pub(crate) warmup: u32,
-    /// Restart per sample (cold) or retain each engine process (warm).
+    /// A fresh process per search (cold), one per build kept (warm), or one
+    /// per build per cycle searching the positions in order (session).
     #[arg(long, value_enum, default_value_t = NpsStateArg::Warm)]
     pub(crate) state: NpsStateArg,
+    /// Under --state cold, a `go depth D` before the charged search, between
+    /// two ucinewgame, outside the timed interval.
+    #[arg(long, value_name = "D", value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) cold_init_depth: Option<u32>,
     /// Master seed for position, pair and warm-up scheduling.
     #[arg(long, default_value_t = 0)]
     pub(crate) seed: u64,
     /// Bootstrap resamples used for each arm's median confidence interval.
     #[arg(long, default_value_t = 10_000, value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) bootstrap_samples: u32,
-    /// Maximum absolute self-pair median difference before warning.
-    #[arg(long, default_value_t = 0.5)]
-    pub(crate) self_tolerance_percent: f64,
+    /// Warn when a self pair's median difference exceeds this many per cent.
+    #[arg(long)]
+    pub(crate) self_tolerance_percent: Option<f64>,
+    /// A durable read: an existing matching directory resumes or extends.
+    #[arg(long = "dir")]
+    pub(crate) run_directory: Option<PathBuf>,
+    /// Archive an existing --dir and start a fresh read there.
+    #[arg(long, requires = "run_directory")]
+    pub(crate) restart: bool,
+    #[command(flatten)]
+    pub(crate) host_load: HostLoadArgs,
     /// Comma-separated search-thread counts; enables a pinned scaling sweep.
     #[arg(long, value_name = "1,2,4,8")]
     pub(crate) scale_threads: Option<String>,
@@ -96,6 +129,7 @@ pub(crate) struct NpsCommand {
 pub(crate) enum NpsStateArg {
     Cold,
     Warm,
+    Session,
 }
 
 impl From<NpsStateArg> for NpsStatePolicy {
@@ -103,6 +137,7 @@ impl From<NpsStateArg> for NpsStatePolicy {
         match value {
             NpsStateArg::Cold => Self::Cold,
             NpsStateArg::Warm => Self::Warm,
+            NpsStateArg::Session => Self::Session,
         }
     }
 }
@@ -122,17 +157,104 @@ impl From<NpsHashPolicyArg> for NpsHashPolicy {
     }
 }
 
-pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -> ExitCode {
-    let base_launch = match command.engine.resolve() {
-        Ok(launch) => launch,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
+/// A positions file as the read's identity keeps it: its bytes' SHA-256,
+/// its format and how many positions it holds. Its path is not part of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PositionsFile {
+    pub(crate) format: String,
+    pub(crate) sha256: String,
+    pub(crate) count: usize,
+}
+
+/// The FENs of a positions file, by its extension: `.epd`, `.fen`, or
+/// `.jsonl` with a `fen` field in each object. Every position must parse.
+pub(crate) fn read_positions_file(path: &Path) -> Result<(Vec<String>, PositionsFile), String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("cannot read positions file {}: {error}", path.display()))?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|error| format!("positions file is not UTF-8: {error}"))?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let (format, lines) = match extension.as_str() {
+        "epd" => (SuiteInputFormat::Epd, text.to_owned()),
+        "fen" => (SuiteInputFormat::Fen, text.to_owned()),
+        "jsonl" => {
+            let mut fens = Vec::new();
+            for (index, line) in text.lines().enumerate() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let value: serde_json::Value = serde_json::from_str(line).map_err(|error| {
+                    format!("positions file line {} is not JSON: {error}", index + 1)
+                })?;
+                let fen = value["fen"].as_str().ok_or_else(|| {
+                    format!("positions file line {} has no `fen` string", index + 1)
+                })?;
+                fens.push(fen.to_owned());
+            }
+            (SuiteInputFormat::Fen, fens.join("\n"))
+        }
+        _ => {
+            return Err(format!(
+                "positions file {} must end in .epd, .fen or .jsonl",
+                path.display()
+            ));
         }
     };
-    if !command.self_tolerance_percent.is_finite() || command.self_tolerance_percent < 0.0 {
-        eprintln!("configuration error: --self-tolerance-percent must be finite and non-negative");
-        return ExitCode::from(2);
+    let mut fens = Vec::new();
+    for entry in parse_suite_input(&lines, format) {
+        match entry {
+            SuiteEntry::Position(position) => fens.push(position.fen),
+            SuiteEntry::Malformed(malformed) => {
+                return Err(format!(
+                    "positions file entry {} is not a position: {}",
+                    malformed.index, malformed.reason
+                ));
+            }
+        }
+    }
+    if fens.is_empty() {
+        return Err(format!(
+            "positions file {} holds no position",
+            path.display()
+        ));
+    }
+    let count = fens.len();
+    Ok((
+        fens,
+        PositionsFile {
+            format: extension,
+            sha256: hex(&Sha256::digest(&bytes)),
+            count,
+        },
+    ))
+}
+
+fn configuration_error(message: impl std::fmt::Display) -> ExitCode {
+    eprintln!("configuration error: {message}");
+    ExitCode::from(2)
+}
+
+pub(crate) async fn run_nps(
+    command: NpsCommand,
+    machine: bool,
+    dry_run: bool,
+    cancellation: Cancellation,
+) -> ExitCode {
+    let base_launch = match command.engine.resolve() {
+        Ok(launch) => launch,
+        Err(error) => return configuration_error(error),
+    };
+    if let Some(tolerance) = command.self_tolerance_percent
+        && (!tolerance.is_finite() || tolerance < 0.0)
+    {
+        return configuration_error("--self-tolerance-percent must be finite and non-negative");
+    }
+    if command.cold_init_depth.is_some() && !matches!(command.state, NpsStateArg::Cold) {
+        return configuration_error("--cold-init-depth applies to --state cold only");
     }
     if command.scale_threads.is_some() {
         return run_nps_scaling(command, base_launch, machine, dry_run).await;
@@ -142,34 +264,49 @@ pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -
         || !command.a_builds.is_empty()
         || !command.b_builds.is_empty();
     if comparison && command.against.is_none() && !command.self_pair {
-        eprintln!("configuration error: NPS comparison requires --against or --self-pair");
-        return ExitCode::from(2);
+        return configuration_error("NPS comparison requires --against or --self-pair");
     }
     if comparison && !command.moves.is_empty() {
-        eprintln!("configuration error: --move is currently limited to single-sample nps");
-        return ExitCode::from(2);
+        return configuration_error("--move is currently limited to single-sample nps");
     }
-    let positions = if command.positions.is_empty() {
-        vec!["startpos".to_owned()]
-    } else {
-        command.positions.clone()
+    if !comparison
+        && (command.run_directory.is_some()
+            || command.positions_file.is_some()
+            || !command.a_options.is_empty()
+            || !command.b_options.is_empty())
+    {
+        return configuration_error(
+            "--dir, --positions-file and per-arm options apply to an A/B read (--against or --self-pair)",
+        );
+    }
+    let (positions, positions_file) = match &command.positions_file {
+        Some(path) => match read_positions_file(path) {
+            Ok((positions, file)) => (positions, Some(file)),
+            Err(error) => return configuration_error(error),
+        },
+        None if command.positions.is_empty() => (vec!["startpos".to_owned()], None),
+        None => (command.positions.clone(), None),
     };
     let design = NpsExperimentDesign {
         nodes: command.nodes,
-        positions: positions.clone(),
-        repetitions: command.repetitions,
+        positions,
         warmup_repetitions: command.warmup,
         deadline_ms: command.deadline_ms,
         state_policy: command.state.into(),
         seed: command.seed,
-        bootstrap_samples: command.bootstrap_samples,
+        cold_init_depth: command.cold_init_depth,
+        schedule: NPS_SCHEDULE_VERSION.to_owned(),
     };
     let participants = if comparison {
-        nps_participants(&base_launch, &command)
+        match nps_participants(&base_launch, &command) {
+            Ok(participants) => participants,
+            Err(error) => return configuration_error(error),
+        }
     } else {
         vec![NpsExperimentParticipant {
             arm: "A".into(),
             build: nps_build_label(&base_launch.executable, "A", 1),
+            sha256: None,
             participant: RuntimeParticipant {
                 id: ParticipantId::from_u128(1),
                 launch: base_launch,
@@ -190,10 +327,11 @@ pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -
     let current_directory = match std::env::current_dir() {
         Ok(directory) => directory,
         Err(error) => {
-            eprintln!("configuration error: cannot read current directory: {error}");
-            return ExitCode::from(2);
+            return configuration_error(format!("cannot read current directory: {error}"));
         }
     };
+    // The read's identity: what is searched and how. The cycle count, the
+    // bootstrap count and the self-pair tolerance are not part of it.
     let resolved = match resolve_config(
         built_in_defaults(),
         None,
@@ -201,17 +339,16 @@ pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -
             "command": "nps",
             "participants": participants,
             "design": design,
-            "self_tolerance_percent": command.self_tolerance_percent
+            "positions_file": positions_file,
+            "arms": ["A", "B"],
+            "contrasts": [["A", "B"]],
         }),
         &[],
         &current_directory,
         &path_pointers,
     ) {
         Ok(resolved) => resolved,
-        Err(error) => {
-            eprintln!("configuration error: {error}");
-            return ExitCode::from(2);
-        }
+        Err(error) => return configuration_error(error),
     };
     let participants: Vec<NpsExperimentParticipant> =
         serde_json::from_value(resolved.value()["participants"].clone())
@@ -259,61 +396,42 @@ pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -
             machine,
         );
     }
+    if let Some(root) = command.run_directory {
+        return Box::pin(crate::nps_driver::run_durable(
+            crate::nps_driver::DurableRead {
+                root,
+                restart: command.restart,
+                resolved,
+                participants,
+                design,
+                cycles: command.cycles,
+                bootstrap_samples: command.bootstrap_samples,
+                self_tolerance_percent: command.self_tolerance_percent,
+                idle_window: command.host_load.window(),
+                positions_file: command.positions_file,
+                machine,
+                cancellation,
+            },
+        ))
+        .await;
+    }
     match CompareNps::execute(
         &AffinityUciSessionFactory::new(apply_nps_affinity),
         &participants,
         design,
+        command.cycles,
+        command.bootstrap_samples,
     )
     .await
     {
         Ok(report) => {
-            let self_pair = participants[0].participant.launch.executable
-                == participants
-                    .iter()
-                    .find(|item| item.arm == "B")
-                    .expect("comparison has B")
-                    .participant
-                    .launch
-                    .executable;
-            if !self_pair {
-                eprintln!(
-                    "nps warning: no self pair was recorded; run --self-pair under matching conditions to measure harness noise"
-                );
-            } else if let [left, right] = report.arms.as_slice() {
-                let difference = ((right.median_nps / left.median_nps) - 1.0).abs() * 100.0;
-                if difference > command.self_tolerance_percent {
-                    eprintln!(
-                        "nps warning: self-pair median difference {difference:.3}% exceeds tolerance +/-{:.3}%",
-                        command.self_tolerance_percent
-                    );
-                }
-            }
+            self_pair_notes(&report, command.self_tolerance_percent);
             if machine {
                 print_json(&MachineOutput::NpsComparison { report });
             } else {
-                for arm in &report.arms {
-                    println!(
-                        "arm {}: median {:.3} NPS (95% bootstrap CI {:.3}..{:.3}); best build {:.3}",
-                        arm.arm,
-                        arm.median_nps,
-                        arm.median_ci95[0],
-                        arm.median_ci95[1],
-                        arm.best_of_nps
-                    );
-                    for build in &arm.builds {
-                        println!(
-                            "  {}: median {:.3} over {} samples",
-                            build.build, build.median_nps, build.samples
-                        );
-                    }
+                for line in report_lines(&report) {
+                    println!("{line}");
                 }
-                println!(
-                    "per-round ratio SD: {}",
-                    report.per_round_ratio_sd.map_or_else(
-                        || "unavailable (need at least two rounds)".into(),
-                        |value| format!("{value:.6}")
-                    )
-                );
             }
             ExitCode::SUCCESS
         }
@@ -322,6 +440,152 @@ pub(crate) async fn run_nps(command: NpsCommand, machine: bool, dry_run: bool) -
             ExitCode::FAILURE
         }
     }
+}
+
+/// The notes a read prints about its self pair: none was recorded, or its
+/// difference passed the tolerance a project gave.
+pub(crate) fn self_pair_notes(report: &NpsExperimentReport, tolerance: Option<f64>) {
+    let Some(contrast) = report.contrasts.first() else {
+        return;
+    };
+    match contrast.self_pair_median_difference_percent {
+        None => eprintln!(
+            "nps note: no self pair was recorded; run --self-pair under matching conditions to measure harness noise"
+        ),
+        Some(difference) => {
+            if let Some(tolerance) = tolerance
+                && difference.abs() > tolerance
+            {
+                eprintln!(
+                    "nps warning: self-pair median difference {difference:+.3}% exceeds the given tolerance +/-{tolerance:.3}%"
+                );
+            }
+        }
+    }
+}
+
+fn interval_text(interval: &colosseum_application::NpsInterval) -> String {
+    format!(
+        "{:+.2}%..{:+.2}% (df {:.1})",
+        interval.low_percent, interval.high_percent, interval.degrees_of_freedom
+    )
+}
+
+fn signed_thousands(value: f64) -> String {
+    if value >= 0.0 {
+        format!("+{}", thousands(value))
+    } else {
+        thousands(value)
+    }
+}
+
+/// A read's figures as a person reads them.
+pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
+    let mut lines = Vec::new();
+    for arm in &report.arms {
+        lines.push(format!(
+            "arm {}: level {} NPS over {} build(s); median {:.3} NPS (95% bootstrap CI {:.3}..{:.3}); best build {:.3}",
+            arm.arm,
+            thousands(arm.level_nps),
+            arm.builds.len(),
+            arm.median_nps,
+            arm.median_ci95[0],
+            arm.median_ci95[1],
+            arm.best_of_nps
+        ));
+        for build in &arm.builds {
+            lines.push(format!(
+                "  {}: cycle median {} NPS; median {:.3} over {} samples",
+                build.build,
+                thousands(build.cycle_median_nps),
+                build.median_nps,
+                build.samples
+            ));
+        }
+    }
+    for contrast in &report.contrasts {
+        let estimate = &contrast.estimate;
+        let mut line = format!(
+            "{} against {}: {:+.2}% ({} NPS)",
+            contrast.second,
+            contrast.first,
+            estimate.difference_percent,
+            signed_thousands(estimate.difference_nps)
+        );
+        if let Some(pooled) = &estimate.pooled {
+            line.push_str(&format!("; 95% t pooled {}", interval_text(pooled)));
+        }
+        if let Some(welch) = &estimate.welch {
+            line.push_str(&format!(", Welch {}", interval_text(welch)));
+        }
+        if let Some(paired) = &estimate.paired {
+            line.push_str(&format!(", paired {}", interval_text(paired)));
+        }
+        if let Some(reason) = &estimate.interval_unavailable {
+            line.push_str(&format!("; no t-interval: {reason}"));
+        }
+        lines.push(line);
+        lines.push(format!(
+            "per-round ratio SD: {}",
+            contrast.per_round_ratio_sd.map_or_else(
+                || "unavailable (need at least two rounds)".into(),
+                |value| format!("{value:.6} over {} pairs", contrast.ratio_pairs)
+            )
+        ));
+        if let Some(difference) = contrast.self_pair_median_difference_percent {
+            lines.push(format!("self pair: median difference {difference:+.3}%"));
+        }
+    }
+    let nodes = &report.node_reports;
+    if nodes.unconfirmed() > 0 {
+        let ratios = report
+            .arms
+            .iter()
+            .filter_map(|arm| {
+                Some(format!(
+                    "{} {:.3}",
+                    arm.arm, arm.node_reports.reported_over_requested?
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(format!(
+            "node reports: {} of {} searches reported fewer nodes than the budget and {} none{}; the rate is the requested nodes over the harness time, whatever the engine reported",
+            nodes.short,
+            nodes.reached + nodes.short + nodes.missing,
+            nodes.missing,
+            if ratios.is_empty() {
+                String::new()
+            } else {
+                format!("; reported/requested {ratios}")
+            }
+        ));
+    }
+    let divergence = report
+        .divergence
+        .arms
+        .iter()
+        .map(|arm| {
+            format!(
+                "{} {} searches on {} positions",
+                arm.arm, arm.repeats_differing, arm.positions_differing
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let between = report
+        .contrasts
+        .first()
+        .map_or(0, |contrast| contrast.positions_differing);
+    lines.push(format!(
+        "trees: {divergence} differ from their arm's first search; the arms differ on {between} positions{}",
+        if report.divergence.tree_check {
+            ""
+        } else {
+            " (not a tree check: a build sets more than one thread)"
+        }
+    ));
+    lines
 }
 
 pub(crate) fn apply_nps_affinity(
@@ -343,10 +607,14 @@ pub(crate) async fn run_nps_scaling(
         || command.self_pair
         || !command.a_builds.is_empty()
         || !command.b_builds.is_empty()
+        || !command.a_options.is_empty()
+        || !command.b_options.is_empty()
         || !command.moves.is_empty()
+        || command.run_directory.is_some()
+        || command.positions_file.is_some()
     {
         eprintln!(
-            "configuration error: scaling sweep cannot be combined with A/B builds or --move"
+            "configuration error: scaling sweep cannot be combined with A/B builds, per-arm options, --move, --dir or --positions-file"
         );
         return ExitCode::from(2);
     }
@@ -445,6 +713,7 @@ pub(crate) async fn run_nps_scaling(
             .map(|(side, arm)| NpsExperimentParticipant {
                 arm: arm.into(),
                 build: format!("{}t", thread_count),
+                sha256: None,
                 participant: RuntimeParticipant {
                     id: ParticipantId::from_u128((job_index * 2 + side + 1) as u128),
                     launch: launch.clone(),
@@ -479,13 +748,15 @@ pub(crate) async fn run_nps_scaling(
             design: NpsExperimentDesign {
                 nodes: command.nodes,
                 positions: positions.clone(),
-                repetitions: command.repetitions,
                 warmup_repetitions: command.warmup,
                 deadline_ms: command.deadline_ms,
                 state_policy: command.state.into(),
                 seed: command.seed,
-                bootstrap_samples: command.bootstrap_samples,
+                cold_init_depth: command.cold_init_depth,
+                schedule: NPS_SCHEDULE_VERSION.to_owned(),
             },
+            cycles: command.cycles,
+            bootstrap_samples: command.bootstrap_samples,
         });
     }
     let current_directory = match std::env::current_dir() {
@@ -555,7 +826,15 @@ pub(crate) async fn run_nps_scaling(
     let factory = AffinityUciSessionFactory::new(apply_nps_affinity);
     let mut inputs = Vec::new();
     for job in jobs {
-        let comparison = match CompareNps::execute(&factory, &job.participants, job.design).await {
+        let comparison = match CompareNps::execute(
+            &factory,
+            &job.participants,
+            job.design,
+            job.cycles,
+            job.bootstrap_samples,
+        )
+        .await
+        {
             Ok(value) => value,
             Err(error) => {
                 eprintln!("nps scaling failed at {} threads: {error}", job.threads);
@@ -658,6 +937,8 @@ pub(crate) struct NpsScalingJob {
     pub(crate) numa_nodes: Vec<String>,
     pub(crate) participants: Vec<NpsExperimentParticipant>,
     pub(crate) design: NpsExperimentDesign,
+    pub(crate) cycles: u32,
+    pub(crate) bootstrap_samples: u32,
 }
 
 pub(crate) fn print_nps_result(
@@ -671,9 +952,17 @@ pub(crate) fn print_nps_result(
             } else {
                 println!("authoritative NPS: {:.3}", report.authoritative_nps);
                 println!(
-                    "fixed work: {} requested, {} reported; harness wall time: {:.3} ms",
+                    "fixed work: {} requested, {} reported{}; harness wall time: {:.3} ms",
                     report.requested_nodes,
-                    report.reported_nodes,
+                    report
+                        .reported_nodes
+                        .map_or_else(|| "none".into(), |nodes| nodes.to_string()),
+                    match report.node_report() {
+                        NodeReport::Reached => "",
+                        NodeReport::Short =>
+                            " (short of the budget: the engine did not confirm the work)",
+                        NodeReport::Missing => " (the engine did not confirm the work)",
+                    },
                     report.harness_elapsed_ns as f64 / 1_000_000.0
                 );
                 println!(
@@ -695,10 +984,14 @@ pub(crate) fn print_nps_result(
     }
 }
 
+/// Each arm's builds: the primary executable and `--a-build`s in arm A,
+/// `--against` (or the primary, for a self pair) and `--b-build`s in arm B,
+/// each with its SHA-256 and its arm's options. Two builds of one arm with
+/// the same bytes are refused: they would fake the spread between builds.
 pub(crate) fn nps_participants(
     base: &EngineLaunchSpec,
     command: &NpsCommand,
-) -> Vec<NpsExperimentParticipant> {
+) -> Result<Vec<NpsExperimentParticipant>, String> {
     let mut paths_a = vec![base.executable.clone()];
     paths_a.extend(command.a_builds.clone());
     let mut paths_b = vec![
@@ -708,29 +1001,52 @@ pub(crate) fn nps_participants(
             .unwrap_or_else(|| base.executable.clone()),
     ];
     paths_b.extend(command.b_builds.clone());
-    paths_a
-        .into_iter()
-        .enumerate()
-        .map(|(index, path)| ("A", index, path))
-        .chain(
-            paths_b
-                .into_iter()
-                .enumerate()
-                .map(|(index, path)| ("B", index, path)),
-        )
-        .enumerate()
-        .map(|(identity, (arm, index, executable))| {
+    let options_a = arm_options(&command.a_options, "--a-option")?;
+    let options_b = arm_options(&command.b_options, "--b-option")?;
+    let mut participants = Vec::new();
+    for (arm, paths, options) in [("A", paths_a, &options_a), ("B", paths_b, &options_b)] {
+        let mut seen = std::collections::BTreeMap::new();
+        for (index, executable) in paths.into_iter().enumerate() {
+            let sha256 = executable_sha256(&executable)?;
+            if let Some(earlier) = seen.insert(sha256.clone(), executable.clone()) {
+                return Err(format!(
+                    "arm {arm} holds the same bytes twice ({} and {}): one build cannot stand for two",
+                    earlier.display(),
+                    executable.display()
+                ));
+            }
             let mut launch = base.clone();
             launch.executable = executable.clone();
             launch.label = Some(nps_build_label(&executable, arm, index + 1));
-            NpsExperimentParticipant {
+            for (name, value) in options {
+                launch
+                    .options
+                    .insert(name.clone(), UciOptionValue::String(value.clone()));
+            }
+            participants.push(NpsExperimentParticipant {
                 arm: arm.into(),
                 build: launch.label.clone().expect("label assigned"),
+                sha256: Some(sha256),
                 participant: RuntimeParticipant {
-                    id: ParticipantId::from_u128(identity as u128 + 1),
+                    id: ParticipantId::from_u128(participants.len() as u128 + 1),
                     launch,
                 },
-            }
+            });
+        }
+    }
+    Ok(participants)
+}
+
+/// An arm's `NAME=VALUE` options.
+fn arm_options(values: &[String], flag: &str) -> Result<Vec<(String, String)>, String> {
+    values
+        .iter()
+        .map(|value| {
+            value
+                .split_once('=')
+                .filter(|(name, _)| !name.trim().is_empty())
+                .map(|(name, value)| (name.trim().to_owned(), value.to_owned()))
+                .ok_or_else(|| format!("{flag} must use NAME=VALUE syntax: {value}"))
         })
         .collect()
 }

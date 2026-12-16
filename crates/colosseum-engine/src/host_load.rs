@@ -96,6 +96,8 @@ pub struct RegisteredProcess {
     pub(crate) pid: u32,
     pub(crate) cpus: Option<Vec<LogicalCpuId>>,
     pub(crate) handle: os::ProcessIdentity,
+    /// Whether the processes it starts count with it.
+    pub(crate) descendants: bool,
 }
 
 impl std::fmt::Debug for RegisteredProcess {
@@ -128,7 +130,30 @@ impl RegisteredProcess {
             #[cfg(windows)]
             job,
         )?;
-        Some(Self { pid, cpus, handle })
+        Some(Self {
+            pid,
+            cpus,
+            handle,
+            descendants: true,
+        })
+    }
+
+    /// This process alone, without the processes it starts: a harness that
+    /// counts as the run, whose engines are registered on their own.
+    #[must_use]
+    pub fn own() -> Option<Self> {
+        let pid = std::process::id();
+        let handle = os::ProcessIdentity::open(
+            pid,
+            #[cfg(windows)]
+            None,
+        )?;
+        Some(Self {
+            pid,
+            cpus: None,
+            handle,
+            descendants: false,
+        })
     }
 
     /// A process a test's counter source will account for itself.
@@ -138,6 +163,7 @@ impl RegisteredProcess {
             pid,
             cpus,
             handle: os::ProcessIdentity::Scripted,
+            descendants: true,
         }
     }
 
@@ -601,15 +627,15 @@ fn sample(
     cpus.sort_unstable();
     cpus.dedup();
     let positions = group_positions(&cpus, groups);
-    // Each tracked tree's group and last time.
-    let mut trees: HashMap<u64, (Option<usize>, u64)> = HashMap::new();
+    // Each tracked tree's groups and last time.
+    let mut trees: HashMap<u64, (Vec<usize>, u64)> = HashMap::new();
     let mut next_id = 0_u64;
     let mut previous: Option<(Instant, Vec<CpuCounter>)> = None;
     let mut next = Instant::now();
     loop {
         for process in registry.drain() {
-            let group = group_of(groups, process.cpus.as_deref());
-            trees.insert(next_id, (group, 0));
+            let member_of = groups_of(groups, &cpus, process.cpus.as_deref());
+            trees.insert(next_id, (member_of, 0));
             source.track(next_id, process);
             next_id += 1;
         }
@@ -619,11 +645,11 @@ fn sample(
             Ok(reading) => {
                 let mut run_time = vec![0_u64; groups.len()];
                 for tree in &reading.trees {
-                    if let Some((group, last)) = trees.get_mut(&tree.id) {
+                    if let Some((member_of, last)) = trees.get_mut(&tree.id) {
                         let delta = tree.time.saturating_sub(*last);
                         *last = tree.time;
-                        if let Some(group) = group {
-                            run_time[*group] = run_time[*group].saturating_add(delta);
+                        for &group in member_of.iter() {
+                            run_time[group] = run_time[group].saturating_add(delta);
                         }
                     }
                     if tree.ended {
@@ -670,16 +696,23 @@ fn sample(
     }
 }
 
-/// The group whose covered CPUs hold every CPU a process may use; a process
-/// that may use any CPU belongs to a group only when one group covers them
-/// all (engines not confined).
-fn group_of(groups: &[LoadGroup], cpus: Option<&[LogicalCpuId]>) -> Option<usize> {
-    match cpus {
-        Some(cpus) => groups
-            .iter()
-            .position(|group| cpus.iter().all(|cpu| group.covered_cpus.contains(cpu))),
-        None => (groups.len() == 1).then_some(0),
-    }
+/// The groups whose covered CPUs hold every CPU a process may use; a
+/// process that may use any CPU belongs only to a group that covers every
+/// measured CPU (engines not confined). Game slots' groups are disjoint, so
+/// a process is in one at most; a read that measures the whole host and its
+/// engines' CPUs as well counts a pinned engine in both.
+fn groups_of(
+    groups: &[LoadGroup],
+    measured: &[LogicalCpuId],
+    cpus: Option<&[LogicalCpuId]>,
+) -> Vec<usize> {
+    let cpus = cpus.unwrap_or(measured);
+    groups
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| cpus.iter().all(|cpu| group.covered_cpus.contains(cpu)))
+        .map(|(index, _)| index)
+        .collect()
 }
 
 fn fold_interval(shared: &Shared, shares: &[Option<LoadShare>], seconds: f64) {

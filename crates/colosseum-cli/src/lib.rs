@@ -3,6 +3,7 @@
 mod capabilities;
 mod composition;
 mod match_runner;
+mod nps_driver;
 mod run_file;
 mod self_test;
 mod sprt_runner;

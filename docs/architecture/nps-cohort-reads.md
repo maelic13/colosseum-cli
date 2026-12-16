@@ -250,3 +250,28 @@ printed with each completed cycle's progress line.
 **Later requests, not step 16:** more than two arms with named contrasts; a
 loaded read of many engines at once timed by process CPU time; raised engine
 process priority.
+
+## As built (2026-12-16)
+
+- The application's `nps` module: `nps_pass_schedule` (the rotation,
+  `nps-rotation-v1`, each pass from its own stream), `RunNps` with the
+  `NpsProgress` port (searches handed over as they complete; a stop is asked
+  before each), `summarize_nps` (the figures, computed from the measured
+  searches alone), and `CompareNps` for a read kept in memory.
+- `colosseum-core::student_t`: the distribution function by the
+  incomplete beta function and the quantile by bisection, checked against
+  published quantiles and, at 1,000 degrees of freedom, the Cornish–Fisher
+  expansion.
+- The CLI's `nps_driver`: `searches.jsonl` lines carry a sequence number,
+  the session and a SHA-256 of their fields; the checkpoint holds the
+  sessions and the complete cycles. A cycle counts only from the session
+  the checkpoint names, so an interrupted cycle's searches stay in the
+  journal and count nowhere. A torn last line is cut before a session
+  appends.
+- Host load: the sampler now counts a process in every group that covers
+  its CPUs, so a pinned engine is the run's in both the whole-host group
+  and its pinned group; `RegisteredProcess::own` counts the CLI itself,
+  without its descendants, which are registered on their own.
+- A real read of Rarog 2.8.0 (PLAN step 16, *Done*) confirmed the node
+  figures on an engine that reports only completed iterations: every count
+  short, none refused.

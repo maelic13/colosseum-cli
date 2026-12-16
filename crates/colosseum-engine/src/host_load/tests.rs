@@ -315,6 +315,59 @@ fn with_engines_not_confined_one_group_takes_every_engine_and_every_cpu() {
     assert_eq!(game(&monitor, &script, 1), Some(share(0.25)));
 }
 
+/// A read measures the whole host and its pinned engine's CPUs as two
+/// groups that overlap: the pinned engine counts as the run in both, the
+/// harness, which may run anywhere, in the whole host's only.
+#[test]
+fn overlapping_groups_count_a_pinned_engine_in_each_and_the_harness_in_the_whole() {
+    let groups = vec![
+        LoadGroup {
+            covered_cpus: vec![cpu(0), cpu(1), cpu(2), cpu(3)],
+            slots: vec![0],
+        },
+        LoadGroup {
+            covered_cpus: vec![cpu(2)],
+            slots: vec![1],
+        },
+    ];
+    let script = ScriptHandle::default();
+    let monitor = HostLoadMonitor::start(
+        groups,
+        Box::new(script.clone()),
+        Duration::from_millis(5),
+        None,
+    )
+    .unwrap();
+    // The engine, pinned to CPU 2, and the harness on CPU 0.
+    monitor
+        .registry()
+        .register(RegisteredProcess::scripted(10, Some(vec![cpu(2)])));
+    monitor
+        .registry()
+        .register(RegisteredProcess::scripted(20, None));
+    script.set(|script| {
+        script.busy.extend([(0, 0.5), (2, 1.0)]);
+        script.process_rates.extend([(10, 1.0), (20, 0.5)]);
+    });
+    script.wait_reads(2);
+    monitor.begin_game(0);
+    monitor.begin_game(1);
+    script.wait_reads(4);
+    assert_eq!(monitor.end_game(0), Some(share(0.0)));
+    assert_eq!(monitor.end_game(1), Some(share(0.0)));
+
+    // Another process takes CPU 3: a quarter of the host, none of CPU 2.
+    script.set(|script| {
+        script.busy.insert(3, 1.0);
+    });
+    script.wait_reads(2);
+    monitor.begin_game(0);
+    monitor.begin_game(1);
+    script.wait_reads(4);
+    assert_eq!(monitor.end_game(0), Some(share(0.25)));
+    assert_eq!(monitor.end_game(1), Some(share(0.0)));
+}
+
 #[test]
 fn a_window_reads_each_cpus_busy_share_and_each_groups() {
     let mut script = ScriptHandle::default();

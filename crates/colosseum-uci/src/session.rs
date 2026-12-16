@@ -1,5 +1,6 @@
 //! Application-port adapter for the concrete Tokio UCI process driver.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use colosseum_application::{
@@ -15,15 +16,39 @@ pub struct UciSessionFactory;
 
 pub type ProcessAffinityFn = fn(u32, &CpuAllocation) -> Result<(), String>;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 pub struct AffinityUciSessionFactory {
     apply: ProcessAffinityFn,
+    observer: Option<SpawnObserver>,
+}
+
+/// Told of every engine process the factory spawns, before it is configured:
+/// how a host-load sampler learns which processes are the run's.
+pub type SpawnObserver = Arc<dyn Fn(&EngineProcess, &CpuAllocation) + Send + Sync>;
+
+impl std::fmt::Debug for AffinityUciSessionFactory {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AffinityUciSessionFactory")
+            .field("observed", &self.observer.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl AffinityUciSessionFactory {
     #[must_use]
     pub fn new(apply: ProcessAffinityFn) -> Self {
-        Self { apply }
+        Self {
+            apply,
+            observer: None,
+        }
+    }
+
+    /// Tell `observer` of every process this factory spawns.
+    #[must_use]
+    pub fn with_spawn_observer(mut self, observer: SpawnObserver) -> Self {
+        self.observer = Some(observer);
+        self
     }
 }
 
@@ -32,7 +57,7 @@ impl EngineSessionFactory for UciSessionFactory {
         &self,
         participant: &RuntimeParticipant,
     ) -> PortFuture<'_, Result<Box<dyn EngineSession>, ApplicationError>> {
-        open_session(participant.id, participant.launch.clone(), None)
+        open_session(participant.id, participant.launch.clone(), None, None)
     }
 }
 
@@ -41,7 +66,12 @@ impl EngineSessionFactory for AffinityUciSessionFactory {
         &self,
         participant: &RuntimeParticipant,
     ) -> PortFuture<'_, Result<Box<dyn EngineSession>, ApplicationError>> {
-        open_session(participant.id, participant.launch.clone(), Some(self.apply))
+        open_session(
+            participant.id,
+            participant.launch.clone(),
+            Some(self.apply),
+            self.observer.clone(),
+        )
     }
 }
 
@@ -49,6 +79,7 @@ fn open_session(
     id: ParticipantId,
     launch: colosseum_application::EngineLaunchSpec,
     apply_affinity: Option<ProcessAffinityFn>,
+    observer: Option<SpawnObserver>,
 ) -> PortFuture<'static, Result<Box<dyn EngineSession>, ApplicationError>> {
     Box::pin(async move {
         if !matches!(launch.allocated_cpus, CpuAllocation::Unrestricted) && apply_affinity.is_none()
@@ -65,6 +96,9 @@ fn open_session(
         })
         .await
         .map_err(|error| engine_error(id, error))?;
+        if let Some(observer) = &observer {
+            observer(&process, &launch.allocated_cpus);
+        }
         if let Some(apply) = apply_affinity {
             let process_id = process
                 .id()
@@ -254,6 +288,7 @@ fn observation(output: SearchOutput) -> SearchObservation {
         best_move: output.best_move,
         ponder: output.ponder,
         reported_nodes: output.reported_nodes,
+        reported_depth: output.depth,
         reported_time_ms: output.reported_time_ms,
         reported_nps: output.reported_nps,
         harness_elapsed_ns: output.elapsed.as_nanos().try_into().unwrap_or(u64::MAX),

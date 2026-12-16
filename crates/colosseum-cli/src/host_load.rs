@@ -10,7 +10,7 @@ use clap::Args;
 use colosseum_application::CpuAllocation;
 use colosseum_engine::host_load::{
     EngineRegistry, HostLoadMonitor, LoadFigures, LoadGroup, LoadShare, OsCounters,
-    SAMPLE_INTERVAL, WindowReading, measurable_cpus, measure_window,
+    RegisteredProcess, SAMPLE_INTERVAL, WindowReading, measurable_cpus, measure_window,
 };
 use colosseum_engine::{CpuTopology, LogicalCpuId, detect_allowed_cpu_set, detect_cpu_topology};
 use serde::{Deserialize, Serialize};
@@ -147,7 +147,26 @@ impl HostLoadRun {
         earlier: Option<HostLoadReport>,
     ) -> Arc<Self> {
         let slots = execution.slots.iter().map(slot_cpus).collect::<Vec<_>>();
-        let measured = tokio::task::spawn_blocking(move || measure_start(&slots, window))
+        Self::begin_groups(
+            move |topology, host| load_groups(&slots, topology, host),
+            window,
+            earlier,
+            false,
+        )
+        .await
+    }
+
+    /// Read the CPUs of the groups `groups` makes from the host's topology
+    /// and measurable CPUs over `window`, then start the sampler. With
+    /// `harness_is_run`, this process's own time counts as the run's, not as
+    /// load outside it: a read whose groups cover the CPUs it runs on.
+    pub(crate) async fn begin_groups(
+        groups: impl FnOnce(&CpuTopology, &[LogicalCpuId]) -> Vec<LoadGroup> + Send + 'static,
+        window: Duration,
+        earlier: Option<HostLoadReport>,
+        harness_is_run: bool,
+    ) -> Arc<Self> {
+        let measured = tokio::task::spawn_blocking(move || measure_start(groups, window))
             .await
             .map_err(|error| error.to_string())
             .and_then(|measured| measured);
@@ -167,6 +186,9 @@ impl HostLoadRun {
             Ok(monitor) => monitor,
             Err(error) => return Arc::new(Self::unavailable(error.to_string(), earlier)),
         };
+        if harness_is_run && let Some(own) = RegisteredProcess::own() {
+            monitor.registry().register(own);
+        }
         let mut starts = earlier
             .as_ref()
             .map(|report| report.starts.clone())
@@ -203,6 +225,11 @@ impl HostLoadRun {
         })
     }
 
+    /// A run that measures nothing: nothing of it runs.
+    pub(crate) fn not_measured() -> Self {
+        Self::unavailable("nothing ran".into(), None)
+    }
+
     fn unavailable(reason: String, earlier: Option<HostLoadReport>) -> Self {
         Self {
             monitor: None,
@@ -228,6 +255,15 @@ impl HostLoadRun {
     /// interval that overlapped the game and had closed by its end.
     pub(crate) fn end_game(&self, slot: usize) -> Option<LoadShare> {
         self.monitor.as_ref()?.end_game(slot)
+    }
+
+    /// This invocation's figures of each group so far: what a span's mean is
+    /// read from, as the difference of two of them.
+    pub(crate) fn current_figures(&self) -> Vec<LoadFigures> {
+        self.monitor
+            .as_ref()
+            .map(|monitor| monitor.figures().0)
+            .unwrap_or_default()
     }
 
     pub(crate) fn report(&self) -> HostLoadReport {
@@ -428,13 +464,13 @@ struct MeasuredStart {
 /// Read the host and the start window: the groups, the start reading and
 /// the CPUs the sampler may run on.
 fn measure_start(
-    slots: &[Option<Vec<LogicalCpuId>>],
+    groups: impl FnOnce(&CpuTopology, &[LogicalCpuId]) -> Vec<LoadGroup>,
     window: Duration,
 ) -> Result<MeasuredStart, String> {
     let topology = detect_cpu_topology().map_err(|error| error.to_string())?;
     let allowed = detect_allowed_cpu_set(&topology).map_err(|error| error.to_string())?;
     let host = measurable_cpus(&topology, &allowed);
-    let groups = load_groups(slots, &topology, &host);
+    let groups = groups(&topology, &host);
     let mut covered = groups
         .iter()
         .flat_map(|group| group.covered_cpus.iter().copied())

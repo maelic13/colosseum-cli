@@ -1751,7 +1751,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 16 | — |
 | 9 | steps 5–8 and 16, and the maintainer's release |
 
 ### History — CLOSED
@@ -2735,7 +2734,8 @@ Facts from those phases that still govern new work:
   `composition/spsa.rs` commits an iteration and an invalid one holding
   every class, an infrastructure fault in each, to a real run directory and
   compares the totals.
-- **16 Durable, extendable cohort NPS reads — `R2`, then `I2`.** An engine
+- **16 Durable, extendable cohort NPS reads — `R2`, then `I2`, DONE
+  2026-12-16.** An engine
   project's request of 2026-12-04. Projects keep their own NPS harnesses
   beside the CLI because `nps` cannot run their two-step workflow: a frozen
   cohort of positions (40 benchmark FENs, 200 sampled from games), a short
@@ -2828,6 +2828,33 @@ Facts from those phases that still govern new work:
   - the cold warm search runs before the charged interval and never inside
     it;
   - `session` sends `ucinewgame` once a cycle and keeps the file's order.
+
+  **Done 2026-12-16 (`I2`).** `nps --dir` keeps a read in a run directory
+  (`searches.jsonl`, the checkpoint of complete cycles and sessions,
+  `result.json`), resumes it replaying an interrupted cycle whole, and
+  extends a completed one; `status` computes its figures from the journal.
+  `colosseum-core` gained Student-t quantiles for any degrees of freedom;
+  the host-load sampler measures overlapping groups and can count the CLI as
+  the run. Evidence: `cargo test --workspace --all-targets`, 706 passed:
+  - unit tests: the schedule (each build once a position a cycle, strict
+    alternation, the rotation's partners, an unequal pool's unpaired build
+    rotating, the file's order under `session`); published t quantiles;
+    cycle rates, deviations, pooled, Welch and paired intervals against
+    hand arithmetic; divergence and node counts; overlapping host-load
+    groups;
+  - CLI tests: a positions file's digest and count in the identity and its
+    path not; equal bytes in one arm refused; a read stopped after five
+    searches replays that cycle whole; 2 cycles extended to 6 keep the
+    first two and `status` agrees; varying, short and missing node reports
+    counted; the cold-init search before the charged one; one `ucinewgame`
+    a session in the file's order.
+
+  A real read: two byte-distinct copies of Rarog 2.8.0 an arm, arm B at
+  `Hash=32`, four positions of Rarog's cohort at 50,000 nodes, `cold` with
+  `--cold-init-depth 1`: every search's last count was short of the budget
+  (reported over requested 0.547) and none was refused, no search diverged,
+  the paired interval was given, and extending it from 2 to 3 cycles ran
+  cycle 3 as session 2. The host was in use, so its rates are not a read.
 
 - **17 `spsa` overlaps by default — `I1`, DONE 2026-12-15.**
   Maintainer decisions 2026-12-15, the day step 4 closed. *An overlap is the

@@ -538,6 +538,12 @@ pub(crate) enum MachineOutput<'a> {
     NpsComparison {
         report: NpsExperimentReport,
     },
+    /// A durable read: its figures, its cycles and sessions, and the host's
+    /// load.
+    NpsRead {
+        #[serde(flatten)]
+        read: crate::nps_driver::NpsReadOutput,
+    },
     NpsScaling {
         report: NpsScalingReport,
     },
@@ -573,6 +579,9 @@ pub(crate) enum MachineOutput<'a> {
         /// journal.
         #[serde(skip_serializing_if = "Option::is_none")]
         standings: Option<Vec<colosseum_application::TournamentStanding>>,
+        /// An NPS read's figures, computed again from its journal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        nps: Option<Value>,
     },
 }
 
