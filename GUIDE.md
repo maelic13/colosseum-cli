@@ -35,11 +35,10 @@ application's programme is [`PLAN_GUI.md`](PLAN_GUI.md) with
 
 ## Where things stand
 
-`master` holds **CLI 0.6.0** (2026-12-16), the latest release, tagged
-`v0.6.0`; releases are plain `vX.Y.Z` tags, cut by the maintainer
-([`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) *Releases*). Work lands on
-`master` as one squash pull request per piece, and the next pull request
-that changes the product opens 0.7.0-dev. The next step is the board's
+`master` holds **CLI 0.7.0-dev**, reopened after **CLI 0.6.0** (2026-12-16),
+the latest release, tagged `v0.6.0`; releases are plain `vX.Y.Z` tags, cut
+by the maintainer ([`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) *Releases*).
+Work lands on `master` as one squash pull request per piece. The next step is the board's
 **Now**; the order of work is a proposal the maintainer may change.
 
 ## Current model mapping

@@ -11,18 +11,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.6.0] — 2026-12-16
 
-More to measure, and nothing decided for you. Some games change, where an
+SPSA tunes that keep every slot busy, more to measure, and nothing decided
+for you. Some games change, where an
 engine was sent something wrong before or shared a core with its own
 threads. A few runs interrupted under 0.5.0 are refused on resume, and the
 refusal says what changed.
 
 ### Highlights
+- **SPSA tunes overlap their iterations**, so no slot waits for an
+  iteration's slowest game and a tune plays more games an hour. `spsa read`
+  reports whether a tune still has gradient.
 - **Speed reads that resume and extend**: `nps --dir` keeps an A/B read in
   a run directory.
 - **The load on the game CPUs**, measured and recorded in every run;
   `host-load` reads it without starting a run.
-- **SPSA keeps every slot busy** across iterations, and `spsa read` reports
-  whether a tune still has gradient.
 - **Clocks with moves per period**, such as 40 moves in 10 seconds.
 - **Engines are sent the right clock and position**: the opponent's own
   increment, and an EPD book's move counters.

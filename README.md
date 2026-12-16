@@ -87,6 +87,12 @@ Tune UCI options with SPSA from a small TOML file that lists the parameters:
 colosseum-cli spsa ./engine --tune ./tune.toml --r-end 0.002 --iterations 500 --book ./openings.epd --dir ./runs/tune-1
 ```
 
+A tune overlaps its iterations: the next iterations' games start while one is
+still playing, so no slot waits for its slowest game and every core keeps
+playing. Each update is still one whole mini-match, applied in order, and a
+resumed tune ends where an uninterrupted one would. `--overlap 0` runs the
+iterations one after another.
+
 Stop a long run with one Ctrl+C and start the same command again to resume
 it.
 
@@ -96,7 +102,7 @@ it.
 |---|---|
 | `match` | A fixed number of games between two engines |
 | `sprt` | Decide whether a change gained or lost strength, stopping as soon as the evidence is in |
-| `spsa` | Tune numeric UCI options, with history, status and seeding from an earlier tune |
+| `spsa` | Tune numeric UCI options with overlapping iterations that keep every slot busy, with history, status, gradient reads and seeding from an earlier tune |
 | `tournament`, `gauntlet` | Round robins and gauntlets with joint ratings and error bars |
 | `calibrate` | Check that an engine against itself scores even under your conditions |
 | `nps` | Measure search speed at a fixed node count, in A/B reads that resume and extend, and how it scales with threads |
