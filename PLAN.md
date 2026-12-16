@@ -2479,37 +2479,59 @@ Facts from those phases that still govern new work:
   CPUs and has the per-platform adapters, so the measurement is the CLI's.
   Whether a busy host is worth waiting for, or a game worth discarding, is
   the client's, so the CLI keeps no threshold (S3, *Numbers, not
-  verdicts*); the wait is refused as 12.
-  - *One sampler.* Each game CPU's busy share outside the run's own
-    engine processes, a few samples a second, off the game path. The game
-    CPUs come from the placement plan, or are every allowed CPU when
-    placement is off. Windows first; Linux and macOS have an adapter or a
-    stated fallback.
+  verdicts*); the wait is refused as 12. The definitions, the evidence and
+  each platform's sources are in
+  [`host-load-measurement.md`](docs/architecture/host-load-measurement.md).
+  - *One sampler.* Off the game path, every 500 ms, each logical CPU's busy
+    time and the CPU time of the run's engine processes and of every
+    process they start. A slot's share outside the run over an interval is
+    its covered CPUs' busy time less its engines' time, over the covered
+    CPUs' time; a slot covers its CPUs and every SMT sibling of them that is
+    in no slot, which carries no engine of the run. With placement off, and
+    on macOS, where engines are not confined, the one group is every allowed
+    CPU and every engine. Windows, Linux and macOS each have an adapter.
   - *A query.* `colosseum-cli host-load [--window S] [--cpus <list>]
     [--json]` is read-only. It reads each logical CPU's busy share over the
-    window, and with a run file or command line the game CPUs that run
-    would use. A client can decide before it launches anything, and no
-    client needs its own per-OS sampler.
-  - *The start reading.* Before the first game, every run reads its game
+    window, the mean and the highest 500 ms interval, and with a run file or
+    command line each slot's covered CPUs and their figures. A client can
+    decide before it launches anything, and no client needs its own per-OS
+    sampler.
+  - *The start reading.* Before the first game, every run reads its covered
     CPUs over `--idle-window` (default 3 s, long enough to absorb a desktop
-    application's bursts) and records each one's busy share outside the
-    run in the run record and the `--json` output, so a start is never
-    unrecorded.
-  - *During the run.* Each game's journal record carries the highest busy
-    share outside the run that any of its game CPUs reached during it, and
-    the run record and `status` keep each game CPU's figures over the run
-    (mean, 95th percentile, maximum). A client flags or discards games by
-    its own threshold. A run never changes its own pace, so its timing
-    stays comparable.
+    application's bursts): each CPU's busy share, which is its share outside
+    the run because nothing of the run runs yet, and each slot's, the mean
+    and the highest interval, in the run record and the `--json` output, so
+    a start is never unrecorded.
+  - *During the run.* Each game's journal record carries the highest share
+    outside the run its slot reached in any interval overlapping the game,
+    and the run record and `status` keep each slot's figures over the run
+    (time-weighted mean, 95th percentile, maximum). A client flags or
+    discards games by its own threshold. A run never changes its own pace,
+    so its timing stays comparable.
   - Run files take the same keys; none of them is part of the run's
     identity.
 
-  The `R2` part confirms what each platform's adapter can measure, and the
-  sampling rate and window, against a real disturbed run, before code.
+  **The `R2` part, 2026-12-15: measured; the maintainer accepted the
+  contract above on 2026-12-16.** No platform splits a process's CPU time
+  per CPU without privileged kernel tracing, and the scheduler moves an
+  engine's threads within its slot (79/26% then 61/45% of two siblings in
+  successive half-seconds), so the first text's figure per game CPU during
+  the run does not exist. A slot's share outside the run is exact where
+  engines are confined: in real games with planted loads, Windows read
+  49.3–53.1% for an expected 50% and 24.8–25.1% for 25%, and a 5% burst
+  never below 5.0%; Linux, in WSL 2, 49–51% and 24–26%. A free sibling's
+  load is invisible to the slot's own CPUs (0.0–0.7% while it was 100%
+  busy) yet cost a one-thread engine 32% of its speed, hence the covered
+  CPUs. At 500 ms the quiet floor of this host in use was p95 7.3% and at
+  most 11.0%, against 24.1% at 100 ms, and one reading of every CPU and
+  eight engines costs 0.15 ms. The CLI's own process is not confined and
+  counts as outside the run, 1.3–1.6% of one CPU. Evidence:
+  [`host-load-measurement.md`](docs/architecture/host-load-measurement.md),
+  reproduced by `tools/host_load_study.py`.
   Tests: a CPU-bound process started on one game CPU partway through shows
-  in that CPU's figures and in the games it overlapped, and an undisturbed
-  run's figures stay near zero; `host-load --json` reports a planted busy
-  CPU.
+  in that slot's figures and in the games it overlapped, one on a free
+  sibling in its slot's, and an undisturbed run's figures stay near zero;
+  `host-load --json` reports a planted busy CPU.
 - **7 The clock left on every move — `I1`, DONE 2026-12-15.** Rarog
   request 7 (was 12.16).
   The mover's clock after the move, in milliseconds, in each PGN move
