@@ -6,7 +6,6 @@
 //! ignores its budget and the other keeps to it.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -17,7 +16,7 @@ fn fixture() -> PathBuf {
 /// A four-game match at 1,000 nodes a move for both sides; `a_nodes` and
 /// `b_nodes` are the node counts each side's searches report.
 fn budgeted_match(run: &Path, a_nodes: u64, b_nodes: u64) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .arg("match")
         .arg(fixture())
         .arg(fixture())
@@ -103,7 +102,7 @@ fn an_engine_that_ignores_its_node_budget_is_named_with_its_moves_over() {
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(record["results"]["telemetry"], *telemetry);
-    let stats = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let stats = crate::cli_command()
         .arg("stats")
         .arg(&run)
         .output()

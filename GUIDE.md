@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 6** (`R2`, then `I2`): Host load, measured and reported.
+**Now: 16** (`R2`, then `I2`): Durable, extendable cohort NPS reads.
 
 ## History — CLOSED
 
@@ -20,7 +20,7 @@ documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **3** Moves-per-period time controls — DONE 2026-12-14
 - [x] **4** SPSA without an iteration barrier — DONE 2026-12-15
 - [x] **5** Placement for engines with more than one thread — DONE 2026-12-15
-- [ ] **6** Host load, measured and reported — **R2, then I2**
+- [x] **6** Host load, measured and reported — DONE 2026-12-16
 - [x] **7** The clock left on every move — DONE 2026-12-15
 - [x] **8** Release builds for Linux ARM64 and Intel macOS — DONE 2026-12-15
 - [ ] **9** Release CLI 0.6.0 — **M**
@@ -72,11 +72,11 @@ class and the model *Current model mapping* below gives it.
 | | |
 |---|---|
 | Branch / versions | `master` holds **CLI 0.5.0** (2026-10-29), the latest release, and the unreleased 0.6.0 work; releases are plain `vX.Y.Z` tags (`v0.1.0`–`v0.5.0` re-tagged from `cli-v`). This repository is CLI-only since the split, 2026-11-14: `maelic13/colosseum-cli`, with the desktop application in `maelic13/colosseum`. Work lands on `master` as one squash pull request per piece |
-| What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11, steps 1–5, 7, 8 and 17–19 and the refactor's fixes, 13–15, for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, moves-per-period controls and the standard `TimeControl` tag, `spsa --overlap` (a tune's slots kept full across iteration boundaries, by default since step 17, at the smallest overlap that fills them), `auto` placement with one logical CPU per physical core for engines running more than one thread and in `nps` scaling sweeps, which keep a free core as game placement does, each move's clock left in its PGN comment, release archives for Linux ARM64 and Intel macOS, and the CLI kept general — figures, not verdicts |
-| What is missing | Rarog's remaining request, step 6; step 16, durable cohort NPS reads, after step 6; then step 9, the 0.6.0 release, with every request in it |
+| What exists | Phases 0–10 complete and published; requests 12.1–12.4 as CLI 0.2.0, then 0.3.0–0.5.0 from adoption; 12.5–12.11, steps 1–8 and 17–19 and the refactor's fixes, 13–15, for 0.6.0: an unparsable start position refused, the time to an SPSA stop point, each side's own increment, a fixed match's paired score, EPD move counters, node-budget figures, `spsa read`, moves-per-period controls and the standard `TimeControl` tag, `spsa --overlap` (a tune's slots kept full across iteration boundaries, by default since step 17, at the smallest overlap that fills them), `auto` placement with one logical CPU per physical core for engines running more than one thread and in `nps` scaling sweeps, which keep a free core as game placement does, each move's clock left in its PGN comment, release archives for Linux ARM64 and Intel macOS, the game CPUs' load outside the run measured before and during every run and read by `host-load`, and the CLI kept general — figures, not verdicts |
+| What is missing | Step 16, durable cohort NPS reads, with step 6's per-cycle host load; then step 9, the 0.6.0 release, with every request in it |
 | Validation engines | Two independently developed UCI engines in different languages and build systems. Any two UCI engines would serve; nothing depends on which |
 | Platform status | Windows/Linux/macOS ☑ required debug and optimized CI on every pull request into `master` · Windows, Linux and macOS x86-64/ARM64 release archives ☑ built, packaged and smoked (a short `match` included) as a candidate on every pull request, exactly as a tag builds them |
-| Next step | The board's **Now** — step 6, host load, measured and reported (`R2`, then `I2`); then step 16; the 0.6.0 release, step 9, last. Owed apart from the steps: the recovery tune at the default overlap, run after the default changed and reported back ([`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md), *The default*) |
+| Next step | The board's **Now** — step 16, durable, extendable cohort NPS reads (`R2`, then `I2`); the 0.6.0 release, step 9, last. Rarog's pre-release check passed on `566cca9` (2026-12-16, PLAN step 9), and with it the recovery tune at the default overlap: the default stands. Before the tag, the release candidate's revision goes to Rarog for its 40-minute re-check |
 | Confirmed decisions | The 2026-09-22 set, recorded with the release preparation in [`phase-10-record.md`](docs/architecture/phase-10-record.md): exclusion for unspawnable engines, the xtask surface, versions kept in artifact names, the throughput margin not chased. The 2026-09-28 naming set and the 2026-11-14 split set, in [ADR-0012](docs/architecture/adr/0012-names-and-repositories-after-the-split.md): Colosseum and `colosseum-cli` kept; plain `v` tags with the `cli-v` releases re-tagged; Rarog's delivery adopted — short-lived branches, one squash pull request each with a short title and description, CI and the release candidate on every pull request; the Rust toolchain pinned (1.100.0), each update its own tested pull request. The 2026-11-14 SPSA read decisions (record 12.11): measurement in the CLI, stop verdicts in the projects. The 2026-11-20 set: *Numbers, not verdicts* (PLAN §S3); the plans split into requests and GUI and renumbered; the GUI programme under revision (`PLAN_GUI.md` step A) |
 
 ## Current model mapping

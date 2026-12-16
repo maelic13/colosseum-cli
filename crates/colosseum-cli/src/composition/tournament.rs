@@ -19,7 +19,7 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, shared_flags};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    log_stop, open_run, publish_final, record_run_results, settle, with_progress,
+    begin_host_load, log_stop, open_run, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
@@ -147,6 +147,9 @@ pub(crate) struct TournamentRunCommand {
     /// (`per-game`).
     #[arg(long, value_enum, default_value = "per-slot")]
     pub(crate) engine_processes: match_runner::EngineProcesses,
+
+    #[command(flatten)]
+    pub(crate) host_load: crate::host_load::HostLoadArgs,
 
     /// Adjudicate a draw once both engines agree; off unless requested.
     #[arg(long)]
@@ -445,6 +448,11 @@ pub(crate) async fn run_tournament_command(
         Some(scheduled_games),
     );
     announce_resume(&writer, resume);
+    let host_load =
+        match begin_host_load(&command.host_load, &execution, &mut recorder, machine).await {
+            Ok(run) => run,
+            Err(failure) => return failure.exit(),
+        };
     let rating_inputs = TournamentRatingInputs {
         plan: plan.clone(),
         anchor,
@@ -466,6 +474,7 @@ pub(crate) async fn run_tournament_command(
         max_engine_faults,
         completed_games,
         observer: Some(Arc::clone(&observer) as Arc<dyn tournament_driver::TournamentObserver>),
+        host_load: Some(Arc::clone(&host_load)),
     };
     let mut schedule = ProgressSchedule::new(
         command.progress_every,
@@ -579,6 +588,7 @@ pub(crate) async fn run_tournament_command(
                     report,
                     resume,
                     results: Some(results),
+                    host_load: Some(host_load.report()),
                 });
             } else {
                 print_tournament(&report);

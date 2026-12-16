@@ -171,14 +171,17 @@ const VOLATILE_KEYS: &[&str] = &[
     "implied_nps",
     "harness_overhead_ms",
     "host",
+    "host_load",
     "product_version",
 ];
 
 /// Keys present only sometimes, left out: a speed once a move took measurable
-/// time, the engine process's own figures, read on x86-64 Windows only, and
-/// the searches a busy host held up, counted only when there were any.
+/// time, the engine process's own figures, read on x86-64 Windows only, the
+/// searches a busy host held up, counted only when there were any, and a
+/// game's host load, present once a sampling interval closed during it.
 const OPTIONAL_KEYS: &[&str] = &[
     "nodes_per_second",
+    "outside_share_max",
     "held_ns",
     "kernel_ns",
     "page_faults",

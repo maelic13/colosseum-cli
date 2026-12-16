@@ -1185,6 +1185,7 @@ mod tests {
                 openings: resolve_openings(None, 0, 0, false, 7).unwrap(),
                 synthetic_games: true,
                 engines: None,
+                host_load: None,
             },
             execution: plan_execution(
                 &engine,

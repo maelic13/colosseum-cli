@@ -53,6 +53,7 @@ async fn setup_failure_writes_incident() {
         handshake_timeout: Duration::from_secs(60),
         identity: None,
         slot: None,
+        host_load: None,
     };
 
     let live = colosseum_engine::LiveGameState::new_handle(

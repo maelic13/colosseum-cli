@@ -22,7 +22,7 @@ path = "src/bin/uci_fixture.rs"
 test = false
 
 [dependencies]
-clap = { version = "4.5.51", features = ["derive"] }
+clap = { version = "4.5.51", features = ["derive", "env"] }
 colosseum-application = { path = "../colosseum-application" }
 colosseum-core = { path = "../colosseum-core" }
 colosseum-engine = { path = "../colosseum-engine", default-features = false, features = ["platform", "runner"] }

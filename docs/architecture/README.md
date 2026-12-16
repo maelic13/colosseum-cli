@@ -18,6 +18,7 @@ repository's history at `56cbd00`, and their decisions are in the ADRs.
 | [`fastchess-mechanics.md`](fastchess-mechanics.md) | Source study of fastchess's process, clock and pipe mechanics, with adopt/decline verdicts |
 | [`spsa-read-definitions.md`](spsa-read-definitions.md) | The definitions `spsa read` computes, pinned against the engine projects' reference reader |
 | [`spsa-overlap-decision.md`](spsa-overlap-decision.md) | SPSA without an iteration barrier: overlapped iterations at a fixed lag, their definitions, the alternatives declined and the evidence |
+| [`host-load-measurement.md`](host-load-measurement.md) | What each platform can measure of a host's load outside a run, checked against disturbed runs; the slot figure, the covered CPUs and the 500 ms interval |
 | [`adr/`](adr/README.md) | Architecture decision records |
 
 ## Records and acceptance evidence

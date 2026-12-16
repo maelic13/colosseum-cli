@@ -8,7 +8,6 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -55,7 +54,7 @@ fn a_book_slice_keeps_its_move_counters() {
     let book = root.path().join("book.epd");
     std::fs::write(&book, format!("{FIELDS}\n{OPCODES}\n{DEFAULT}\n")).unwrap();
     let shard = root.path().join("shard.epd");
-    let sliced = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let sliced = crate::cli_command()
         .args(["book", "slice"])
         .arg(&book)
         .arg(&shard)
@@ -92,7 +91,7 @@ fn an_epd_opening_sends_its_own_move_counters() {
     std::fs::write(&script, lines).unwrap();
     let (a_log, b_log) = (root.path().join("a.log"), root.path().join("b.log"));
     let run = root.path().join("run");
-    let output = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    let output = crate::cli_command()
         .args(["match", "--games", "6"])
         .arg(fixture())
         .arg(fixture())

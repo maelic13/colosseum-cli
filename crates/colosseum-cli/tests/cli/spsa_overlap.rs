@@ -8,7 +8,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn write_tune(root: &Path) -> PathBuf {
@@ -492,7 +492,7 @@ fn fixture_tune(tune: &Path, run: &Path, overlap: &str) -> Value {
         .arg("spsa")
         .arg(env!("CARGO_BIN_EXE_colosseum-cli"))
         .arg("--engine-arg=__uci-stub")
-        .arg("--engine-arg=--uneven-sleep-ms=4")
+        .arg("--engine-arg=--sleep-ms=25")
         .arg("--tune")
         .arg(tune)
         .args([
@@ -535,7 +535,10 @@ fn slot_fill(spans: &[Span], slots: u64) -> f64 {
 /// With real games at overlap 1, games of iteration k + 1 start before
 /// iteration k's last game ends, no slot ever holds two games, and the slots
 /// are fuller than the same tune's at overlap 0, whose six games an
-/// iteration on four slots leave two slots idle in every second wave.
+/// iteration on four slots leave two slots idle in every second wave. The
+/// games are of equal length (every search 25 ms), so that difference, about
+/// a sixth of the slots' time, is the schedule's and not a draw of uneven
+/// game lengths or of process start-up jitter.
 #[test]
 fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slots() {
     let root = tempfile::tempdir().unwrap();

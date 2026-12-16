@@ -15,6 +15,7 @@ Usage: colosseum-cli [OPTIONS] <COMMAND>
 
 Commands:
   capabilities  Print detected topology, restrictions and affinity support
+  host-load     Read each logical CPU's busy share, and a run's slots', without starting anything
   match         Run a fixed number of games between two ordinary UCI engines
   sprt          Run a finite pair-atomic sequential probability ratio test
   spsa          Tune numeric UCI options with durable pair-atomic SPSA
@@ -65,6 +66,47 @@ Usage: colosseum-cli capabilities [OPTIONS]
 Options:
       --json
           Emit exactly one JSON value on stdout
+
+      --dry-run
+          Resolve and print configuration/invocations without launching an engine
+
+      --run-file <PATH>
+          Load reusable command options from an inheritable TOML run file
+
+      --unset-run-option <LONG_NAME>
+          Remove one inherited run-file option before applying CLI arguments
+
+      --stop-grace-secs <SECONDS>
+          Seconds a game in flight may take to finish after an interrupt asks a durable run to stop; a second interrupt abandons it at once
+
+          [default: 30]
+
+  -h, --help
+          Print help
+```
+
+## `colosseum-cli host-load`
+
+```text
+Read each logical CPU's busy share, and a run's slots', without starting anything
+
+Usage: colosseum-cli host-load [OPTIONS] [-- <COMMAND>...]
+
+Arguments:
+  [COMMAND]...
+          A run's command line after `--`, as it would be given (`-- match A B --concurrency 4`): its slots are resolved as its dry run resolves them, and each is read over its CPUs and their free SMT siblings
+
+Options:
+      --json
+          Emit exactly one JSON value on stdout
+
+      --window <SECONDS>
+          Seconds to read over, in 500 ms intervals
+
+          [default: 3]
+
+      --cpus <LIST>
+          Read only these logical CPUs (for example `0-3,8`); every CPU this process may use by default
 
       --dry-run
           Resolve and print configuration/invocations without launching an engine
@@ -224,6 +266,12 @@ Options:
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
+
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
 
       --draw-adjudication
           Adjudicate a draw once both engines agree; off unless requested
@@ -482,6 +530,12 @@ Options:
 
           [default: per-slot]
 
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
+
       --draw-adjudication
           Adjudicate a draw once both engines agree; off unless requested
 
@@ -689,6 +743,12 @@ Options:
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
+
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
 
       --draw-adjudication
           Adjudicate a draw once both engines agree; off unless requested
@@ -1266,6 +1326,12 @@ Options:
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
+
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
 
       --draw-adjudication
           Adjudicate a draw once both engines agree; off unless requested
@@ -2200,6 +2266,12 @@ Options:
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
+
+      --idle-window <SECONDS>
+          Seconds to read the game CPUs' load before the first game, long enough to absorb a desktop application's bursts; 0 skips the reading. Not part of the run's identity
+
+          [env: COLOSSEUM_IDLE_WINDOW]
+          [default: 3]
 
       --draw-adjudication
           Adjudicate a draw once both engines agree; off unless requested

@@ -111,7 +111,10 @@ How the suite is laid out:
   behaviour; they run the `colosseum-cli` binary against the repository's
   fixture engines (`colosseum-uci-fixture` and the hidden `__uci-stub` mode)
   for a handful of games, and stop runs with the hidden
-  `--__stop-after-units` hook rather than a timed kill.
+  `--__stop-after-units` hook rather than a timed kill. They start the CLI
+  through `cli_command()` (`tests/cli/main.rs`), which sets
+  `COLOSSEUM_IDLE_WINDOW=0` so that no run spends three seconds reading the
+  host before its first game; a test that reads it names a window.
 - No test asserts a wall-clock upper bound, a throughput or a memory figure,
   or depends on which CPUs the host has; measured time is checked only from
   below.

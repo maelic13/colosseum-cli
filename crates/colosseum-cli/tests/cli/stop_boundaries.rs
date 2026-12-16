@@ -16,7 +16,7 @@ use serde_json::Value;
 const CANCELLED: i32 = 6;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 fn engine() -> &'static Path {

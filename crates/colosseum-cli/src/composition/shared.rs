@@ -111,6 +111,9 @@ pub(crate) struct MatchConditions {
     #[arg(long, value_enum, default_value = "per-slot")]
     pub(crate) engine_processes: match_runner::EngineProcesses,
 
+    #[command(flatten)]
+    pub(crate) host_load: crate::host_load::HostLoadArgs,
+
     /// Adjudicate a draw once both engines agree; off unless requested.
     #[arg(long)]
     pub(crate) draw_adjudication: bool,
@@ -410,6 +413,9 @@ pub(crate) enum MachineOutput<'a> {
     Capabilities {
         report: capabilities::CapabilitiesReport,
     },
+    HostLoad {
+        report: crate::composition::host_load_command::HostLoadQuery,
+    },
     FixedMatch {
         run_directory: PathBuf,
         report: match_runner::FixedMatchReport,
@@ -421,6 +427,9 @@ pub(crate) enum MachineOutput<'a> {
         /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
+        /// The game CPUs' load outside the run, as the run record keeps it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_load: Option<crate::host_load::HostLoadReport>,
     },
     Sprt {
         run_directory: PathBuf,
@@ -433,6 +442,9 @@ pub(crate) enum MachineOutput<'a> {
         /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
+        /// The game CPUs' load outside the run, as the run record keeps it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_load: Option<crate::host_load::HostLoadReport>,
     },
     Spsa {
         run_directory: PathBuf,
@@ -441,6 +453,9 @@ pub(crate) enum MachineOutput<'a> {
         /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
+        /// The game CPUs' load outside the run, as the run record keeps it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_load: Option<crate::host_load::HostLoadReport>,
     },
     SpsaPlan {
         report: SpsaPlanReport,
@@ -468,6 +483,9 @@ pub(crate) enum MachineOutput<'a> {
         /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
+        /// The game CPUs' load outside the run, as the run record keeps it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_load: Option<crate::host_load::HostLoadReport>,
     },
     DryRun {
         command: &'a str,
@@ -537,6 +555,9 @@ pub(crate) enum MachineOutput<'a> {
         /// as the run record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
+        /// The game CPUs' load outside the run, as the run record keeps it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        host_load: Option<crate::host_load::HostLoadReport>,
     },
     SelfTest {
         report: self_test::SelfTestReport,

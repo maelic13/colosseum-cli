@@ -62,6 +62,15 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
                 println!("{line}");
             }
         }
+        if let Some(report) = record
+            .host_load
+            .clone()
+            .and_then(|value| serde_json::from_value(value).ok())
+        {
+            for line in crate::host_load::status_lines(&report) {
+                println!("{line}");
+            }
+        }
     }
     ExitCode::SUCCESS
 }
@@ -209,6 +218,7 @@ mod tests {
             },
             progress: None,
             results: None,
+            host_load: None,
             host: crate::run_record::HostSummary::current(),
             workflow,
             anomalies: Vec::new(),

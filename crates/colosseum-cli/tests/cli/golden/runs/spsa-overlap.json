@@ -833,6 +833,7 @@
         "command": "spsa",
         "config_sha256": "<volatile>",
         "host": "<volatile>",
+        "host_load": "<volatile>",
         "official_sample": {
           "committed_units": 1,
           "completed_pairs": 1,
@@ -894,7 +895,7 @@
           "total": 2,
           "unit": "iterations"
         },
-        "schema_version": 6,
+        "schema_version": 7,
         "started_unix_ms": "<volatile>",
         "stats_version": 1,
         "status": "cancelled",
@@ -1121,6 +1122,7 @@
     },
     "stderr": [],
     "stdout": {
+      "host_load": "<volatile>",
       "report": {
         "adjudication": {
           "draw": null,
@@ -2273,6 +2275,7 @@
         "command": "spsa",
         "config_sha256": "<volatile>",
         "host": "<volatile>",
+        "host_load": "<volatile>",
         "official_sample": {
           "committed_units": 2,
           "completed_pairs": 2,
@@ -2330,7 +2333,7 @@
           "total": 2,
           "unit": "iterations"
         },
-        "schema_version": 6,
+        "schema_version": 7,
         "started_unix_ms": "<volatile>",
         "stats_version": 1,
         "status": "completed",
@@ -2572,6 +2575,7 @@
       "resuming: 1 of 2 iterations complete, 1 to play"
     ],
     "stdout": {
+      "host_load": "<volatile>",
       "report": {
         "adjudication": {
           "draw": null,

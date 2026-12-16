@@ -15,7 +15,7 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    log_stop, open_run, publish_final, record_run_results, settle, with_progress,
+    begin_host_load, log_stop, open_run, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, Z95, fault_allowance_text,
@@ -160,7 +160,7 @@ pub(crate) async fn run_match(
         Some(u64::from(games)),
     );
     let players = Players::new(&engine_a, &engine_b);
-    let request = match_runner::FixedMatchRequest {
+    let mut request = match_runner::FixedMatchRequest {
         engine_a,
         engine_b,
         games,
@@ -180,10 +180,23 @@ pub(crate) async fn run_match(
         identity_override: None,
         kept_engines: None,
         observer: Some(observer.clone()),
+        host_load: None,
     };
     if !machine {
         eprintln!("match run directory: {}", directory.paths().root.display());
     }
+    let host_load = match begin_host_load(
+        &command.host_load,
+        &request.execution,
+        &mut recorder,
+        machine,
+    )
+    .await
+    {
+        Ok(run) => run,
+        Err(failure) => return failure.exit(),
+    };
+    request.host_load = Some(Arc::clone(&host_load));
     announce_resume(&writer, resume);
     let mut schedule =
         ProgressSchedule::new(progress_every, progress_min_secs, resumed_games as u64)
@@ -267,6 +280,7 @@ pub(crate) async fn run_match(
                     report,
                     resume,
                     results,
+                    host_load: Some(host_load.report()),
                 });
             } else {
                 print_fixed_match(&report);

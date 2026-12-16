@@ -96,6 +96,7 @@ async fn stockfish_self_play_one_game() {
         handshake_timeout: Duration::from_secs(5),
         identity: None,
         slot: None,
+        host_load: None,
     };
 
     let live = live_for(&game);
@@ -168,6 +169,7 @@ async fn game_pre_plays_opening_moves() {
         handshake_timeout: Duration::from_secs(5),
         identity: None,
         slot: None,
+        host_load: None,
     };
 
     let live = live_for(&game);
@@ -235,6 +237,7 @@ async fn game_starts_from_fen() {
         handshake_timeout: Duration::from_secs(5),
         identity: None,
         slot: None,
+        host_load: None,
     };
 
     let live = live_for(&game);

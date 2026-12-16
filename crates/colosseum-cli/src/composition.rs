@@ -16,6 +16,7 @@ use crate::composition::book::{BookCommand, run_book};
 use crate::composition::calibrate::{CalibrationCommand, run_calibration};
 use crate::composition::capabilities_command::run_capabilities;
 use crate::composition::engine::{EngineCommand, run_engine};
+use crate::composition::host_load_command::{HostLoadCommand, run_host_load};
 use crate::composition::match_command::{MatchCommand, run_match};
 use crate::composition::nps::{NpsCommand, run_nps};
 use crate::composition::self_test_command::run_self_test;
@@ -38,6 +39,7 @@ mod capabilities_command;
 mod conditions;
 mod durable;
 mod engine;
+mod host_load_command;
 mod match_command;
 mod nps;
 mod self_test_command;
@@ -106,6 +108,9 @@ pub fn command_spec() -> clap::Command {
 enum Command {
     /// Print detected topology, restrictions and affinity support.
     Capabilities,
+    /// Read each logical CPU's busy share, and a run's slots', without
+    /// starting anything.
+    HostLoad(Box<HostLoadCommand>),
     /// Run a fixed number of games between two ordinary UCI engines.
     Match(Box<MatchCommand>),
     /// Run a finite pair-atomic sequential probability ratio test.
@@ -165,6 +170,8 @@ pub async fn run() -> ExitCode {
     match cli.command {
         Command::Capabilities if cli.dry_run => unsupported_dry_run("capabilities"),
         Command::Capabilities => run_capabilities(cli.json),
+        Command::HostLoad(_) if cli.dry_run => unsupported_dry_run("host-load"),
+        Command::HostLoad(command) => run_host_load(*command, cli.json).await,
         Command::Match(command) => run_match(*command, cli.json, cli.dry_run, cancellation).await,
         Command::Sprt(command) => run_sprt(*command, cli.json, cli.dry_run, cancellation).await,
         Command::Spsa(command) => {

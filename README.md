@@ -105,6 +105,7 @@ it.
 | `stats` | Recompute results from a run's games, or plan how many games a test needs |
 | `engine` | Inspect an engine's UCI options or check it behaves |
 | `status` | Read the state of any run, running or finished, without touching it |
+| `host-load` | How busy each CPU is with other work, before you start a run; every run records it too |
 | `capabilities`, `self-test` | What this machine supports, and whether this executable works |
 
 `colosseum-cli <command> --help` lists every option.

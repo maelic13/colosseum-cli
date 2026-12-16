@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 /// A synthetic two-knob tune of `iterations`, stopped after `stop` of them

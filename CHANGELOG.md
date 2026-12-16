@@ -7,6 +7,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **How busy the game CPUs are with other work, measured and recorded.**
+  Before its first game every `match`, `sprt`, `calibrate`, `spsa` and
+  `tournament` run reads its game CPUs for `--idle-window` seconds (default
+  3; 0 skips it; `COLOSSEUM_IDLE_WINDOW` sets the default) and keeps each
+  CPU's busy share in the run record and the `--json` output. While it
+  plays, it reads every 500 ms how much of each slot's CPU time went to
+  work that is not the run's own engines: each game's journal record
+  carries `outside_share_max`, the highest such share during the game, and
+  the run record, `status` and `--json` keep each slot's mean, 95th
+  percentile and highest share. A slot's figure also covers the free SMT
+  siblings of its CPUs, whose load slows its engines; with engines not
+  pinned (`--placement off`, and always on macOS) one figure covers the
+  whole host. `colosseum-cli host-load` reads each CPU, and with a run's
+  command line after `--` each of its slots, without starting anything. The
+  figures are numbers only: no run waits for a quiet host or drops a game.
+  The run record's schema is 7; `status` still reads 5 and 6
 - **`spsa` keeps its slots full across iterations by default.** The games
   of the next iterations start while an iteration is still playing, so no
   slot waits for an iteration's slowest game: on a 15-slot tune of 30 games

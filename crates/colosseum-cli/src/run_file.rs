@@ -256,6 +256,11 @@ fn scan_controls(arguments: &[OsString]) -> Result<ControlScan, RunFileInvocatio
     let mut index = 0;
     while index < arguments.len() {
         let text = arguments[index].to_string_lossy();
+        // A bare `--` ends the options: what follows is the command's own,
+        // as `host-load -- match --run-file R` passes a whole command line.
+        if text == "--" {
+            break;
+        }
         if text == RUN_FILE_FLAG {
             let value = arguments
                 .get(index + 1)

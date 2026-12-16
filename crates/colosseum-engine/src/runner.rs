@@ -20,6 +20,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::zobrist::Zobrist64;
 use shakmaty::{CastlingMode, Chess, Color, EnPassantMode, Position};
 
+use crate::host_load::{EngineRegistry, RegisteredProcess};
 use crate::live::{EvalPoint, LiveGameHandle, SEARCH_LOG_CAP, SearchLine, to_white_pov};
 use crate::pgn::{
     AnnotationScore, GamePairIdentity, MoveAnnotation, PgnTags, SearchAnnotation, build_pgn,
@@ -180,6 +181,9 @@ pub struct GameSpec {
     /// The CPU slot this game holds, counting from zero; `None` for callers
     /// that do not place games on slots.
     pub slot: Option<usize>,
+    /// Where each engine process this game spawns is registered as the run's
+    /// for the host-load sampler; `None` when nothing samples.
+    pub host_load: Option<EngineRegistry>,
 }
 
 /// The outcome of a finished game.
@@ -509,13 +513,36 @@ async fn init_engine(
     Ok(())
 }
 
+/// Tell the host-load sampler that `engine` is the run's, from its first
+/// moment, with the CPUs it may use.
+fn register_engine(registry: &EngineRegistry, engine: &EngineProcess, cpus: &CpuAllocation) {
+    let Some(pid) = engine.id() else {
+        return;
+    };
+    if let Some(process) = RegisteredProcess::open(
+        pid,
+        cpus,
+        #[cfg(windows)]
+        Some(engine.job()),
+    ) {
+        registry.register(process);
+    }
+}
+
 /// Spawn, configure, and ready one engine for a game — retaining the process
 /// on setup failure so the caller can capture forensics.
-async fn prepare(spec: &EngineGameSpec, handshake_timeout: Duration) -> Prepared {
+async fn prepare(
+    spec: &EngineGameSpec,
+    handshake_timeout: Duration,
+    host_load: Option<&EngineRegistry>,
+) -> Prepared {
     let mut engine = match EngineProcess::spawn(spec.spawn.clone()).await {
         Ok(engine) => engine,
         Err(err) => return Prepared::NoSpawn(err),
     };
+    if let Some(registry) = host_load {
+        register_engine(registry, &engine, &spec.allocated_cpus);
+    }
     if !matches!(spec.allocated_cpus, CpuAllocation::Unrestricted) {
         let Some(process_id) = engine.id() else {
             return Prepared::Infrastructure(
@@ -582,6 +609,7 @@ async fn prepare_or_reuse(
     spec: &EngineGameSpec,
     kept: Option<KeptEngine>,
     handshake_timeout: Duration,
+    host_load: Option<&EngineRegistry>,
 ) -> Prepared {
     match kept {
         Some(kept) if kept.fits(spec) => {
@@ -597,9 +625,9 @@ async fn prepare_or_reuse(
         }
         Some(kept) => {
             kept.quit().await;
-            prepare(spec, handshake_timeout).await
+            prepare(spec, handshake_timeout, host_load).await
         }
-        None => prepare(spec, handshake_timeout).await,
+        None => prepare(spec, handshake_timeout, host_load).await,
     }
 }
 
@@ -704,8 +732,18 @@ async fn play(
     // forensics still belong to the side that failed.
     let [kept_white, kept_black] = kept;
     let (white, black) = tokio::join!(
-        prepare_or_reuse(&spec.white, kept_white, spec.handshake_timeout),
-        prepare_or_reuse(&spec.black, kept_black, spec.handshake_timeout)
+        prepare_or_reuse(
+            &spec.white,
+            kept_white,
+            spec.handshake_timeout,
+            spec.host_load.as_ref()
+        ),
+        prepare_or_reuse(
+            &spec.black,
+            kept_black,
+            spec.handshake_timeout,
+            spec.host_load.as_ref()
+        )
     );
 
     let (mut white, mut black) = match (white, black) {

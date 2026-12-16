@@ -13,7 +13,7 @@ fn only_progress(output: &std::process::Output) -> bool {
 }
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 #[test]

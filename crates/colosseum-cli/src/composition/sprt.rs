@@ -22,8 +22,8 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    log_stop, open_run, pairs_from_journal, publish_final, record_run_results, settle,
-    with_progress,
+    begin_host_load, log_stop, open_run, pairs_from_journal, publish_final, record_run_results,
+    settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
@@ -316,6 +316,11 @@ pub(crate) async fn run_sprt(
         eprintln!("SPRT run directory: {}", directory.paths().root.display());
         eprintln!("SPRT test: {}", sprt_test_line(design));
     }
+    let host_load =
+        match begin_host_load(&command.host_load, &execution, &mut recorder, machine).await {
+            Ok(run) => run,
+            Err(failure) => return failure.exit(),
+        };
     let openings_report = openings.report().clone();
     // Every count an operator reads is in games; a pair is two of them.
     let resumed_games = official_pairs.len() as u64 * 2;
@@ -340,6 +345,7 @@ pub(crate) async fn run_sprt(
             openings,
             synthetic_games: false,
             engines: kept_engines.clone(),
+            host_load: Some(Arc::clone(&host_load)),
         },
         execution: execution.clone(),
         design,
@@ -462,6 +468,7 @@ pub(crate) async fn run_sprt(
                     report,
                     resume,
                     results,
+                    host_load: Some(host_load.report()),
                 });
             } else {
                 print_sprt(

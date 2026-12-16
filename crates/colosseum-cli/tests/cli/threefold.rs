@@ -41,7 +41,7 @@ fn fixture() -> &'static Path {
 }
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_colosseum-cli"))
+    crate::cli_command()
 }
 
 /// Write the fixture's script and an EPD book of the FEN cases.

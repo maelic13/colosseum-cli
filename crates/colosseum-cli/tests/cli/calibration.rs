@@ -14,7 +14,7 @@ fn fixture() -> &'static Path {
 /// legal line to the move cap, so every game is a draw and the run has zero
 /// variance: inconclusive by construction.
 fn calibration(run: &Path, tolerance_nelo: f64, stop_after_units: Option<u64>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"));
+    let mut command = crate::cli_command();
     if let Some(units) = stop_after_units {
         command.args(["--__stop-after-units", &units.to_string()]);
     }

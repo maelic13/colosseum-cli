@@ -14,7 +14,6 @@
 //! unit-tested in `colosseum-uci` with synthetic stamps.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use colosseum_uci::{EngineProcess, GoLimits, RoundTripPhase, SpawnOptions, UciPosition};
@@ -183,7 +182,7 @@ fn a_ponderhit_search_has_no_overhead_against_a_clock_started_at_go_ponder() {
 
 /// One game: engine A, with `a_arguments`, plays white.
 fn run_game(run: &Path, a_arguments: &[String], extra: &[&str]) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_colosseum-cli"));
+    let mut command = crate::cli_command();
     command
         .args(["match", "--games", "1"])
         .arg(fixture())

@@ -64,6 +64,9 @@ pub struct FixedMatchRequest {
     /// `engine_processes` says, and leaves them running for the caller.
     pub kept_engines: Option<Arc<SlotEngines>>,
     pub observer: Option<Arc<dyn MatchObserver>>,
+    /// The run's host-load sampler, which each game reports its slot's
+    /// figure from; `None` when nothing samples.
+    pub host_load: Option<Arc<HostLoadRun>>,
 }
 
 impl std::fmt::Debug for FixedMatchRequest {
@@ -186,6 +189,7 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
         identity_override,
         kept_engines: caller_engines,
         observer,
+        host_load,
     } = request;
     if games == 0 {
         return Err(MatchError::ZeroGames);
@@ -261,6 +265,7 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
                 number,
                 slot: slot.slot_index,
                 engines: kept_engines.clone(),
+                host_load: host_load.clone(),
                 identity_override: identity_override.clone(),
                 engine_a,
                 engine_b,

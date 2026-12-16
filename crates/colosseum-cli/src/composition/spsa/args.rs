@@ -224,6 +224,9 @@ pub(crate) struct SpsaConditions {
     #[arg(long, value_enum, default_value = "per-slot")]
     pub(crate) engine_processes: match_runner::EngineProcesses,
 
+    #[command(flatten)]
+    pub(crate) host_load: crate::host_load::HostLoadArgs,
+
     /// Adjudicate a draw once both engines agree; off unless requested.
     #[arg(long)]
     pub(crate) draw_adjudication: bool,

@@ -1751,7 +1751,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 6 | — |
 | 16 | — |
 | 9 | steps 5–8 and 16, and the maintainer's release |
 
@@ -2474,42 +2473,117 @@ Facts from those phases that still govern new work:
     the required suite's statistics fixtures. The `nps --scale-threads`
     sweep pins whole cores with their siblings on its own path and is not
     `--placement auto`; it is outside this step.
-- **6 Host load, measured and reported — `R2`, then `I2`.** Rarog requests
+- **6 Host load, measured and reported — `R2`, then `I2`, DONE
+  2026-12-16.** Rarog requests
   6 and 10, one sampler (was 12.15). The CLI alone knows the run's game
   CPUs and has the per-platform adapters, so the measurement is the CLI's.
   Whether a busy host is worth waiting for, or a game worth discarding, is
   the client's, so the CLI keeps no threshold (S3, *Numbers, not
-  verdicts*); the wait is refused as 12.
-  - *One sampler.* Each game CPU's busy share outside the run's own
-    engine processes, a few samples a second, off the game path. The game
-    CPUs come from the placement plan, or are every allowed CPU when
-    placement is off. Windows first; Linux and macOS have an adapter or a
-    stated fallback.
+  verdicts*); the wait is refused as 12. The definitions, the evidence and
+  each platform's sources are in
+  [`host-load-measurement.md`](docs/architecture/host-load-measurement.md).
+  - *One sampler.* Off the game path, every 500 ms, each logical CPU's busy
+    time and the CPU time of the run's engine processes and of every
+    process they start. A slot's share outside the run over an interval is
+    its covered CPUs' busy time less its engines' time, over the covered
+    CPUs' time; a slot covers its CPUs and every SMT sibling of them that is
+    in no slot, which carries no engine of the run. With placement off, and
+    on macOS, where engines are not confined, the one group is every allowed
+    CPU and every engine. Windows, Linux and macOS each have an adapter.
   - *A query.* `colosseum-cli host-load [--window S] [--cpus <list>]
     [--json]` is read-only. It reads each logical CPU's busy share over the
-    window, and with a run file or command line the game CPUs that run
-    would use. A client can decide before it launches anything, and no
-    client needs its own per-OS sampler.
-  - *The start reading.* Before the first game, every run reads its game
+    window, the mean and the highest 500 ms interval, and with a run file or
+    command line each slot's covered CPUs and their figures. A client can
+    decide before it launches anything, and no client needs its own per-OS
+    sampler.
+  - *The start reading.* Before the first game, every run reads its covered
     CPUs over `--idle-window` (default 3 s, long enough to absorb a desktop
-    application's bursts) and records each one's busy share outside the
-    run in the run record and the `--json` output, so a start is never
-    unrecorded.
-  - *During the run.* Each game's journal record carries the highest busy
-    share outside the run that any of its game CPUs reached during it, and
-    the run record and `status` keep each game CPU's figures over the run
-    (mean, 95th percentile, maximum). A client flags or discards games by
-    its own threshold. A run never changes its own pace, so its timing
-    stays comparable.
+    application's bursts): each CPU's busy share, which is its share outside
+    the run because nothing of the run runs yet, and each slot's, the mean
+    and the highest interval, in the run record and the `--json` output, so
+    a start is never unrecorded.
+  - *During the run.* Each game's journal record carries the highest share
+    outside the run its slot reached in any interval overlapping the game,
+    and the run record and `status` keep each slot's figures over the run
+    (time-weighted mean, 95th percentile, maximum). A client flags or
+    discards games by its own threshold. A run never changes its own pace,
+    so its timing stays comparable.
   - Run files take the same keys; none of them is part of the run's
     identity.
 
-  The `R2` part confirms what each platform's adapter can measure, and the
-  sampling rate and window, against a real disturbed run, before code.
+  **The `R2` part, 2026-12-15: measured; the maintainer accepted the
+  contract above on 2026-12-16.** No platform splits a process's CPU time
+  per CPU without privileged kernel tracing, and the scheduler moves an
+  engine's threads within its slot (79/26% then 61/45% of two siblings in
+  successive half-seconds), so the first text's figure per game CPU during
+  the run does not exist. A slot's share outside the run is exact where
+  engines are confined: in real games with planted loads, Windows read
+  49.3–53.1% for an expected 50% and 24.8–25.1% for 25%, and a 5% burst
+  never below 5.0%; Linux, in WSL 2, 49–51% and 24–26%. A free sibling's
+  load is invisible to the slot's own CPUs (0.0–0.7% while it was 100%
+  busy) yet cost a one-thread engine 32% of its speed, hence the covered
+  CPUs. At 500 ms the quiet floor of this host in use was p95 7.3% and at
+  most 11.0%, against 24.1% at 100 ms, and one reading of every CPU and
+  eight engines costs 0.15 ms. The CLI's own process is not confined and
+  counts as outside the run, 1.3–1.6% of one CPU. Evidence:
+  [`host-load-measurement.md`](docs/architecture/host-load-measurement.md),
+  reproduced by `tools/host_load_study.py`.
   Tests: a CPU-bound process started on one game CPU partway through shows
-  in that CPU's figures and in the games it overlapped, and an undisturbed
-  run's figures stay near zero; `host-load --json` reports a planted busy
-  CPU.
+  in that slot's figures and in the games it overlapped, one on a free
+  sibling in its slot's, and an undisturbed run's figures stay near zero;
+  `host-load --json` reports a planted busy CPU.
+
+  Done (`I2`, 2026-12-16). `colosseum-engine`'s `host_load` holds the
+  sampler: a thread of its own, pinned with `--placement auto` to the CPUs
+  no slot covers, reading every 500 ms each covered CPU and the run's engine
+  processes, which the runner registers as it spawns them (with their job
+  object on Windows, so a process an engine starts counts as the run's);
+  per-platform readers on Windows (TSC cycles on x64, ticks on Arm64),
+  Linux and macOS, a process's last moments recovered from a held handle or
+  the CLI's reaped-children totals. The CLI's `host_load` builds the groups
+  from the execution plan, reads the start window, keeps every write of the
+  run record carrying the figures (schema 7; 5 and 6 still read), merges a
+  resumed run's earlier figures when its groups are the same, and gives each
+  game its `slot.outside_share_max`; `--json` output, `status` and the new
+  `host-load` command (`-- <command>` reads that run's slots through its own
+  dry run; a run file after `--` is the command's) report them.
+  `--idle-window` (default 3, 0 skips) and `COLOSSEUM_IDLE_WINDOW` are in
+  every game-playing command, outside the run's identity. Evidence:
+  - The sampler's logic against scripted counters: a slot's figure shows a
+    process taking part of its engine's CPU (12.5% for half a CPU of four)
+    and one on its free sibling (25%), and not the run's own engines (0%),
+    nor work on a CPU in no slot; a game's figure is its intervals'; the
+    run's figures count only intervals in which a slot held a game; one
+    group takes every engine when they are not confined; figures merge and
+    their p95 is the nearest-rank step. Group building on synthetic
+    topologies, the window parser, CPU ranges.
+  - The real host, on Windows here and on Linux in WSL 2 (the CI's macOS
+    cell runs the same tests): a spinner pinned to one CPU reads at least
+    80% busy over a window, and once registered as the run reads below 50%
+    outside its group while it spins, exits and is reaped; the tick-based
+    Windows counters read. That test found the one defect: a busy count
+    stepping back by a fraction of a millisecond on an idle CPU read as a
+    wholly busy interval, now differenced as a signed amount.
+  - The CLI (`tests/cli/host_load.rs`): a run of CPU-burning fixture games
+    keeps a start reading of every covered CPU, one group of both slots with
+    `--placement off`, figures within their definitions, every game longer
+    than an interval with its share, the same `host_load` in the run record
+    and `status`; a resumed run keeps two starts and more intervals;
+    `host-load --json` reads a planted spinner's CPU at least 80% busy; a
+    command line's and a run file's slots after `--`; a command that places
+    no games refused.
+  - Field, this host in use, release build, Rarog 2.8.0 against 2.7.0 at
+    10+0.1: one-thread slots with a spinner on CPU 6 for 20 s, slot 2's
+    overlapping games 51.4% and 49.7% (expected 50%), its next 2.5%;
+    sibling-free two-thread slots with a spinner on CPU 3, slot 0 (CPUs 2–5)
+    28.0% and 28.7% (one CPU of four and core 2's own load), its next 6.8%,
+    every game within 0.2–1.2 points of the study tool sampling the same run
+    ([`host-load-measurement.md`](docs/architecture/host-load-measurement.md),
+    *As built*).
+  - The golden runs mask `host_load` and `outside_share_max` with the host
+    and the clock; nothing else in them changed but the record's schema.
+    What an engine receives and how a game is played are unchanged, so the
+    parity matrix has nothing new to compare.
 - **7 The clock left on every move — `I1`, DONE 2026-12-15.** Rarog
   request 7 (was 12.16).
   The mover's clock after the move, in milliseconds, in each PGN move
@@ -2562,6 +2636,43 @@ Facts from those phases that still govern new work:
   The changelog names what refuses a resume: an interrupted EPD-book run
   started by an earlier version, and an SPRT run started with a preset.
   **Exit:** the release published from `master`, its archives smoked.
+
+  **Rarog's pre-release check, 2026-12-16: passed** (RAR-M98: Rarog's
+  `docs/experiments/RAR-M98.md` at `8e662c7` and
+  `analysis/colosseum_cli_060_2026-12-15.md`, run directories under
+  `local/tools/results/cli060-preview/`). Build: `master` at `566cca9`,
+  `colosseum-cli.exe` SHA-256 `D2362DBCE8000DE683FBA4F043EBFF73310A94E21315CAD5B253FEBA1BC6D0BB`;
+  idle host, 15 slots, 3+0.03, one thread.
+  - Slot check: `spsa`, 8 games an iteration at overlap 4, 120 iterations,
+    960 games. No fault, journal rule clean, slot fill 0.995, 6,271 games
+    an hour.
+  - The Phase 10 qualification's recovery tune (section 4b), only the
+    runner changed: 30 games an iteration at overlap 1, 1,500 iterations,
+    45,000 games, seed 47. No fault, time loss, rail or clamp; every game's
+    `center_updates` is `max(0, k − 1)`, at most two iterations in flight;
+    slot fill 0.9998; 6,154 games an hour against the synchronous run's
+    4,913 (1.25×). `spsa read` agrees with the checkpoint, `result.json`
+    and Rarog's own reader (worst deviation 0.0).
+  - Its gate as section 4c, `sprt --apply`, nElo [0, 10], seed 49: H1 at
+    289 pairs, +45.9 ± 18.8 Elo (nElo +70.0 ± 28.3), pentanomial
+    [8, 47, 119, 91, 24], no fault. The synchronous control accepted at
+    252 pairs, +57.7 ± 22.4; the two cannot be ranked.
+
+  The recovery tune found no cost, so step 17's overlap default stands
+  ([`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md),
+  *The default*). Not covered: everything after `566cca9` (steps 5–8, 18
+  and 19 on `master`, 6 and 16 open), and the tuned values against the
+  engine's defaults, the full recovery of the detune's −56.2 ± 10.2 Elo,
+  which is the project's to show. Before the tag, Rarog is given the
+  release candidate's revision and repeats its cheap checks and the
+  10-minute slot check (about 40 minutes); its 7-hour tune is repeated only
+  if the candidate changes the SPSA scheduler or the journal. Nothing after
+  `566cca9` touches the scheduler; step 6 adds one optional field to each
+  game's journal record (`slot.outside_share_max`) and the run record's
+  `host_load` (schema 7), which Rarog is told with the revision. Rarog's two
+  notes: `execution.hash_memory.formula`'s ASCII `x` is intended and dates
+  from 0.4.0 (2026-10-22), not this release; the EPD-book resume refusal is
+  in the changelog already.
 - **13 `spsa` abandons its mini-match when asked — `I2`, DONE
   2026-12-14.** Found in step 2,
   taken by the maintainer on 2026-11-22. A stopped tune plays its
