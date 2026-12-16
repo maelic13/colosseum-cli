@@ -37,14 +37,15 @@ fn version_reports_cli_package_version_and_its_commit() {
 
     let capabilities = cli().args(["capabilities", "--json"]).output().unwrap();
     let value: serde_json::Value = serde_json::from_slice(&capabilities.stdout).unwrap();
-    assert_eq!(value["build"]["version"], env!("CARGO_PKG_VERSION"));
+    let build = &value["report"]["build"];
+    assert_eq!(build["version"], env!("CARGO_PKG_VERSION"), "{value}");
     let revision = env!("COLOSSEUM_BUILD_REVISION");
     if revision.is_empty() {
-        assert!(value["build"].get("revision").is_none(), "{value}");
+        assert!(build.get("revision").is_none(), "{value}");
     } else {
-        assert_eq!(value["build"]["revision"], revision);
+        assert_eq!(build["revision"], revision);
         assert!(text.contains(revision), "{text}");
-        assert!(value["build"]["dirty"].is_boolean(), "{value}");
+        assert!(build["dirty"].is_boolean(), "{value}");
     }
 }
 
