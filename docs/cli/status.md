@@ -3,7 +3,10 @@
 Every long-running workflow creates `run-record.json` immediately after its run
 directory is initialized. It is the official status source and contains:
 
-- run-record schema, statistics-contract and CLI product versions;
+- run-record schema, statistics-contract and CLI product versions, with the
+  commit the CLI was built from (`product_revision`) and whether its sources
+  differed from it (`product_dirty`); a resume by a different build adds a
+  `build-changed` anomaly naming both;
 - command, exact configuration hash and lifecycle state;
 - command-specific resolved evidence (for SPRT this includes model,
   hypotheses/error rates, cap, clocks, adjudication, resources, seed and

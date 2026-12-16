@@ -113,6 +113,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `nps` read, `extend` or `report`, in the `run_directory` value of the
   dry run's output. See
   [docs/cli/run-directories.md](docs/cli/run-directories.md)
+- `--version` names the commit the binary was built from, and `dirty` when
+  its sources differed from that commit: `colosseum-cli 0.6.0 (<commit>)`.
+  `capabilities` reports the same under `build`, and every run record keeps
+  it as `product_revision` and `product_dirty`; a run resumed by a different
+  build gets a `build-changed` anomaly naming both builds. A build made
+  without git (from a source archive) prints the version alone
 - Release archives for Linux on Arm (`linux-arm64`) and macOS on Intel
   (`macos-x64`), beside the Windows x64 and Arm, Linux x64 and macOS Apple
   Silicon ones. Every archive is now checked before release with a short

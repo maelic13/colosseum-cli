@@ -12,6 +12,7 @@ mod suite_driver;
 mod tournament_driver;
 mod uci_stub;
 
+mod build_info;
 mod cancellation;
 mod config;
 mod config_diff;

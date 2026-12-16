@@ -220,6 +220,8 @@ mod tests {
             schema_version: 1,
             stats_version: colosseum_core::STATS_VERSION,
             product_version: "test".into(),
+            product_revision: None,
+            product_dirty: None,
             command: "match".into(),
             config_sha256: String::new(),
             status: RunStatus::Running,

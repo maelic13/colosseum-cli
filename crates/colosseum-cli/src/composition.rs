@@ -57,7 +57,7 @@ pub const CANCELLED_EXIT_CODE: u8 = 6;
 #[derive(Debug, Parser)]
 #[command(
     name = "colosseum-cli",
-    version,
+    version = crate::build_info::VERSION_TEXT,
     about = "Run reproducible UCI chess-engine tests and experiments",
     long_about = "A headless harness for inspecting, testing and comparing ordinary UCI chess-engine executables."
 )]

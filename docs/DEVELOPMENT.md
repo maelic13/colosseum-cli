@@ -87,6 +87,16 @@ cargo xtask package cli                       # this host's portable archive
 cargo xtask release-check v0.6.0
 ```
 
+The CLI's build script (`crates/colosseum-cli/build.rs`) records the commit
+it is built from and whether the workspace's manifests, lock, toolchain file
+or any crate's sources differed from it; `--version`, `capabilities` and
+every run record carry both. It reruns when one of those files or the
+checked-out commit changes, so a change to documentation or tests neither
+rebuilds the CLI nor counts as dirty. Without git it records neither. The
+archive smoke accepts the version with or without a commit, but on CI it
+requires a commit and refuses `dirty`, so a release is always built from a
+clean checkout.
+
 ## Tests
 
 ```bash
