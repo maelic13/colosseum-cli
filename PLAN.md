@@ -2776,21 +2776,58 @@ Facts from those phases that still govern new work:
     `isready` before the charged `go nodes`, so lazy tables and hash pages
     are touched outside the timed interval.
 
-  The `R2` part settles, with the maintainer: the journal's unit (a sample
-  or a cycle) and what an interrupted cycle replays; whether `--cycles`
-  replaces `--repetitions` or names its total for a durable run; which
-  inputs fix a run's identity (builds by hash, positions by digest, nodes,
-  state, seed) so a changed one is refused; the t-interval's definition when
-  an arm has one build, and the divergence counts when an engine is
-  nondeterministic (more than one thread); and whether the self-pair's
-  ±0.5% tolerance warning stays, since the request puts that threshold in
-  the project. Tests: a planted file's digest and count in the resolved
-  configuration; a run stopped mid-cycle resumes, and one extended from 2 to
-  6 cycles gives the same samples for cycles 1–2 and the summary of all 6;
-  the t-interval and per-cycle deviations against hand-computed fixtures; a
-  fixture engine that varies its `bestmove` or nodes on one position shows
-  in the counts; the warm search runs before the charged interval and never
-  inside it.
+  **The `R2` part, 2026-12-16: the maintainer accepted the contract in
+  [`nps-cohort-reads.md`](docs/architecture/nps-cohort-reads.md), agreed
+  with Rarog's and Basilisk's sessions.** It settles the questions this
+  step left open. The journal holds every search, but only complete cycles
+  count; an interrupted cycle is replayed whole, and `--warmup` passes (0
+  allowed) rerun uncounted at each session. Each build searches each position
+  once a cycle, in a rotation with strict A/B alternation and each cycle's
+  order from its own stream; all pairs made a 4+4 cycle four times longer.
+  `--cycles` replaces `--repetitions` and names the total, outside the
+  identity. The identity covers builds by path and SHA-256 (checked at each
+  session's start and end), per-arm options, positions by digest, nodes,
+  state, warm-up, seed, deadline and the schedule's version; equal bytes
+  within one arm are refused. A cycle's build rate is requested nodes over
+  summed harness time; the estimate carries pooled and Welch t-intervals
+  with exact quantiles, none with fewer than two builds an arm, and a paired
+  difference when the arms hold the same bytes. The self pair's ±0.5%
+  warning loses its default.
+
+  The `R2` part also changed the step in three ways:
+  - *The node check reports, never refuses.* Today `nps` refuses a search
+    whose last `info nodes` is below the budget. Rarog, Basilisk, Ethereal,
+    Berserk and Weiss report only completed iterations, so a probe found
+    every one of their searches short of it while Stockfish, Reckless and
+    Koivisto reached it. Every search's reported count is now a figure:
+    searches that reached the budget, fell short or gave no count, and
+    Σreported/Σrequested, per build and cycle, in every `nps` mode.
+  - *A third state, `session`.* Basilisk prices the hash table as a game
+    does: one fresh process per build per cycle, `ucinewgame` once, every
+    position in the file's order with nothing cleared between them.
+  - *A forward-compatible format.* The run directory stores arms as a list
+    and contrasts as pairs, so more than two arms keeps the format.
+
+  Later requests from the same answers, not step 16: more than two arms
+  with named contrasts, a loaded read of many engines at once, and raised
+  engine priority.
+
+  Tests:
+  - a planted file's digest and count are in the resolved configuration;
+  - a run stopped mid-cycle resumes and replays that cycle whole;
+  - a run extended from 2 to 6 cycles gives the same samples for cycles 1–2
+    and the summary of all 6;
+  - the schedule gives each build each position once a cycle, alternating,
+    with unequal pools' unpaired builds rotating;
+  - the t-intervals, the paired difference and per-cycle deviations match
+    hand-computed fixtures;
+  - a fixture engine that varies its `bestmove` or nodes on one position
+    shows in the divergence counts;
+  - one that reports short of the budget shows in the node figures and is
+    not refused;
+  - the cold warm search runs before the charged interval and never inside
+    it;
+  - `session` sends `ucinewgame` once a cycle and keeps the file's order.
 
 - **17 `spsa` overlaps by default — `I1`, DONE 2026-12-15.**
   Maintainer decisions 2026-12-15, the day step 4 closed. *An overlap is the
