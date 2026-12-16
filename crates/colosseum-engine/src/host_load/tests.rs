@@ -451,25 +451,33 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
     }
     spinner.wait().unwrap();
 
-    // Registered as the run, its time is not outside its group; it exits
-    // and is reaped partway through, which must not read as outside load
-    // either. The bound is loose: other tests run beside this one.
+    // Registered as the run, its time is not outside its group, up to its
+    // exit and reaping. Two samplers watch the same CPUs over the same time,
+    // only one of them told the spinner is the run's: whatever else the host
+    // does reads alike in both (a shared CI host is busy, and on macOS the one
+    // group is the whole host), so the difference is the spinner's CPU time,
+    // 1.3 s of one CPU. A unit wrong between the CPUs' and the process's
+    // counters makes it far from that.
     let group = if cfg!(target_os = "macos") {
         cpus.clone()
     } else {
         vec![target]
     };
-    let monitor = HostLoadMonitor::start(
-        vec![LoadGroup {
-            covered_cpus: group,
-            slots: vec![0],
-        }],
-        Box::new(OsCounters::new().unwrap()),
-        Duration::from_millis(200),
-        None,
-    )
-    .unwrap();
-    monitor.begin_game(0);
+    let sampler = || {
+        HostLoadMonitor::start(
+            vec![LoadGroup {
+                covered_cpus: group.clone(),
+                slots: vec![0],
+            }],
+            Box::new(OsCounters::new().unwrap()),
+            Duration::from_millis(200),
+            None,
+        )
+        .unwrap()
+    };
+    let (told, untold) = (sampler(), sampler());
+    told.begin_game(0);
+    untold.begin_game(0);
     let mut spinner = spin(1_300);
     let allocation = if cfg!(target_os = "macos") {
         colosseum_application::CpuAllocation::Unrestricted
@@ -483,16 +491,24 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
         None,
     )
     .unwrap();
-    monitor.registry().register(registered);
+    told.registry().register(registered);
     spinner.wait().unwrap();
     std::thread::sleep(Duration::from_millis(700));
-    let highest = monitor.end_game(0).unwrap();
-    let (figures, unreadable, error) = monitor.figures();
-    assert_eq!(unreadable, 0, "{error:?}");
-    assert!(figures[0].intervals >= 5, "{figures:?}");
+    told.end_game(0);
+    untold.end_game(0);
+    // Outside the run, in CPU-seconds, over each sampler's intervals.
+    let outside = |monitor: &HostLoadMonitor| {
+        let (figures, unreadable, error) = monitor.figures();
+        assert_eq!(unreadable, 0, "{error:?}");
+        assert!(figures[0].intervals >= 5, "{figures:?}");
+        figures[0].weighted_share_seconds * group.len() as f64
+    };
+    let (told, untold) = (outside(&told), outside(&untold));
+    let spinner_seconds = untold - told;
     assert!(
-        highest.fraction() < 0.5,
-        "the run's own spinner read as outside: {figures:?}"
+        (0.6..=2.2).contains(&spinner_seconds),
+        "registering the spinner removed {spinner_seconds:.3} CPU-seconds from outside the run \
+         (told {told:.3}, untold {untold:.3}); it spun for 1.3"
     );
 }
 
