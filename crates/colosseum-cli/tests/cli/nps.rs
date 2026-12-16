@@ -14,13 +14,19 @@ fn fixture() -> &'static Path {
 }
 
 /// A copy of the fixture with `tag` appended: the same engine, other bytes,
-/// as a second build of one source is.
+/// as a second build of one source is. Copied first, so the copy keeps the
+/// fixture's permission to run.
 fn build_copy(directory: &Path, tag: &str) -> PathBuf {
+    use std::io::Write;
     let name = format!("{tag}{}", std::env::consts::EXE_SUFFIX);
     let path = directory.join(name);
-    let mut bytes = std::fs::read(fixture()).unwrap();
-    bytes.extend_from_slice(tag.as_bytes());
-    std::fs::write(&path, bytes).unwrap();
+    std::fs::copy(fixture(), &path).unwrap();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(tag.as_bytes())
+        .unwrap();
     path
 }
 
