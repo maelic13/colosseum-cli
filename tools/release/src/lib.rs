@@ -65,6 +65,18 @@ pub enum MetadataError {
         changelog: &'static str,
         version: Version,
     },
+    #[error("{changelog}'s section for {version} has no summary before its first `###` heading")]
+    MissingSummary {
+        changelog: &'static str,
+        version: Version,
+    },
+    #[error(
+        "{changelog}'s section for {version} has no `{HIGHLIGHTS}` list: the release page shows the summary and the highlights"
+    )]
+    MissingHighlights {
+        changelog: &'static str,
+        version: Version,
+    },
     #[error("product must be cli")]
     Product,
     #[error("invalid CLI artifact platform/architecture pair: {platform}/{arch}")]
@@ -124,8 +136,127 @@ pub fn validate(root: &Path, tag: &str) -> Result<ReleaseMetadata, MetadataError
             version,
         });
     }
+    // The release page shows the section's summary and highlights, so a
+    // release needs both; the rest of the section stays in the changelog.
+    let section = section(&notes, &version);
+    if summary(&section).is_empty() {
+        return Err(MetadataError::MissingSummary {
+            changelog: product.changelog,
+            version,
+        });
+    }
+    if highlights(&section).is_empty() {
+        return Err(MetadataError::MissingHighlights {
+            changelog: product.changelog,
+            version,
+        });
+    }
 
     Ok(metadata(product, version, tag.to_owned(), "release"))
+}
+
+/// The heading of the list the release page shows after the summary.
+const HIGHLIGHTS: &str = "### Highlights";
+const REPOSITORY_URL: &str = "https://github.com/maelic13/colosseum-cli";
+
+/// The lines of the changelog section for `version`, without its heading,
+/// trailing blank lines or the rule that may separate it from the next.
+fn section<'a>(text: &'a str, version: &Version) -> Vec<&'a str> {
+    let heading = format!("## [{version}]");
+    let mut collecting = false;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if line.trim().starts_with("## [") {
+            if collecting {
+                break;
+            }
+            collecting = line.trim().starts_with(&heading);
+            continue;
+        }
+        if collecting {
+            lines.push(line);
+        }
+    }
+    while lines
+        .last()
+        .is_some_and(|line| line.trim().is_empty() || line.trim() == "---")
+    {
+        lines.pop();
+    }
+    lines
+}
+
+/// The section's text before its first `###` heading.
+fn summary(section: &[&str]) -> String {
+    let end = section
+        .iter()
+        .position(|line| line.starts_with("### "))
+        .unwrap_or(section.len());
+    section[..end].join("\n").trim().to_owned()
+}
+
+/// The `### Highlights` list, up to the next `###` heading.
+fn highlights(section: &[&str]) -> String {
+    let Some(start) = section.iter().position(|line| line.trim() == HIGHLIGHTS) else {
+        return String::new();
+    };
+    let rest = &section[start + 1..];
+    let end = rest
+        .iter()
+        .position(|line| line.starts_with("### "))
+        .unwrap_or(rest.len());
+    rest[..end].join("\n").trim().to_owned()
+}
+
+/// Join each paragraph's and list item's wrapped lines into one line: GitHub
+/// renders every newline in a release's notes as a line break.
+fn unwrap(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let starts_block = line.trim().is_empty()
+            || line.starts_with('#')
+            || is_list_item(line)
+            || out
+                .last()
+                .is_none_or(|last| last.trim().is_empty() || last.starts_with('#'));
+        match out.last_mut() {
+            Some(last) if !starts_block => {
+                last.push(' ');
+                last.push_str(line.trim());
+            }
+            _ => out.push(line.trim_end().to_owned()),
+        }
+    }
+    out.join("\n")
+}
+
+fn is_list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("- ")
+        || line.starts_with("* ")
+        || line.split_once(". ").is_some_and(|(number, _)| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+/// Point a link relative to the repository (`](docs/cli/nps.md)`) at the
+/// tagged file, since a release page has no repository to resolve it against.
+fn absolute_links(text: &str, tag: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(index) = rest.find("](") {
+        let (before, after) = rest.split_at(index + 2);
+        out.push_str(before);
+        if !after.starts_with("http://")
+            && !after.starts_with("https://")
+            && !after.starts_with('#')
+        {
+            out.push_str(&format!("{REPOSITORY_URL}/blob/{tag}/"));
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether what follows a release heading's `## [X.Y.Z]` is ` — YYYY-MM-DD`
@@ -163,34 +294,22 @@ pub fn candidate(root: &Path, name: &str) -> Result<ReleaseMetadata, MetadataErr
     Ok(metadata(product, version, proposed_tag, "candidate"))
 }
 
-/// Extract only the selected product/version release-note section.
+/// The release page's text: the version's summary and highlights from the
+/// changelog, then links to the whole changelog and the guide at the tag. The
+/// rest of the section, with every change, stays in the changelog.
 pub fn release_notes(root: &Path, tag: &str) -> Result<String, MetadataError> {
     let metadata = validate(root, tag)?;
     let text = read(root, metadata.changelog)?;
-    let heading = format!("## [{}]", metadata.version);
-    let mut collecting = false;
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        if line.trim().starts_with("## [") {
-            if collecting {
-                break;
-            }
-            collecting = line.trim().starts_with(&heading);
-            continue;
-        }
-        if collecting {
-            lines.push(line);
-        }
-    }
-    // A changelog may separate versions with a horizontal rule; it belongs
-    // between sections, not at the end of one release's notes.
-    while lines
-        .last()
-        .is_some_and(|line| line.trim().is_empty() || line.trim() == "---")
-    {
-        lines.pop();
-    }
-    Ok(lines.join("\n").trim().to_owned() + "\n")
+    let version = Version::parse(&metadata.version)?;
+    let section = section(&text, &version);
+    let summary = absolute_links(&unwrap(&summary(&section)), tag);
+    let highlights = absolute_links(&unwrap(&highlights(&section)), tag);
+    Ok(format!(
+        "{summary}\n\n{HIGHLIGHTS}\n\n{highlights}\n\n\
+         Every change is in [CHANGELOG.md]({REPOSITORY_URL}/blob/{tag}/CHANGELOG.md) \
+         and the guide is [docs/cli]({REPOSITORY_URL}/blob/{tag}/docs/cli/README.md); \
+         every download includes both.\n"
+    ))
 }
 
 /// Map a Rust target triple to the artifact's platform and architecture
@@ -370,7 +489,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.path().join("CHANGELOG.md"),
-            "## [1.2.3] - 2026-01-02\n",
+            "## [1.2.3] - 2026-01-02\n\nSummary.\n\n### Highlights\n\n- One.\n",
         )
         .unwrap();
         root
@@ -512,17 +631,30 @@ mod tests {
         ));
     }
 
+    const LINKS: &str = "Every change is in [CHANGELOG.md](https://github.com/maelic13/colosseum-cli/blob/v1.2.3/CHANGELOG.md) \
+         and the guide is [docs/cli](https://github.com/maelic13/colosseum-cli/blob/v1.2.3/docs/cli/README.md); \
+         every download includes both.\n";
+
+    /// The release page shows the tagged version's summary and highlights,
+    /// each paragraph and list item on one line, and links the rest.
     #[test]
-    fn extracts_only_the_tagged_version_notes() {
+    fn notes_are_the_tagged_summary_and_highlights_with_links() {
         let root = fixture();
         fs::write(
             root.path().join("CHANGELOG.md"),
-            "# CLI\n\n## [Unreleased]\n\nFuture.\n\n## [1.2.3] — 2026-01-02\n\nCLI notes.\n\n## [1.2.2] — 2026-01-01\n\nOld.\n",
+            "# CLI\n\n## [Unreleased]\n\nFuture.\n\n\
+             ## [1.2.3] — 2026-01-02\n\nA short\nsummary.\n\n\
+             ### Highlights\n\n- **One**, wrapped\n  over two lines.\n- Two, see\n  [the guide](docs/cli/nps.md) or [this](https://example.com).\n\n\
+             ### Added\n- Every detail.\n\n## [1.2.2] — 2026-01-01\n\nOld.\n",
         )
         .unwrap();
         assert_eq!(
             release_notes(root.path(), "v1.2.3").unwrap(),
-            "CLI notes.\n"
+            format!(
+                "A short summary.\n\n### Highlights\n\n- **One**, wrapped over two lines.\n\
+                 - Two, see [the guide](https://github.com/maelic13/colosseum-cli/blob/v1.2.3/docs/cli/nps.md) \
+                 or [this](https://example.com).\n\n{LINKS}"
+            )
         );
     }
 
@@ -531,13 +663,38 @@ mod tests {
         let root = fixture();
         fs::write(
             root.path().join("CHANGELOG.md"),
-            "# CLI\n\n---\n\n## [1.2.3] - 2026-01-01\n\nCLI notes.\n\n---\n\n## [1.2.2]\n\nOld.\n",
+            "# CLI\n\n---\n\n## [1.2.3] - 2026-01-01\n\nSummary.\n\n### Highlights\n\n- One.\n\n---\n\n## [1.2.2]\n\nOld.\n",
         )
         .unwrap();
         assert_eq!(
             release_notes(root.path(), "v1.2.3").unwrap(),
-            "CLI notes.\n"
+            format!("Summary.\n\n### Highlights\n\n- One.\n\n{LINKS}")
         );
+    }
+
+    #[test]
+    fn a_release_needs_a_summary_and_highlights() {
+        let root = fixture();
+        for (section, missing_summary) in [
+            ("### Highlights\n\n- One.\n", true),
+            ("Summary.\n\n### Added\n- One.\n", false),
+            ("Summary.\n\n### Highlights\n\n### Added\n- One.\n", false),
+        ] {
+            fs::write(
+                root.path().join("CHANGELOG.md"),
+                format!("## [1.2.3] — 2026-01-02\n\n{section}"),
+            )
+            .unwrap();
+            let refused = validate(root.path(), "v1.2.3");
+            if missing_summary {
+                assert!(matches!(refused, Err(MetadataError::MissingSummary { .. })));
+            } else {
+                assert!(matches!(
+                    refused,
+                    Err(MetadataError::MissingHighlights { .. })
+                ));
+            }
+        }
     }
 
     #[test]
