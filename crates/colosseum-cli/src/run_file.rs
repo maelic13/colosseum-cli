@@ -99,26 +99,58 @@ pub fn replaced_run_file_lists() -> &'static [ReplacedRunFileList] {
 pub fn expand_arguments(
     arguments: impl IntoIterator<Item = OsString>,
 ) -> Result<Vec<OsString>, RunFileInvocationError> {
-    let (expanded, replaced) = expand_arguments_reporting(arguments)?;
+    let (expanded, replaced, left_out) = expand_arguments_reporting(arguments)?;
     for list in &replaced {
         eprintln!("warning: {}", list.message());
+    }
+    if let Some(left_out) = left_out {
+        eprintln!("note: {}", left_out.message());
     }
     let _ = REPLACED_LISTS.set(replaced);
     Ok(expanded)
 }
 
-/// [`expand_arguments`] without the side effects: the expanded arguments and
-/// the run-file lists the command line replaced.
+/// The run-file options a planning command left out, because they belong to
+/// playing the run it plans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOutOptions {
+    /// The planning command, as typed: `spsa plan`, `tournament plan` or
+    /// `gauntlet`.
+    pub command: String,
+    /// The options' long names, without the leading dashes, in run-file order.
+    pub options: Vec<String>,
+}
+
+impl LeftOutOptions {
+    #[must_use]
+    pub fn message(&self) -> String {
+        format!(
+            "{} takes from the run file only the options it uses; it leaves out {}",
+            self.command,
+            self.options.join(", ")
+        )
+    }
+}
+
+/// The expanded arguments, the run-file lists the command line replaced, and
+/// the run-file options a planning command left out.
+pub type Expansion = (
+    Vec<OsString>,
+    Vec<ReplacedRunFileList>,
+    Option<LeftOutOptions>,
+);
+
+/// [`expand_arguments`] without the side effects.
 pub fn expand_arguments_reporting(
     arguments: impl IntoIterator<Item = OsString>,
-) -> Result<(Vec<OsString>, Vec<ReplacedRunFileList>), RunFileInvocationError> {
+) -> Result<Expansion, RunFileInvocationError> {
     let original = arguments.into_iter().collect::<Vec<_>>();
     let Some(executable) = original.first().cloned() else {
-        return Ok((original, Vec::new()));
+        return Ok((original, Vec::new(), None));
     };
     let scan = scan_controls(&original[1..])?;
     let Some(run_file) = scan.run_file else {
-        return Ok((original, Vec::new()));
+        return Ok((original, Vec::new(), None));
     };
 
     let current_directory =
@@ -167,9 +199,23 @@ pub fn expand_arguments_reporting(
 
     let explicit_command = has_explicit_command(&original[1..]);
     let mut expanded = vec![executable];
+    let mut left_out = None;
     if explicit_command {
+        let plan = planning_command(&original[1..]);
         expanded.extend(original.into_iter().skip(1));
-        emit_options(&resolved, &mut expanded)?;
+        let skipped = emit_options(
+            &resolved,
+            &mut expanded,
+            plan.as_ref().map(|(_, accepted)| accepted),
+        )?;
+        if let Some((command, _)) = plan
+            && !skipped.is_empty()
+        {
+            left_out = Some(LeftOutOptions {
+                command,
+                options: skipped,
+            });
+        }
     } else {
         let command = command_tokens(resolved.value())?;
         if command.is_empty() {
@@ -181,10 +227,43 @@ pub fn expand_arguments_reporting(
                 .into_iter()
                 .map(OsString::from),
         );
-        emit_options(&resolved, &mut expanded)?;
+        emit_options(&resolved, &mut expanded, None)?;
         expanded.extend(original.into_iter().skip(1));
     }
-    Ok((expanded, replaced))
+    Ok((expanded, replaced, left_out))
+}
+
+/// The commands that plan a run rather than play it. Each takes from a run
+/// file only the options it has, so the run file of the tune or tournament
+/// it plans serves it unchanged: the clocks, engines and placement are left
+/// out, and what the plan reads cannot drift from what the run will use.
+const PLANNING_COMMANDS: &[&[&str]] = &[&["spsa", "plan"], &["tournament", "plan"], &["gauntlet"]];
+
+/// The planning command the command line names, as typed, with every long
+/// option it accepts; `None` for any other command.
+fn planning_command(arguments: &[OsString]) -> Option<(String, BTreeSet<String>)> {
+    let words = command_words(arguments);
+    let path = PLANNING_COMMANDS
+        .iter()
+        .find(|path| words.starts_with(path))?;
+    let root = crate::command_spec();
+    let mut accepted = root
+        .get_arguments()
+        .filter(|argument| argument.is_global_set())
+        .filter_map(clap::Arg::get_long)
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    let mut command = &root;
+    for name in path.iter() {
+        command = command.find_subcommand(name)?;
+    }
+    accepted.extend(
+        command
+            .get_arguments()
+            .filter_map(clap::Arg::get_long)
+            .map(str::to_owned),
+    );
+    Some((path.join(" "), accepted))
 }
 
 /// The run file's entries a command-line list no longer names. An entry of
@@ -395,17 +474,25 @@ fn positionals(value: &Value) -> Result<Vec<String>, RunFileInvocationError> {
     }
 }
 
+/// Append the run file's options as arguments: all of them, or with
+/// `accepted` only those it names. Returns the options left out.
 fn emit_options(
     resolved: &crate::ResolvedConfig,
     output: &mut Vec<OsString>,
-) -> Result<(), RunFileInvocationError> {
+    accepted: Option<&BTreeSet<String>>,
+) -> Result<Vec<String>, RunFileInvocationError> {
     let Some(options) = resolved.value().get("options") else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let options = options
         .as_object()
         .ok_or(RunFileInvocationError::InvalidOptions)?;
+    let mut left_out = Vec::new();
     for (name, value) in options {
+        if accepted.is_some_and(|accepted| !accepted.contains(name)) {
+            left_out.push(name.clone());
+            continue;
+        }
         let flag = format!("--{name}");
         match value {
             Value::Bool(true) => output.push(OsString::from(flag)),
@@ -427,7 +514,7 @@ fn emit_options(
             }
         }
     }
-    Ok(())
+    Ok(left_out)
 }
 
 fn option_scalar(
@@ -479,28 +566,73 @@ fn explicit_long_names(arguments: &[OsString]) -> BTreeSet<String> {
         .collect()
 }
 
+/// The top-level commands a command line or run file may name.
+const COMMANDS: &[&str] = &[
+    "book",
+    "calibrate",
+    "capabilities",
+    "engine",
+    "gauntlet",
+    "match",
+    "nps",
+    "self-test",
+    "sprt",
+    "spsa",
+    "stats",
+    "status",
+    "suite",
+    "tournament",
+];
+
+/// The command line's words from its command on: the first word that names
+/// a command, then the words after it. A word that is an option's value
+/// (`--format gauntlet`) is neither, so a value that happens to spell a
+/// command never turns into one.
+fn command_words(arguments: &[OsString]) -> Vec<&str> {
+    let takes_value = value_options();
+    let mut words = Vec::new();
+    let mut value_next = false;
+    for argument in arguments.iter().filter_map(|argument| argument.to_str()) {
+        if let Some(flag) = argument.strip_prefix("--") {
+            value_next = !flag.contains('=') && takes_value.contains(flag);
+            continue;
+        }
+        if argument.starts_with('-') {
+            value_next = false;
+            continue;
+        }
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if words.is_empty() && !COMMANDS.contains(&argument) {
+            continue;
+        }
+        words.push(argument);
+    }
+    words
+}
+
+/// Every long option, anywhere in the command tree, that takes a value.
+fn value_options() -> BTreeSet<String> {
+    fn collect(command: &clap::Command, into: &mut BTreeSet<String>) {
+        for argument in command.get_arguments() {
+            if argument.get_action().takes_values()
+                && let Some(long) = argument.get_long()
+            {
+                into.insert(long.to_owned());
+            }
+        }
+        for subcommand in command.get_subcommands() {
+            collect(subcommand, into);
+        }
+    }
+    let mut options = BTreeSet::new();
+    collect(&crate::command_spec(), &mut options);
+    options
+}
+
 fn has_explicit_command(arguments: &[OsString]) -> bool {
-    const COMMANDS: &[&str] = &[
-        "book",
-        "calibrate",
-        "capabilities",
-        "engine",
-        "gauntlet",
-        "match",
-        "nps",
-        "self-test",
-        "sprt",
-        "spsa",
-        "stats",
-        "status",
-        "suite",
-        "tournament",
-    ];
-    arguments.iter().any(|argument| {
-        argument
-            .to_str()
-            .is_some_and(|argument| COMMANDS.contains(&argument))
-    })
+    !command_words(arguments).is_empty()
 }
 
 fn option_pointer(name: &str) -> String {
@@ -668,7 +800,7 @@ mod tests {
         // A scalar the command line replaces is an ordinary override.
         assert!(replaced_lists(root.path(), &["--games", "8"]).is_empty());
         // Without a run file there is nothing to replace.
-        let (_, replaced) =
+        let (_, replaced, _) =
             expand_arguments_reporting([OsString::from("colosseum-cli"), OsString::from("match")])
                 .unwrap();
         assert!(replaced.is_empty());
@@ -781,6 +913,77 @@ mod tests {
             "{text:?}"
         );
         assert!(text.windows(2).any(|pair| pair == ["--iterations", "10"]));
+    }
+
+    #[test]
+    fn only_a_planning_command_takes_a_subset_of_the_run_files_options() {
+        let words = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
+        let (command, accepted) = planning_command(&words(&[
+            "--run-file",
+            "tune.toml",
+            "spsa",
+            "plan",
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(command, "spsa plan");
+        for option in [
+            "tune",
+            "r-end",
+            "iterations",
+            "games-per-iteration",
+            "concurrency",
+            "overlap",
+            "json",
+            "run-file",
+        ] {
+            assert!(accepted.contains(option), "{option}: {accepted:?}");
+        }
+        for option in ["base-ms", "option", "placement", "seed"] {
+            assert!(!accepted.contains(option), "{option}: {accepted:?}");
+        }
+        assert_eq!(
+            planning_command(&words(&["gauntlet", "--engine", "a"]))
+                .unwrap()
+                .0,
+            "gauntlet"
+        );
+        assert!(planning_command(&words(&["spsa", "engine", "--tune", "t.toml"])).is_none());
+        assert!(planning_command(&words(&["tournament", "run", "--engine", "a"])).is_none());
+        // A tournament run in the gauntlet format plays; it plans nothing.
+        let gauntlet_run = words(&[
+            "--run-file",
+            "g.toml",
+            "tournament",
+            "run",
+            "--format",
+            "gauntlet",
+        ]);
+        assert!(planning_command(&gauntlet_run).is_none());
+        assert!(has_explicit_command(&gauntlet_run));
+        // An option's value that spells a command names none.
+        let value_only = words(&[
+            "--run-file",
+            "g.toml",
+            "--format",
+            "gauntlet",
+            "--seed",
+            "7",
+        ]);
+        assert!(!has_explicit_command(&value_only));
+        assert!(planning_command(&value_only).is_none());
+        assert_eq!(
+            planning_command(&words(&[
+                "--json",
+                "tournament",
+                "plan",
+                "--format",
+                "gauntlet"
+            ]))
+            .unwrap()
+            .0,
+            "tournament plan"
+        );
     }
 
     #[test]

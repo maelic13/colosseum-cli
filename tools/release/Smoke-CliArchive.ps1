@@ -91,9 +91,18 @@ try {
         return ($stdout -join [Environment]::NewLine)
     }
 
-    $reported = Invoke-Cli -Arguments @("--version") -Label "version"
-    if ($reported.Trim() -ne "colosseum-cli $Version") {
-        throw "version mismatch: expected 'colosseum-cli $Version', got '$($reported.Trim())'"
+    # The version, then the commit the archive was built from, and "dirty"
+    # when its sources differed from that commit. A release is built on CI
+    # from a checked-out commit, so there the commit must be present and
+    # clean.
+    $reported = (Invoke-Cli -Arguments @("--version") -Label "version").Trim()
+    $versionPattern = "^colosseum-cli $([regex]::Escape($Version))( \(([0-9a-f]{40})(, dirty)?\))?$"
+    $versionMatch = [regex]::Match($reported, $versionPattern)
+    if (-not $versionMatch.Success) {
+        throw "version mismatch: expected 'colosseum-cli $Version' and its commit, got '$reported'"
+    }
+    if ($env:GITHUB_ACTIONS -eq "true" -and (-not $versionMatch.Groups[2].Success -or $versionMatch.Groups[3].Success)) {
+        throw "a CI build must name the clean commit it was built from, got '$reported'"
     }
     $help = Invoke-Cli -Arguments @("--help") -Label "help"
     if ($help -notmatch "A headless harness for inspecting, testing and comparing ordinary UCI chess-engine executables") {

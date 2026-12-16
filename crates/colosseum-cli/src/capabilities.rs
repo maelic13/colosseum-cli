@@ -9,6 +9,8 @@ use colosseum_engine::{
 };
 use serde::Serialize;
 
+use crate::build_info::BuildIdentity;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProbeStatus {
@@ -46,6 +48,9 @@ impl<T> Probe<T> {
 #[derive(Debug, Serialize)]
 pub struct CapabilitiesReport {
     pub schema_version: u32,
+    /// This binary: its version, and the commit it was built from when the
+    /// build could read it.
+    pub build: BuildIdentity,
     pub platform: &'static str,
     pub architecture: &'static str,
     pub topology: Probe<CpuTopology>,
@@ -80,6 +85,7 @@ pub fn probe() -> CapabilitiesReport {
 
     CapabilitiesReport {
         schema_version: 2,
+        build: BuildIdentity::current(),
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         topology,
@@ -106,6 +112,7 @@ pub fn render_text(report: &CapabilitiesReport) -> String {
         out.push_str(&text);
         out.push('\n');
     };
+    line(format!("build: colosseum-cli {}", report.build.text()));
     line(format!(
         "platform: {} ({})",
         report.platform, report.architecture
@@ -234,13 +241,14 @@ mod tests {
     use super::*;
 
     /// Every heading a reader scans for, on every host.
-    const HEADINGS: [&str; 6] = [
+    const HEADINGS: [&str; 7] = [
         "platform:",
         "topology:",
         "allowed logical CPUs:",
         "core class / NUMA:",
         "last-level cache domains:",
         "hard affinity:",
+        "build: colosseum-cli ",
     ];
 
     fn unavailable_report() -> CapabilitiesReport {
@@ -248,6 +256,7 @@ mod tests {
         // no class, node or cache evidence at all.
         CapabilitiesReport {
             schema_version: 2,
+            build: BuildIdentity::current(),
             platform: "macos",
             architecture: "aarch64",
             topology: Probe::available(CpuTopology {
@@ -292,6 +301,7 @@ mod tests {
         let report = probe();
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["schema_version"], 2);
+        assert_eq!(value["build"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(value["platform"], std::env::consts::OS);
         assert!(value["hard_affinity"]["level"].is_string());
     }

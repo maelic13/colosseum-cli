@@ -28,7 +28,7 @@ use crate::composition::durable::{
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
     fault_allowance_text, fault_counts_text, match_engine_overrides_requested, paired_game_entry,
-    print_json, print_output, publish_progress, with_header_tags,
+    preview_run_directory, print_json, print_output, publish_progress, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -252,6 +252,11 @@ pub(crate) async fn run_sprt(
                 wave_shape: None,
                 overlap_shape: None,
                 rail_warnings: None,
+                run_directory: preview_run_directory(
+                    command.run_directory.as_deref(),
+                    &resolved,
+                    command.restart,
+                ),
             },
             machine,
         );

@@ -16,15 +16,37 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
+/// `--version` is the package version, then the commit the binary was built
+/// from, and `dirty` when its sources differed from it: what identifies a
+/// build checked before a release. `capabilities` and the run record carry
+/// the same.
 #[test]
-fn version_reports_cli_package_version() {
+fn version_reports_cli_package_version_and_its_commit() {
     let output = cli().arg("--version").output().unwrap();
     assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(
-        String::from_utf8(output.stdout).unwrap().trim(),
-        format!("colosseum-cli {}", env!("CARGO_PKG_VERSION"))
+        text.trim(),
+        format!("colosseum-cli {}", env!("COLOSSEUM_BUILD_VERSION_TEXT"))
+    );
+    assert!(
+        text.starts_with(&format!("colosseum-cli {}", env!("CARGO_PKG_VERSION"))),
+        "{text}"
     );
     assert!(output.stderr.is_empty());
+
+    let capabilities = cli().args(["capabilities", "--json"]).output().unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&capabilities.stdout).unwrap();
+    let build = &value["report"]["build"];
+    assert_eq!(build["version"], env!("CARGO_PKG_VERSION"), "{value}");
+    let revision = env!("COLOSSEUM_BUILD_REVISION");
+    if revision.is_empty() {
+        assert!(build.get("revision").is_none(), "{value}");
+    } else {
+        assert_eq!(build["revision"], revision);
+        assert!(text.contains(revision), "{text}");
+        assert!(build["dirty"].is_boolean(), "{value}");
+    }
 }
 
 #[test]

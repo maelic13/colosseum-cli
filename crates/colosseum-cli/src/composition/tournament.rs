@@ -23,8 +23,8 @@ use crate::composition::durable::{
 };
 use crate::composition::shared::{
     BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
-    parse_indexed_values, print_json, print_output, publish_progress, resolve_time_control,
-    validate_ponder, with_header_tags,
+    parse_indexed_values, preview_run_directory, print_json, print_output, publish_progress,
+    resolve_time_control, validate_ponder, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
@@ -377,6 +377,11 @@ pub(crate) async fn run_tournament_command(
                 wave_shape: None,
                 overlap_shape: None,
                 rail_warnings: None,
+                run_directory: preview_run_directory(
+                    command.run_directory.as_deref(),
+                    &resolved,
+                    command.restart,
+                ),
             },
             machine,
         );

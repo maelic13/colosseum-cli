@@ -5,6 +5,22 @@ explicit path, the CLI allocates a collision-safe directory beneath
 `./colosseum-runs`. A supplied `--dir` is stable: an existing directory means
 resume, and its stored configuration hash must match exactly.
 
+A changed configuration is refused, and the refusal names every field that
+differs, with its stored and requested values:
+
+```text
+configuration error: run configuration mismatch in run: stored 660c73bf…, requested d67792c2…; 2 fields differ: /engine_a/options/Hash (stored absent, requested {"kind":"string","value":"32"}), /games (stored 2, requested 4); the run is refused: …
+```
+
+`--dry-run` with `--dir` says the same before anything runs. Its
+`run_directory` value (also printed as a line on standard error without
+`--json`) gives the `outcome`: `start` (no directory yet), `resume`,
+`restart` (with `--restart`), `refused`, and for a durable `nps` read
+`extend` or `report`. A `reason` says why; `status` is the stored run's
+status when its configuration is this one, and `differences` lists each
+changed field as a JSON Pointer with its `stored` and `requested` value. A
+completed run is refused; `--restart` archives it and starts afresh.
+
 Selecting restart never deletes or overwrites an earlier attempt. The complete
 old directory is renamed to a unique adjacent `.archive-…` path before a fresh
 directory is initialized. Logs are opened append-only; resume does not

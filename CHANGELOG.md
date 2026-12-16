@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-16
+
+More to measure, and nothing decided for you: `nps` A/B reads that resume
+and extend, the load on the game CPUs measured in every run, SPSA tunes
+that keep every slot busy and `spsa read` for their gradient figures,
+clocks with moves per period, and the commit every build came from. Games
+change where an engine was sent something wrong before (the opponent's
+increment, an EPD book's move counters) and where a multi-thread engine
+shared a core with its own threads. An interrupted run that 0.5.0 started
+from an EPD book, with a multi-thread engine under `--placement auto` or
+with an `sprt` preset is refused on resume, and the refusal names what
+changed.
+
 ### Added
 - **Durable, extendable NPS reads.** `nps --dir <DIR>` keeps an A/B read in a
   run directory: every search in `searches.jsonl`, a checkpoint, the figures
@@ -105,6 +118,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   next search. A side on a fixed time per move, nodes or depth has no
   clock and no `c`. The comment form is `colosseum-move-comment/4` in the
   run record
+- `spsa plan`, `tournament plan` and `gauntlet` read the run file of the
+  run they plan: each takes the options it has and leaves out, naming them
+  on standard error, those that only playing the run uses, where an option
+  such as `base-ms` stopped it. A plan made from a tune's own run file
+  describes that tune. See [docs/cli/run-files.md](docs/cli/run-files.md)
+- A resume refused for a changed configuration names every field that
+  differs, as a JSON Pointer with its stored and requested value, where it
+  named only the two hashes. `--dry-run` with `--dir` says what the
+  directory would do before anything runs: `start`, `resume`, `restart`,
+  `refused` (with the reason and the differing fields) or, for a durable
+  `nps` read, `extend` or `report`, in the `run_directory` value of the
+  dry run's output. See
+  [docs/cli/run-directories.md](docs/cli/run-directories.md)
+- `--version` names the commit the binary was built from, and `dirty` when
+  its sources differed from that commit: `colosseum-cli 0.6.0 (<commit>)`.
+  `capabilities` reports the same under `build`, and every run record keeps
+  it as `product_revision` and `product_dirty`; a run resumed by a different
+  build gets a `build-changed` anomaly naming both builds. A build made
+  without git (from a source archive) prints the version alone
 - Release archives for Linux on Arm (`linux-arm64`) and macOS on Intel
   (`macos-x64`), beside the Windows x64 and Arm, Linux x64 and macOS Apple
   Silicon ones. Every archive is now checked before release with a short

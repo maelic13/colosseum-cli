@@ -177,8 +177,9 @@ const VOLATILE_KEYS: &[&str] = &[
 
 /// Keys present only sometimes, left out: a speed once a move took measurable
 /// time, the engine process's own figures, read on x86-64 Windows only, the
-/// searches a busy host held up, counted only when there were any, and a
-/// game's host load, present once a sampling interval closed during it.
+/// searches a busy host held up, counted only when there were any, a
+/// game's host load, present once a sampling interval closed during it, and
+/// the commit the CLI was built from, present when the build could read it.
 const OPTIONAL_KEYS: &[&str] = &[
     "nodes_per_second",
     "outside_share_max",
@@ -187,6 +188,8 @@ const OPTIONAL_KEYS: &[&str] = &[
     "page_faults",
     "held_over_10ms",
     "held_over_25ms",
+    "product_revision",
+    "product_dirty",
 ];
 
 /// Progress fields whose values are rates or forecasts.

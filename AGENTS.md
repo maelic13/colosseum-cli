@@ -2,9 +2,10 @@
 
 Read this file, [`CLAUDE.md`](CLAUDE.md), [`PLAN.md`](PLAN.md), and
 [`GUIDE.md`](GUIDE.md) before implementation work. `CLAUDE.md` describes the
-existing application and conventions; `PLAN.md`, the requests plan, is the
-binding CLI specification and the source of every numbered step; `GUIDE.md`
-is its ordered tracker, its board generated from `PLAN.md`. The desktop
+existing application and conventions; `PLAN.md`, the requests plan, holds
+the CLI's binding policy, architecture and testing requirements and every
+open numbered step; `GUIDE.md` is the board of its open steps, generated
+from `PLAN.md`. The desktop
 application's programme is the separate pair [`PLAN_GUI.md`](PLAN_GUI.md)
 and [`GUIDE_GUI.md`](GUIDE_GUI.md), with lettered steps; read them for work
 on it.
@@ -14,7 +15,8 @@ on it.
 - Implement steps in their plan's order of work (the board's Now first).
   Do not skip a step's exit criterion.
 - The evidence of completed work lives under `docs/architecture/` (exit
-  documents, ADRs, the Phase 0–9, Phase 10 and requests records). Do not
+  documents, ADRs, the Phase 0–9, Phase 10, requests and release records,
+  and the specification record of every command as first built). Do not
   re-derive or re-litigate what they record; extend them when a step adds
   evidence.
 - The CLI measures and reports; a project applies its own thresholds
@@ -145,12 +147,17 @@ consistency validation; they do not require rerunning unchanged Rust tests.
 
 ## Documentation ownership
 
-- `PLAN.md` and `GUIDE.md`: the requests plan — the binding
-  specification and the numbered steps — and its tracker. `PLAN_GUI.md`
-  and `GUIDE_GUI.md`: the desktop application's programme and its tracker,
-  with lettered steps. All four are maintainer-facing. A plan carries its
-  specification and open work; finished work is summarised in a `— CLOSED`
-  group, which the board shows, and recorded under `docs/architecture/`.
+- `PLAN.md` and `GUIDE.md`: the requests plan — the binding policy,
+  architecture and testing requirements and the open numbered steps — and
+  the board of its open steps. `PLAN_GUI.md` and `GUIDE_GUI.md`: the
+  desktop application's programme and its tracker, with lettered steps.
+  All four are maintainer-facing. A plan carries open work only: finished
+  work is summarised in a `— CLOSED` group, which the board shows, and a
+  finished step's text moves to its release's record under
+  `docs/architecture/` when the release is prepared
+  (`cli-0.6.0-record.md` holds steps 1–22). The command specifications the
+  CLI was built against are `docs/architecture/specification.md`; each
+  command's current contract is its page in `docs/cli/`.
 - Each guide's board is generated from its plan by `python
   tools/guide_board.py`; never edit it by hand, and run `python
   tools/guide_board.py --check`, which CI runs too, rather than reading

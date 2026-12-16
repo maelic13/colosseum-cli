@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::RunDirectory;
+use crate::build_info::BuildIdentity;
 use crate::host_load::{HostLoadReport, HostLoadRun};
 use crate::progress::ProgressBlock;
 use crate::run_writer::RunWriter;
@@ -106,6 +107,13 @@ pub struct RunRecord {
     pub schema_version: u64,
     pub stats_version: u32,
     pub product_version: String,
+    /// The commit the build that started the run came from, and whether its
+    /// sources differed from it; absent for a build that could not read
+    /// them, and in runs an earlier release started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_dirty: Option<bool>,
     pub command: String,
     pub config_sha256: String,
     pub status: RunStatus,
@@ -134,10 +142,13 @@ pub struct RunRecord {
 impl RunRecord {
     fn new(directory: &RunDirectory, command: &str) -> Self {
         let now = unix_ms();
+        let build = BuildIdentity::current();
         Self {
             schema_version: RUN_RECORD_SCHEMA_VERSION,
             stats_version: colosseum_core::STATS_VERSION,
-            product_version: env!("CARGO_PKG_VERSION").into(),
+            product_version: build.version,
+            product_revision: build.revision,
+            product_dirty: build.dirty,
             command: command.into(),
             config_sha256: directory.config_sha256().into(),
             status: RunStatus::Running,
@@ -251,6 +262,22 @@ impl RunRecorder {
                 message: "workflow resumed from its durable run directory".into(),
             }
         });
+        let started_by = BuildIdentity {
+            version: record.product_version.clone(),
+            revision: record.product_revision.clone(),
+            dirty: record.product_dirty,
+        };
+        let build = BuildIdentity::current();
+        if started_by != build {
+            record.anomalies.push(Anomaly {
+                code: "build-changed".into(),
+                message: format!(
+                    "resumed by colosseum-cli {}; the run was started by colosseum-cli {}",
+                    build.text(),
+                    started_by.text()
+                ),
+            });
+        }
         let mut recorder = Self {
             path,
             record,
@@ -598,6 +625,65 @@ mod tests {
         let record = RunRecord::read(&run.paths().root).unwrap();
         assert_eq!(record.schema_version, RUN_RECORD_SCHEMA_VERSION);
         assert_eq!(record.results, Some(json!({"by_colour": []})));
+    }
+
+    /// The record names the build that started the run, and a resume by
+    /// another build says so, so a run's games can be traced to the binaries
+    /// that played them.
+    #[test]
+    fn a_record_names_its_build_and_a_resume_by_another_build_is_noted() {
+        let root = tempfile::tempdir().unwrap();
+        let run = RunDirectory::create_unique(root.path(), "match", &config(root.path()))
+            .unwrap()
+            .directory;
+        RunRecorder::begin(&run, "match")
+            .unwrap()
+            .finish(RunStatus::Cancelled)
+            .unwrap();
+        let build = BuildIdentity::current();
+        let record = RunRecord::read(&run.paths().root).unwrap();
+        assert_eq!(record.product_version, build.version);
+        assert_eq!(record.product_revision, build.revision);
+        assert_eq!(record.product_dirty, build.dirty);
+
+        // The same build resumes without a note.
+        RunRecorder::resume(&run)
+            .unwrap()
+            .finish(RunStatus::Cancelled)
+            .unwrap();
+        let record = RunRecord::read(&run.paths().root).unwrap();
+        assert!(
+            !record
+                .anomalies
+                .iter()
+                .any(|anomaly| anomaly.code == "build-changed")
+        );
+
+        // A run an earlier release started, which recorded no commit.
+        let path = run.paths().root.join("run-record.json");
+        let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        value["product_version"] = json!("0.5.0");
+        value.as_object_mut().unwrap().remove("product_revision");
+        value.as_object_mut().unwrap().remove("product_dirty");
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        RunRecorder::resume(&run)
+            .unwrap()
+            .finish(RunStatus::Cancelled)
+            .unwrap();
+        let record = RunRecord::read(&run.paths().root).unwrap();
+        assert_eq!(record.product_version, "0.5.0");
+        let note = record
+            .anomalies
+            .iter()
+            .find(|anomaly| anomaly.code == "build-changed")
+            .expect("a resume by another build is noted");
+        assert_eq!(
+            note.message,
+            format!(
+                "resumed by colosseum-cli {}; the run was started by colosseum-cli 0.5.0",
+                build.text()
+            )
+        );
     }
 
     #[test]

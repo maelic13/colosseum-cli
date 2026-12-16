@@ -2,7 +2,8 @@
 
 Run `colosseum-cli capabilities` to inspect this machine without launching an
 engine or creating a run directory. Add `--json` for one stable machine-readable
-document containing the topology, current-process restrictions, core class,
+document containing the build (`build`: version, commit and whether its
+sources differed from it), the topology, current-process restrictions, core class,
 NUMA and last-level cache metadata, affinity mechanism, limitations and
 unavailable reasons. Because this
 is a read-only probe, `--dry-run` is rejected as meaningless.

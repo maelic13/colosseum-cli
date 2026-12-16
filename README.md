@@ -45,17 +45,17 @@ colosseum-cli --version
 colosseum-cli self-test
 ```
 
-On Linux and macOS, run `./colosseum-cli` unless the directory is on your
-`PATH`. The archive also holds the licence and the complete guide for that
+`--version` also names the commit the executable was built from. On Linux
+and macOS, run `./colosseum-cli` unless the directory is on your `PATH`. The archive also holds the licence and the complete guide for that
 exact version, so it works offline.
 
 To check a download arrived intact, compare its SHA-256 with the digest GitHub
 shows beside that asset on the release page:
 
 ```text
-Get-FileHash colosseum-cli-0.5.0-windows-x64.zip
-sha256sum colosseum-cli-0.5.0-linux-x64.tar.gz
-shasum -a 256 colosseum-cli-0.5.0-macos-arm64.tar.gz
+Get-FileHash colosseum-cli-0.6.0-windows-x64.zip
+sha256sum colosseum-cli-0.6.0-linux-x64.tar.gz
+shasum -a 256 colosseum-cli-0.6.0-macos-arm64.tar.gz
 ```
 
 The three lines are Windows, Linux and macOS respectively. If you pin a version
@@ -99,7 +99,7 @@ it.
 | `spsa` | Tune numeric UCI options, with history, status and seeding from an earlier tune |
 | `tournament`, `gauntlet` | Round robins and gauntlets with joint ratings and error bars |
 | `calibrate` | Check that an engine against itself scores even under your conditions |
-| `nps` | Measure search speed at a fixed node count, and how it scales with threads |
+| `nps` | Measure search speed at a fixed node count, in A/B reads that resume and extend, and how it scales with threads |
 | `suite` | Fixed-work searches over an EPD or FEN position set |
 | `book` | Inspect, verify, hash or slice an opening book |
 | `stats` | Recompute results from a run's games, or plan how many games a test needs |

@@ -88,7 +88,7 @@ signed off.
 
 | Situation | Action |
 |---|---|
-| A GUI behaviour differs from the CLI's for the same mechanism | The CLI's is the specification (`PLAN.md` §S5); never add a second implementation |
+| A GUI behaviour differs from the CLI's for the same mechanism | The CLI's is the specification (its `docs/cli/` page; `docs/architecture/specification.md` as first built); never add a second implementation |
 | The GUI needs something the CLI does not provide | It is a CLI extension through the G2 protocol, recorded in B's gap analysis — never game-playing, rating or chess logic in the desktop application |
 | Tempted to coordinate CPU placement across desktop tournaments | Placement is a CLI feature for gates and tunes; desktop tournaments run with it off |
 | A protocol event could block on a slow reader | Not allowed: bounded queue, state dropped first, a `gap` fact instead of blocking (G2) |
