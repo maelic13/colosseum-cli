@@ -105,6 +105,21 @@ When both the file and command line contain a command, the explicit command and
 its positionals are used; the file contributes only options. This makes a
 shared `[options]` file safe and lets engine paths remain ordinary CLI inputs.
 
+A planning command reads the run file of the run it plans: `spsa plan` takes
+a tune's run file, and `tournament plan` and `gauntlet` a tournament's. Each
+uses the options it has (`tune`, `r-end`, `iterations`, `games-per-iteration`,
+`concurrency`, `overlap` for `spsa plan`) and leaves out the rest, which
+belong to playing the run, naming them on standard error:
+
+```text
+colosseum-cli --run-file tune-run.toml spsa plan --seconds-per-game-low 7 --seconds-per-game-high 9
+note: spsa plan takes from the run file only the options it uses; it leaves out base-ms, increment-ms, option, placement
+```
+
+So the plan describes the tune the same file starts, and cannot drift from
+it. A run file that leaves `concurrency` to its default plans with the
+default, 1.
+
 ## Paths
 
 Engine, book, tune, run-directory, baseline and other documented filesystem

@@ -145,8 +145,12 @@ enum Command {
     UciStub(uci_stub::StubArgs),
 }
 
-#[tokio::main]
-pub async fn run() -> ExitCode {
+/// Read the invocation, then run it. Run files are expanded and the
+/// arguments parsed before the runtime starts, on the main thread's own
+/// stack: clap builds its whole command tree to parse, and inside the
+/// runtime that stack also holds [`execute`]'s future, the size of the
+/// largest command's.
+pub fn run() -> ExitCode {
     if let Err(error) = colosseum_uci::install_process_tree_guard() {
         eprintln!("infrastructure error: cannot install process-tree guard: {error}");
         return ExitCode::from(3);
@@ -158,7 +162,11 @@ pub async fn run() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let cli = Cli::parse_from(arguments);
+    execute(Cli::parse_from(arguments))
+}
+
+#[tokio::main]
+async fn execute(cli: Cli) -> ExitCode {
     let _run_file_controls = (&cli.run_file, &cli.unset_run_option);
     // One handle, one listener, one cancellation path for whichever durable
     // command this invocation turns out to be.

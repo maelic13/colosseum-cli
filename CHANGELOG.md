@@ -105,6 +105,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   next search. A side on a fixed time per move, nodes or depth has no
   clock and no `c`. The comment form is `colosseum-move-comment/4` in the
   run record
+- `spsa plan`, `tournament plan` and `gauntlet` read the run file of the
+  run they plan: each takes the options it has and leaves out, naming them
+  on standard error, those that only playing the run uses, where an option
+  such as `base-ms` stopped it. A plan made from a tune's own run file
+  describes that tune. See [docs/cli/run-files.md](docs/cli/run-files.md)
 - A resume refused for a changed configuration names every field that
   differs, as a JSON Pointer with its stored and requested value, where it
   named only the two hashes. `--dry-run` with `--dir` says what the

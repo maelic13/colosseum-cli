@@ -167,6 +167,10 @@ colosseum-cli spsa plan --tune tune.toml --r-end 0.002 \
   --concurrency 8 --compare-iterations 2500 --compare-iterations 10000
 ```
 
+Given the tune's own run file (`--run-file`), `spsa plan` takes its tune,
+gain, horizon, games per iteration, concurrency and overlap from it and leaves
+out the options that only playing the tune uses ([run files](run-files.md)).
+
 `spsa plan` is offline. It validates the tune-file invariants, reports total
 iterations/games/pairs and durable checkpoint publications, what the overlap
 keeps in flight at `--concurrency` (`--overlap`, by default the one a tune of
