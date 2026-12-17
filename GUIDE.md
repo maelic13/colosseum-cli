@@ -21,6 +21,8 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [ ] **25** A loaded NPS read, and process CPU time — **R2, then I2**
 - [ ] **26** Engine processes at a raised priority — **R2**
 - [ ] **27** A warning when an engine's threads outnumber its CPUs — **I1**
+- [ ] **28** A bestmove sent while pondering — **I1**
+- [ ] **29** How soon a ponderhit came after `go ponder` — **I1**
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from
