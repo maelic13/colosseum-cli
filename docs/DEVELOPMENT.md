@@ -206,7 +206,8 @@ cargo xtask release-check v0.6.0
 
 `release-check` validates the tag's shape, that the manifest carries exactly
 that version and that the changelog has a dated section for it
-(`## [X.Y.Z] — YYYY-MM-DD`), then checks the generated command reference
+(`## [X.Y.Z] — YYYY-MM-DD`) that opens with a summary and a `### Highlights`
+list, then checks the generated command reference
 against the parser and the working tree for whitespace damage.
 
 The desktop application is released from its own repository,
@@ -286,8 +287,10 @@ permanent release branches.
 The workflow validates first, builds, packages and smokes every archive
 read-only, verifies the exact archive list by name and count, and only then
 one job with write permission publishes the GitHub Release, titled
-"Colosseum CLI X.Y.Z" (the tag alone carries the `v`), with the notes taken
-from the changelog section. Nothing exists on GitHub until every cell
+"Colosseum CLI X.Y.Z" (the tag alone carries the `v`). Its notes are the
+changelog section's summary and highlights alone, each paragraph and list
+item joined into one line (GitHub breaks a release's notes at every newline),
+with links to the whole changelog and the guide at the tag. Nothing exists on GitHub until every cell
 has passed. Checksums are generated and re-checked between jobs but are not
 published as an asset: the per-asset digests GitHub records are what to
 compare a download against. It builds Windows, Linux and macOS archives for
@@ -303,6 +306,8 @@ a recurring procedure in `PLAN.md` §S8.
    carry the changes being released), `crates/colosseum-cli/Cargo.toml` reads
    `X.Y.Z`, `Cargo.lock` agrees, and the changelog's `[Unreleased]` becomes
    `## [X.Y.Z] — YYYY-MM-DD`, with a fresh empty `[Unreleased]` above it. The
+   section opens with a short summary and a `### Highlights` list of the
+   basics, a line or two each, which is all the release page shows. The
    finished steps' text moves from `PLAN.md` to the release's record under
    `docs/architecture/`, so the plan keeps only open steps. `cargo xtask release-check vX.Y.Z` passes. The pull request is
    titled "Release X.Y.Z".
