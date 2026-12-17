@@ -1,6 +1,9 @@
 # Colosseum CLI changelog
 
-All notable changes to Colosseum CLI are documented here.
+All notable changes to Colosseum CLI are documented here. Each is added
+under `[Unreleased]` when it lands; a release dates that section. The section
+opens with a short summary and a `### Highlights` list of the basics: the
+release page shows those and links the rest, which is the whole section.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -8,16 +11,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.6.0] — 2026-12-16
 
-More to measure, and nothing decided for you: `nps` A/B reads that resume
-and extend, the load on the game CPUs measured in every run, SPSA tunes
-that keep every slot busy and `spsa read` for their gradient figures,
-clocks with moves per period, and the commit every build came from. Games
-change where an engine was sent something wrong before (the opponent's
-increment, an EPD book's move counters) and where a multi-thread engine
-shared a core with its own threads. An interrupted run that 0.5.0 started
-from an EPD book, with a multi-thread engine under `--placement auto` or
-with an `sprt` preset is refused on resume, and the refusal names what
-changed.
+SPSA tunes that keep every slot busy, more to measure, and nothing decided
+for you. Some games change, where an
+engine was sent something wrong before or shared a core with its own
+threads. A few runs interrupted under 0.5.0 are refused on resume, and the
+refusal says what changed.
+
+### Highlights
+- **SPSA tunes overlap their iterations**, so no slot waits for an
+  iteration's slowest game and a tune plays more games an hour. `spsa read`
+  reports whether a tune still has gradient.
+- **Speed reads that resume and extend**: `nps --dir` keeps an A/B read in
+  a run directory.
+- **The load on the game CPUs**, measured and recorded in every run;
+  `host-load` reads it without starting a run.
+- **Clocks with moves per period**, such as 40 moves in 10 seconds.
+- **Engines are sent the right clock and position**: the opponent's own
+  increment, and an EPD book's move counters.
+- **Multi-thread engines get one logical CPU per core** under `--placement
+  auto`.
+- **`--version` names the commit** it was built from, and there are archives
+  for Linux on Arm and macOS on Intel.
+- **`sprt --preset` is gone**: a test states its model, hypotheses and error
+  rates.
 
 ### Added
 - **Durable, extendable NPS reads.** `nps --dir <DIR>` keeps an A/B read in a

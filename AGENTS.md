@@ -182,5 +182,8 @@ consistency validation; they do not require rerunning unchanged Rust tests.
   argumentation.
 - `docs/DEVELOPMENT.md`: implemented build/test/release facts; update it when
   the workspace or release process actually changes, not merely when planned.
-- `CHANGELOG.md`: user-visible changes, `[Unreleased]` first; each release's
-  section is its release notes.
+- `CHANGELOG.md`: user-visible changes, `[Unreleased]` first. A release's
+  section opens with a short summary and a `### Highlights` list of the
+  basics, a line or two each; the release notes are those alone, with links
+  to the whole changelog and the guide at the tag (`colosseum-release notes`).
+  The release check refuses a section without both.
