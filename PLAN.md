@@ -592,6 +592,8 @@ row; a finished step leaves the table in the commit that finishes it.
 | 24 | — |
 | 25 | step 23 |
 | 26 | — |
+| 28 | — |
+| 29 | — |
 
 ### History — CLOSED
 
@@ -662,6 +664,33 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
   choice. **Exit:** the warning in the dry run, on the run's standard error
   and in its record, with a test each; none at or below the slot's CPUs,
   with `--placement off`, or with an explicit CPU list.
+- **28 A bestmove sent while pondering — `I1`.** Basilisk's request P1 in
+  the 0.6.0 adoption (2026-12-17): an engine that sends `bestmove` before
+  `ponderhit` or `stop` breaks the UCI protocol, and 0.6.0 hides it. The
+  runner keeps the early move silently, plays it on a hit with no time
+  charged, and drops it on a miss, so a broken ponder looks like a fast
+  one. By default each early bestmove is counted per engine in the game's
+  `games.jsonl` record, in `results.txt`, `result.json` and `stats`, and
+  logged in `run.log`, and the game's play is unchanged; old engines that
+  do this keep scoring as they do in 0.6.0. A flag makes it an engine
+  fault of kind `protocol` instead, with a forensic in `failed-games/`.
+  **Exit:** a fixture engine that answers early while pondering is counted
+  on a hit and on a miss, and with the flag loses the game with a
+  `protocol` fault and a forensic; an engine that waits for `ponderhit`
+  or `stop` counts none, and games without `--ponder` are unchanged.
+- **29 How soon a ponderhit came after `go ponder` — `I1`.** Basilisk's
+  request P2 in the 0.6.0 adoption (2026-12-17): its BAS-C10 time forfeit
+  came when the opponent answered at once, so `ponderhit` reached the engine
+  a moment after its own `go ponder`. Each ponderhit search keeps its gap
+  from the `go ponder` write to the `ponderhit` write, from the stamps the
+  runner already takes: each side's gaps in the game's `games.jsonl` record,
+  and per engine the number of ponderhits with the smallest and median gap
+  in `results.txt`, `result.json` and `stats`. A figure only: Basilisk also
+  asked for a count under a threshold it gives, which is refused (S3,
+  *Numbers, not verdicts*), since the stored gaps let a project count its
+  own. **Exit:** on a fixture engine whose opponent answers at once, the
+  gaps are recorded and the summary equals the one computed by hand from
+  `games.jsonl`; games without `--ponder` add no field.
 
 ### Deferred
 
