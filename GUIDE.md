@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 23** (`R2`, then `I2`): How many cores an engine kept busy.
+**Now: 25** (`R2`, then `I2`): A loaded NPS read.
 
 ## History — CLOSED
 
@@ -16,10 +16,10 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 
 ## Requests
 
-- [ ] **23** How many cores an engine kept busy — **R2, then I2**
-- [ ] **24** NPS reads with more than two arms — **I2**
-- [ ] **25** A loaded NPS read, and process CPU time — **R2, then I2**
-- [ ] **26** Engine processes at a raised priority — **R2**
+- [x] **23** How many cores an engine kept busy — REJECTED 2026-12-21
+- [x] **24** NPS reads with more than two arms — REJECTED 2026-12-21
+- [ ] **25** A loaded NPS read — **R2, then I2**
+- [x] **26** Engine processes at a raised priority — REJECTED 2026-12-21
 - [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [ ] **28** A bestmove sent while pondering — **I1**
 - [ ] **29** How soon a ponderhit came after `go ponder` — **I1**

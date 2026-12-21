@@ -595,10 +595,7 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 23 | — |
-| 24 | — |
-| 25 | step 23 |
-| 26 | — |
+| 25 | — |
 | 28 | — |
 | 29 | — |
 
@@ -615,51 +612,63 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 
 ### Requests
 
-- **23 How many cores an engine kept busy — `R2`, then `I2`.** Basilisk's
-  request C2 in the 0.6.0 adoption review (2026-12-16): for each engine in
-  each game, its process's CPU time over its own search time — how many
-  cores it kept busy — in `games.jsonl`, `stats` and the run's figures, at
-  least for engines running more than one thread. A figure, never a
-  threshold. Why: Rarog's RAR-M82 read four threads at 2.65 times one
-  thread with SMT siblings in the slot and 4.03 times without; since 0.6.0
-  `auto` keeps siblings out of a multi-thread slot, but nothing shows that
-  an engine used the cores it was given, and Basilisk's Lazy SMP work (its
-  D.2) reads exactly that with its own sampler. Today the per-search process
-  figures (`held_ns`, `kernel_ns`, `page_faults`) are read on x86-64 Windows
-  only; Linux (`/proc/<pid>/stat`) and macOS (`proc_pid_rusage`) need
-  readers. Open (`R2`): per search or per game, pondering searches, the
-  engine's child processes, and how a platform without a reader says so.
-  **Exit:** the figure on Windows, Linux and macOS, checked against a
-  fixture engine that keeps a known number of threads busy, with no
-  threshold anywhere.
-- **24 NPS reads with more than two arms — `I2`.** Basilisk's request C3a:
-  its rates script reads three engines on the same 200 positions at once
-  (Basilisk, Rarog and Manta). The durable read already stores its arms as a
-  list and its contrasts as pairs
-  ([`nps-cohort-reads.md`](docs/architecture/nps-cohort-reads.md)), so the
-  run-directory format holds them; open are the command line for k arms and
-  named contrasts, and the rotation for k arms. **Exit:** a three-arm read
-  that resumes and extends as a two-arm one does, each contrast's figures
-  equal to their hand-computed values on a fixture, and two-arm reads
-  unchanged.
-- **25 A loaded NPS read, and process CPU time — `R2`, then `I2`.**
-  Basilisk's request C3b: a read with many engines searching at once (its
-  memory items), timed by each engine process's CPU time; and that process
-  CPU time as a second figure of the one-engine read, so Basilisk's
-  `cohort_read.py`, which times an engine process's CPU from its first
-  counted `go` to its last `bestmove`, can retire under its own definition,
-  where `nps` times each search by the harness. Waits for step 23's process
-  readers. Open (`R2`): the loaded schedule, the placement of many engines,
-  and what each engine's figure means under load. **Exit:** both figures
-  on Windows, Linux and macOS, the harness-timed figures unchanged.
-- **26 Engine processes at a raised priority — `R2`.** Basilisk's request
-  C3c: its reads run their engines at High priority. Open: which commands
-  (NPS reads only, or games too), and each platform's mechanism and
-  permission — a Windows priority class, a negative nice value that Linux
-  grants only with a privilege, macOS. By Tier A1 a priority asked for and
-  not granted is an error, never a silent fallback; the priority is
-  recorded with the run. **Exit:** decided, then implemented with a test per
-  platform, or refused with its reason.
+The steps left are the ones a project will use. On 2026-12-21 the maintainer
+put every open step to Rarog's and Basilisk's sessions: the aim is that both
+can take their speed reads from `nps`, and a step neither needs is closed.
+For ordinary reads nothing is missing in the CLI: fixed-node reads of a
+positions file can replace each project's own `bench` read, which each
+qualifies and decides for itself. Step 25 is what Basilisk still lacks.
+
+- **23 How many cores an engine kept busy — `R2`, REJECTED 2026-12-21.**
+  Basilisk's request C2, withdrawn by Basilisk. The research found that the
+  figure counts busy logical CPUs, so it cannot show threads that share a
+  core, the case it was asked for. Four threads' speed over one thread's
+  shows that case and too few CPUs as well. The measurements are kept in
+  [`cpus-kept-busy.md`](docs/architecture/cpus-kept-busy.md).
+- **24 NPS reads with more than two arms — `I2`, REJECTED 2026-12-21.**
+  Basilisk's request C3a. Two reads, A against B and A against C, give both
+  contrasts at the same precision, and one read would save host time only.
+  Neither project needs it; Basilisk's last 21 reads had two arms each.
+- **25 A loaded NPS read — `R2`, then `I2`.** Basilisk's request C3b, as it
+  narrowed it on 2026-12-21: many one-thread engines search at once, so both
+  arms meet the memory traffic and shared cache of a full gate. It decides
+  Basilisk's memory items, and `nps` cannot do it today. Rarog has no use
+  for it.
+  - *The read:* two arms in `--state session`; N engines, each pinned to a
+    physical core of its own; each arm's cores run its builds in rotation,
+    and the arms swap cores every cycle. All engines start their first
+    counted search together. A limit says how many positions of the file
+    count; an engine that finishes them searches later ones, uncounted,
+    until every engine of the cycle has finished. The CLI keeps off the
+    measured cores where it can.
+  - *The clock:* each engine process's CPU time, read once before its first
+    counted `go` and once after its last `bestmove`. By wall time 13 of
+    Basilisk's 15 loaded reads fail its rule that cycles agree within 1%, by
+    CPU time none; that wall time includes its Python harness's latency.
+  - *Figures:* per engine and cycle the CPU-time rate, the wall-time rate
+    and CPU time over wall time; from the CPU-time rates the same build
+    medians, arm levels, intervals and cycle deviations as other reads. The
+    outside load per cycle is recorded already. The caller sets N, the CPU
+    list, nodes, options and cycles; a warm-up of 0 stays allowed.
+  - *Platform:* Windows x64, from process cycles, because the tick-based
+    `GetProcessTimes` is wrong on short searches
+    ([`cpus-kept-busy.md`](docs/architecture/cpus-kept-busy.md)). Elsewhere
+    a loaded read is refused with the reason until a project needs it.
+  - *Not in it:* CPU time in the ordinary one-engine read, more than one
+    thread per engine, child processes, more than two arms.
+  - *Open (`R2`):* the assignment of builds and arms to cores, with unequal
+    pools; what an interrupted cycle replays; the error of the cycle
+    counter's calibration, taken once over 20 ms, which must be small
+    against a 0.1% difference.
+
+  **Exit:** on fixture engines, the schedule, the common start, the counted
+  limit and every figure equal their hand-computed values, and a stopped
+  read resumes; a loaded null read of one real engine holds zero in its
+  interval by CPU time; ordinary reads are unchanged. Basilisk then
+  compares it with its own reader on the same pools.
+- **26 Engine processes at a raised priority — `R2`, REJECTED 2026-12-21.**
+  Basilisk's request C3c. Neither project has a reading that shows priority
+  changes a result. Reads pin their engines and record the outside load.
 - **27 A warning when an engine's threads outnumber its CPUs — `I1`, DONE
   2026-12-21.** Found in the 0.6.0 adoption review (2026-12-16): with `Threads=2` and the
   default one core per game, `--placement auto` gives each engine one
@@ -722,23 +731,17 @@ Not steps until reopened; each needs its own evidence first.
   and IRQ affinity, macOS advisory contract, WSL excluded). Reopens on a
   Linux or macOS placement report, or before CLI 1.0.0 —
   [record](docs/architecture/phase-10-record.md), item (r).
-- **10.9p** — Two games per physical core for `spsa` and `match` only, as
-  a measured experiment. Reopens only if overlapped SPSA (step 4) leaves a
-  margin worth it — [record](docs/architecture/phase-10-record.md), item (z).
-- **10.9g probes** — the 2,000-game 3+0.03 scramble probe and the 100 ms,
-  14-slot, 50,000-move outlier probe, maintainer-run, informative,
-  recorded in `docs/architecture/phase-10-record.md` when done.
-- **Asynchronous SPSA** (from Phase 10(x)): the next games start on free
-  slots with the current parameters and results are applied as they return;
-  it removes the iteration barrier at any mini-match size but updates on
-  slightly stale parameters and gives up the one-iteration-one-update
-  record, so it needs its own evidence that it reaches the same optimum for
-  less game budget. Overlapped iterations, the bounded form of the same
-  idea, came first: step 4 chose them (2026-12-15) and declined this form,
-  with its reasons, in
-  [`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md);
-  it reopens only on evidence that a fixed lag leaves slots idle or costs a
-  fit.
+- **Replicates of one binary in an NPS arm** — an explicit opt-in that takes
+  several copies of the same bytes, with the interval labelled "between
+  replicates of one binary, build variation not included"; today they are
+  refused. For two option settings of one binary, and for reproducible
+  builds. Reopens when a project plans such a read (Rarog, 2026-12-21).
+
+Closed on 2026-12-21, as no project has asked for them: 10.9p, two games per physical
+core, and the 10.9g probes
+([record](docs/architecture/phase-10-record.md)); and asynchronous SPSA, which
+[`spsa-overlap-decision.md`](docs/architecture/spsa-overlap-decision.md) had
+already declined.
 
 ### Recurring procedures
 
