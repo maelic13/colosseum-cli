@@ -66,6 +66,21 @@ change the requested fixed work. The flag, resolved engine options and final
 report all record the condition; use the flag rather than forwarding `Ponder`
 as a generic per-engine option.
 
+UCI lets a pondering engine send its `bestmove` only after `ponderhit` or
+`stop`. One that arrives before either was sent is an *early bestmove*. The
+game goes on as usual: if the opponent plays the predicted move, the early move
+is played and no time is charged for it, and otherwise it is dropped. Every one
+is counted for its engine, also when the game ends while the engine ponders,
+and the count is in the game's journal line, `results.txt`, `result.json`,
+[`stats`](stats.md#pondering) and `run.log`.
+
+`--fault-early-bestmove` makes it an engine fault of kind `protocol` instead:
+the engine loses the game at its first early bestmove, and `failed-games/`
+keeps the forensic. If the game ended while that engine was still pondering,
+the fault replaces the result, unless the game had already ended on another
+fault. The flag needs `--ponder` and is part of the run's configuration, so a
+run started without it does not resume with it.
+
 Clocked searches use the recorded `go-write-to-bestmove-arrival` model
 version 2. The charged interval begins as the `go` command is written and ends
 at the instant the complete `bestmove` line arrived on the engine's output

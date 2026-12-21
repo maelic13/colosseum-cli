@@ -113,6 +113,9 @@ pub struct EngineProcess {
     /// A `bestmove` sent during `go ponder`, kept for `ponderhit` or
     /// `stop_ponder`.
     ponder_early: Option<(String, Option<String>)>,
+    /// The last ponder search ended with a `bestmove` that nobody had asked
+    /// for, until the caller takes this.
+    early_bestmove: bool,
     /// Stamps of the last search, answered or not, until the caller takes them.
     last_timing: Option<SearchTiming>,
     /// When the game task last took a line from the reader thread.
@@ -204,6 +207,7 @@ impl EngineProcess {
             transcript: VecDeque::new(),
             stderr_tail,
             ponder_early: None,
+            early_bestmove: false,
             last_timing: None,
             cpu,
             last_consumed: Instant::now(),
@@ -388,6 +392,7 @@ impl EngineProcess {
         let go_ponder = format!("go ponder{}", go.strip_prefix("go").unwrap_or_default());
         self.send(&go_ponder).await?;
         self.ponder_early = None;
+        self.early_bestmove = false;
         Ok(())
     }
 
@@ -417,6 +422,31 @@ impl EngineProcess {
         std::future::pending::<()>().await;
     }
 
+    /// Whether the running ponder search has already sent its `bestmove`. Takes
+    /// only the lines that have arrived, so it never waits.
+    pub fn ponder_answered(&mut self) -> bool {
+        while self.ponder_early.is_none() {
+            match self.lines.try_recv() {
+                Ok(PipeEvent::Line(line)) => {
+                    self.record("<", &line.text);
+                    self.ponder_early = parse::parse_bestmove_ponder(line.text.trim());
+                }
+                Ok(PipeEvent::Overlong { bytes }) => {
+                    self.record("<", &format!("[{bytes}-byte line discarded]"));
+                }
+                Ok(PipeEvent::Eof | PipeEvent::Failed(_)) | Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    /// Whether the ponder search that [`Self::ponderhit`] or
+    /// [`Self::stop_ponder`] just ended had sent its `bestmove` before that
+    /// command. UCI lets a pondering engine answer only after one of the two.
+    pub fn take_early_bestmove(&mut self) -> bool {
+        std::mem::take(&mut self.early_bestmove)
+    }
+
     /// The predicted move was played: send `ponderhit` and await the move. The
     /// engine's time is charged from here.
     pub async fn ponderhit(
@@ -426,6 +456,7 @@ impl EngineProcess {
     ) -> Result<SearchOutput, UciError> {
         if let Some((best_move, ponder)) = self.ponder_early.take() {
             // It answered while pondering, so there was no round trip to time.
+            self.early_bestmove = true;
             self.last_timing = None;
             return Ok(SearchOutput {
                 best_move,
@@ -453,6 +484,11 @@ impl EngineProcess {
             )
             .await;
         self.mark_earlier_origin();
+        // The answer was already in the pipe, unread, when the command went.
+        self.early_bestmove = self
+            .last_timing
+            .and_then(|timing| timing.bestmove_arrived)
+            .is_some_and(|arrived| arrived < charged_from);
         result
     }
 
@@ -466,13 +502,16 @@ impl EngineProcess {
     /// The prediction missed: send `stop` and discard the answer.
     pub async fn stop_ponder(&mut self, deadline: Duration) -> Result<(), UciError> {
         if self.ponder_early.take().is_some() {
+            self.early_bestmove = true;
             return Ok(());
         }
+        let stopped = Instant::now();
         self.send("stop").await?;
         let until = Instant::now() + deadline;
         loop {
             let line = self.read_line_until(until, UciError::MoveTimeout).await?;
             if parse::parse_bestmove(line.text.trim()).is_some() {
+                self.early_bestmove = line.arrived < stopped;
                 return Ok(());
             }
         }
@@ -1220,6 +1259,54 @@ mod clock_tests {
             charged_elapsed(start, read_finished),
             Duration::from_millis(42)
         );
+    }
+}
+
+#[cfg(test)]
+mod ponder_tests {
+    use super::*;
+
+    /// A process whose output is one `bestmove`, stamped `arrived`.
+    async fn answering(arrived: Instant) -> EngineProcess {
+        #[cfg(windows)]
+        let (path, args) = ("cmd.exe", ["/D", "/C", "set /p line="].as_slice());
+        #[cfg(not(windows))]
+        let (path, args) = ("sh", ["-c", "read line"].as_slice());
+        let mut options = SpawnOptions::new(path);
+        options.args = args.iter().map(|&arg| arg.to_owned()).collect();
+        let mut engine = EngineProcess::spawn(options).await.unwrap();
+        let (sender, lines) = mpsc::unbounded_channel();
+        let text = "bestmove e2e4 ponder e7e5".to_owned();
+        sender
+            .send(PipeEvent::Line(ArrivedLine { text, arrived }))
+            .unwrap();
+        engine.lines = lines;
+        engine
+    }
+
+    /// Whether the answer was early is a matter of when it arrived, not of
+    /// whether the harness had read it when it sent the command.
+    #[tokio::test]
+    async fn a_bestmove_is_early_when_it_arrived_before_the_command() {
+        const DEADLINE: Duration = Duration::from_secs(60);
+        // (seconds from now, read before the command, early)
+        for (offset, read, early) in [(0, true, true), (0, false, true), (30, false, false)] {
+            let arrived = Instant::now() + Duration::from_secs(offset);
+            let case = format!("arrived in {offset} s, read before: {read}");
+
+            let mut engine = answering(arrived).await;
+            assert!(!read || engine.ponder_answered());
+            let output = engine.ponderhit(DEADLINE, |_| {}).await.unwrap();
+            assert_eq!(output.best_move, "e2e4", "{case}");
+            assert_eq!(output.elapsed.is_zero(), early, "{case}");
+            assert_eq!(engine.take_early_bestmove(), early, "hit, {case}");
+            assert!(!engine.take_early_bestmove(), "taken once");
+
+            let mut engine = answering(arrived).await;
+            assert!(!read || engine.ponder_answered());
+            engine.stop_ponder(DEADLINE).await.unwrap();
+            assert_eq!(engine.take_early_bestmove(), early, "miss, {case}");
+        }
     }
 }
 

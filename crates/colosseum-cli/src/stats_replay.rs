@@ -11,7 +11,8 @@ use crate::pgn_telemetry::{
     RunSides, SearchTelemetryReport, analyze_pgn, analyze_run_pgn, unavailable,
 };
 use crate::run_analysis::{
-    FaultReport, TerminationReport, TournamentAnalysis, TournamentInputs, analyse_directory,
+    EnginePondering, FaultReport, TerminationReport, TournamentAnalysis, TournamentInputs,
+    analyse_directory,
 };
 
 mod pgn;

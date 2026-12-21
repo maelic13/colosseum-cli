@@ -54,7 +54,7 @@ pub use round_trip::RoundTripMaxima;
 pub use runner::{
     CLOCK_MODEL_ID, CLOCK_MODEL_VERSION, ChargedElapsedSummary, ClockAccountingReport,
     EngineFaultKind, EngineGameSpec, GameFault, GamePhases, GameReport, GameSide, GameSpec,
-    KeptEngine, run_game, run_game_keeping,
+    KeptEngine, PonderReport, run_game, run_game_keeping,
 };
 #[cfg(feature = "runner")]
 pub use suite_input::{SuiteInputFormat, parse_suite_input};

@@ -84,6 +84,21 @@ kind, when it happened (`setup` when neither side searched, `play`
 otherwise) and how it was scored (`loss`, `draw`, `win` or `not scored`), and
 `time_losses` counts each engine's games lost on time, zeros included.
 
+## Pondering
+
+For a run directory played with `--ponder`, `pondering` gives per engine the
+`games` of the official sample that recorded it and `early_bestmoves`, the
+ponder searches that sent `bestmove` before `ponderhit` or `stop`:
+
+```text
+pondering:
+  candidate: 0 early bestmoves in 400 games
+  baseline: 12 early bestmoves in 400 games
+```
+
+A run without `--ponder` has no such field. Games journalled by a version that
+did not record it are not in `games`.
+
 ## Prospective experiment planning
 
 Planning is engine-free and requires the statistical assumptions on the

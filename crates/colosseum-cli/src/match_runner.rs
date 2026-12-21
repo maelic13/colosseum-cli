@@ -28,6 +28,7 @@ use thiserror::Error;
 use crate::cancellation::Cancellation;
 use crate::host_load::HostLoadRun;
 use crate::journal::GameRecord;
+use crate::run_analysis::EnginePondering;
 use colosseum_engine::host_load::LoadShare;
 
 mod execution;
@@ -166,6 +167,8 @@ mod tests {
             engine_b_time_control: ConfiguredTimeControl::default(),
             adjudication: AdjudicationConfig::default(),
             ponder: false,
+            fault_early_bestmove: false,
+            pondering: None,
             fault_policy: FaultPolicy::default(),
             faults: MatchFaultCounts::default(),
             execution: off_execution_plan(),
@@ -637,6 +640,7 @@ mod tests {
             engine_b_time_control: ConfiguredTimeControl::default(),
             adjudication: AdjudicationConfig::default(),
             ponder: false,
+            fault_early_bestmove: false,
             openings,
             synthetic_games: false,
             engines: None,
@@ -666,6 +670,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: OpeningAssignment {

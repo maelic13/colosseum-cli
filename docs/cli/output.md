@@ -136,8 +136,9 @@ candidate: 1,190,627 of 1,190,627 moves annotated (100.0%); depth 15.20 mean, 13
 baseline: 1,190,480 of 1,190,480 moves annotated (100.0%); depth 15.50 mean, 13 median; 174,757 nodes per move; 70.4 ms per move; 2.48M nodes per second
 ```
 
-They are followed by how the counted games ended and the faults and time
-losses, as [`stats`](stats.md) describes them; each search line also gives
+They are followed by how the counted games ended, the faults and time
+losses and, with `--ponder`, each engine's pondering, as
+[`stats`](stats.md) describes them; each search line also gives
 the depth without mate scores, and a side with a node budget gets a line with
 its largest reported node count and its moves over the budget:
 

@@ -927,6 +927,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: crate::match_runner::OpeningAssignment {
@@ -1143,6 +1145,7 @@ mod tests {
                 engine_b_time_control: ConfiguredTimeControl::default(),
                 adjudication: colosseum_core::AdjudicationConfig::default(),
                 ponder: false,
+                fault_early_bestmove: false,
                 openings: resolve_openings(None, 0, 0, false, 7).unwrap(),
                 synthetic_games: true,
                 engines: None,

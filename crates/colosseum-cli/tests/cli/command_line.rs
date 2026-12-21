@@ -1446,6 +1446,37 @@ fn ponder_is_recorded_by_every_command_and_set_by_its_flag_alone() {
         }
     }
 
+    let fault_flag = "--fault-early-bestmove";
+    let paired: [&[&str]; 2] = [
+        &["match", "a", "b", "--games", "2"],
+        &[
+            "sprt", "a", "b", "--model", "logistic", "--elo0", "0", "--elo1", "5",
+        ],
+    ];
+    for command in commands.into_iter().chain(paired) {
+        let dry_run = |flags: &[&str]| {
+            let mut run = cli();
+            run.args(command).args(flags).args(["--dry-run", "--json"]);
+            if command[0] == "sprt" {
+                run.args(["--alpha", "0.05", "--beta", "0.05", "--max-pairs", "5"]);
+            }
+            run.output().unwrap()
+        };
+        let pondering = ["--ponder", "--cores-per-engine", "1", fault_flag];
+        let flag = |output: &std::process::Output| {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            value["resolved_configuration"]
+                .get("fault_early_bestmove")
+                .cloned()
+        };
+        assert_eq!(flag(&dry_run(&pondering)), Some(true.into()), "{command:?}");
+        // Absent, not false, so earlier configurations keep their hashes.
+        assert_eq!(flag(&dry_run(&pondering[..3])), None, "{command:?}");
+        let alone = dry_run(&[fault_flag]);
+        assert_eq!(alone.status.code(), Some(2), "{command:?}");
+        assert!(String::from_utf8_lossy(&alone.stderr).contains("--ponder"));
+    }
+
     let by_option = cli()
         .args([
             "match",

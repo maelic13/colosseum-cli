@@ -21,7 +21,8 @@ pair are retained. The same time-control, book, adjudication, concurrency and
 CPU-placement controls as `match` are available; choose values representative
 of the experiments whose symmetry you want to observe. A book is optional and
 Colosseum does not ship one. This includes explicit `--ponder` for a
-base/increment-clock calibration; it remains off by default.
+base/increment-clock calibration, and `--fault-early-bestmove` with it; both
+remain off by default.
 
 `--dry-run` resolves the complete configuration and hashes the supplied
 executables without launching them. Unlike a regular match dry run, the paths

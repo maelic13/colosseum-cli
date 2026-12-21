@@ -168,6 +168,11 @@ pub(crate) fn run_stats(command: StatsCommand, machine: bool) -> ExitCode {
                         println!("{line}");
                     }
                 }
+                if let Some(pondering) = &report.pondering {
+                    for line in pondering_lines(pondering) {
+                        println!("{line}");
+                    }
+                }
                 println!("search telemetry: {}", report.telemetry.status);
                 if let Some(reason) = &report.telemetry.unavailable_reason {
                     println!("telemetry unavailable: {reason}");
@@ -266,6 +271,9 @@ pub(crate) fn run_results_lines(results: &crate::stats_replay::RunResults) -> Ve
     }
     if let Some(faults) = &results.faults {
         lines.extend(fault_lines(faults));
+    }
+    if let Some(pondering) = &results.pondering {
+        lines.extend(pondering_lines(pondering));
     }
     if let Some(reason) = &results.analysis_unavailable {
         lines.push(format!("game analysis unavailable: {reason}"));
@@ -541,6 +549,20 @@ pub(crate) fn fault_lines(report: &crate::run_analysis::FaultReport) -> Vec<Stri
             }
         ),
     ]
+}
+
+/// One line per engine under `pondering:`.
+pub(crate) fn pondering_lines(engines: &[crate::run_analysis::EnginePondering]) -> Vec<String> {
+    let mut lines = vec!["pondering:".to_owned()];
+    lines.extend(engines.iter().map(|engine| {
+        format!(
+            "  {}: {} in {}",
+            engine.engine,
+            crate::progress::plural(engine.early_bestmoves.into(), "early bestmove"),
+            crate::progress::plural(engine.games.into(), "game")
+        )
+    }));
+    lines
 }
 
 pub(crate) fn print_results_file(

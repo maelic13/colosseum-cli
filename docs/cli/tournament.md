@@ -55,7 +55,8 @@ the match runner.
 
 `--ponder` enables and records UCI pondering for every participant. It is off
 by default and requires a base/increment clock; it is not accepted with
-movetime, fixed nodes or fixed depth.
+movetime, fixed nodes or fixed depth. `--fault-early-bestmove` works as in
+[fixed matches](match.md).
 
 Common process and UCI controls apply to every participant: `--engine-arg`,
 `--cwd`, `--env`, `--option`, and `--button`. A one-based indexed form overrides

@@ -160,6 +160,9 @@ pub struct GameSpec {
     pub adjudication: AdjudicationConfig,
     /// Engines think on the opponent's time (`go ponder`, `ponderhit`, `stop`).
     pub ponder: bool,
+    /// A `bestmove` sent while pondering, before `ponderhit` or `stop`, loses
+    /// the game as a protocol fault. Otherwise it is only counted.
+    pub fault_early_bestmove: bool,
     pub white_time_margin: Duration,
     pub black_time_margin: Duration,
     pub handshake_timeout: Duration,
@@ -230,6 +233,15 @@ pub struct ChargedElapsedSummary {
     pub max_ns: u64,
 }
 
+/// One side's pondering over a game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PonderReport {
+    /// Ponder searches that sent `bestmove` before the command that ends one:
+    /// `ponderhit`, `stop`, or `quit` after the game.
+    #[serde(default)]
+    pub early_bestmoves: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClockAccountingReport {
     pub model: String,
@@ -244,6 +256,11 @@ pub struct ClockAccountingReport {
     pub white_round_trip: Option<RoundTripMaxima>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub black_round_trip: Option<RoundTripMaxima>,
+    /// `None` in a game played without pondering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub white_ponder: Option<PonderReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub black_ponder: Option<PonderReport>,
     /// Wall time by phase; `None` when the game never reached its first search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phases: Option<GamePhases>,
@@ -434,8 +451,10 @@ fn clock_accounting_report(
     white: Option<&MoveTimeAccumulator>,
     black: Option<&MoveTimeAccumulator>,
     round_trips: Option<&[RoundTripRecorder; 2]>,
+    pondering: Option<[PonderReport; 2]>,
     phases: Option<GamePhases>,
 ) -> ClockAccountingReport {
+    let [white_ponder, black_ponder] = pondering.map_or([None, None], |sides| sides.map(Some));
     ClockAccountingReport {
         model: CLOCK_MODEL_ID.to_owned(),
         version: CLOCK_MODEL_VERSION,
@@ -446,6 +465,8 @@ fn clock_accounting_report(
         black_charged_elapsed: black.and_then(MoveTimeAccumulator::summary),
         white_round_trip: round_trips.and_then(|sides| sides[0].maxima()),
         black_round_trip: round_trips.and_then(|sides| sides[1].maxima()),
+        white_ponder,
+        black_ponder,
         phases,
     }
 }
@@ -610,32 +631,35 @@ async fn refresh_engine(
 }
 
 /// Quits the engine, or keeps it if it can play again. A running ponder search
-/// is stopped first.
+/// is stopped first. Also returns whether that search had already answered.
 async fn finish_engine(
     mut engine: EngineProcess,
     spec: &EngineGameSpec,
     keep: bool,
     pondering: bool,
-) -> Option<KeptEngine> {
+) -> (Option<KeptEngine>, bool) {
     if !keep {
+        let early = pondering && engine.ponder_answered();
         let _ = engine.quit(Duration::from_millis(500)).await;
-        return None;
+        return (None, early);
     }
     let settled = if pondering {
         engine.stop_ponder(PONDER_STOP_DEADLINE).await.is_ok()
     } else {
         true
     };
+    let early = engine.take_early_bestmove();
     if settled && engine.is_ready(KEEP_READY_DEADLINE).await.is_ok() {
-        return Some(KeptEngine {
+        let kept = KeptEngine {
             process: engine,
             spawn: spec.spawn.clone(),
             cpus: spec.allocated_cpus.clone(),
             options: spec.options.clone(),
-        });
+        };
+        return (Some(kept), early);
     }
     let _ = engine.quit(Duration::from_millis(500)).await;
-    None
+    (None, early)
 }
 
 /// Plays one game, starting and ending its own engine processes. An engine's
@@ -736,6 +760,7 @@ async fn play(
     // that search started. `Some` is a `go ponder` that must be resolved before
     // the engine's next search.
     let mut ponder_pred: [Option<(String, std::time::Instant)>; 2] = [None, None];
+    let mut pondering = [PonderReport::default(), PonderReport::default()];
 
     // The start position is its own first occurrence, so its third is a
     // threefold.
@@ -808,6 +833,12 @@ async fn play(
                 fault_kind_for_uci(&err),
                 Some(format!("failed to abort ponder search: {err}")),
             );
+        }
+        if engine.take_early_bestmove() {
+            pondering[color_idx(mover)].early_bestmoves += 1;
+            if spec.fault_early_bestmove {
+                break Outcome::early_bestmove(mover);
+            }
         }
 
         if let Ok(mut lg) = live.lock() {
@@ -882,6 +913,13 @@ async fn play(
                 _ => None,
             };
             round_trips[color_idx(mover)].record(san_moves.len() + 1, timing, movestogo);
+        }
+
+        if engine.take_early_bestmove() {
+            pondering[color_idx(mover)].early_bestmoves += 1;
+            if spec.fault_early_bestmove {
+                break Outcome::early_bestmove(mover);
+            }
         }
 
         let output = match search {
@@ -1088,8 +1126,20 @@ async fn play(
 
     let play_end = std::time::Instant::now();
 
-    // Write the incident report while the engines' transcripts are still there.
     let mut outcome = outcome;
+    // An engine still pondering when the game ended may have answered before
+    // that. The fault came first, so it replaces the result, but not another
+    // fault.
+    if spec.fault_early_bestmove && outcome.fault.is_none() {
+        for (side, engine) in [(Color::White, &mut white), (Color::Black, &mut black)] {
+            if ponder_pred[color_idx(side)].is_some() && engine.ponder_answered() {
+                outcome = Outcome::early_bestmove(side);
+                break;
+            }
+        }
+    }
+
+    // Write the incident report while the engines' transcripts are still there.
     if matches!(
         outcome.termination,
         Termination::TimeForfeit | Termination::EngineCrash | Termination::IllegalMove
@@ -1132,7 +1182,7 @@ async fn play(
     };
     let infrastructure = matches!(outcome.fault, Some(GameFault::Infrastructure { .. }));
     let keep_side = |side: GameSide| keep && !infrastructure && faulted != Some(side);
-    let (white_kept, black_kept) = tokio::join!(
+    let ((white_kept, white_early), (black_kept, black_early)) = tokio::join!(
         finish_engine(
             white,
             &spec.white,
@@ -1147,6 +1197,9 @@ async fn play(
         )
     );
     let exited = std::time::Instant::now();
+    for (side, early) in pondering.iter_mut().zip([white_early, black_early]) {
+        side.early_bestmoves += u32::from(early);
+    }
 
     let stats = GameStats {
         plies: san_moves.len() as u32,
@@ -1184,6 +1237,7 @@ async fn play(
             Some(&white_move_time),
             Some(&black_move_time),
             Some(&round_trips),
+            spec.ponder.then_some(pondering),
             phase_clock.phases(game_start, play_end, exited),
         ),
         fault: outcome.fault,
@@ -1464,6 +1518,17 @@ impl Outcome {
         }
     }
 
+    /// The loss of an engine that answered a ponder search before it was told
+    /// to end it.
+    fn early_bestmove(side: Color) -> Self {
+        Self::engine_loss(
+            side,
+            Termination::EngineCrash,
+            EngineFaultKind::Protocol,
+            Some("bestmove sent while pondering, before ponderhit or stop".into()),
+        )
+    }
+
     fn infrastructure(operation: impl Into<String>, message: impl Into<String>) -> Self {
         let message = message.into();
         Self {
@@ -1537,6 +1602,7 @@ fn refused_start(spec: &GameSpec, monotonic_resolution_ns: u64, message: String)
         clock_accounting: clock_accounting_report(
             spec,
             monotonic_resolution_ns,
+            None,
             None,
             None,
             None,
@@ -1615,6 +1681,7 @@ async fn handle_setup_failure(
         clock_accounting: clock_accounting_report(
             spec,
             monotonic_resolution_ns,
+            None,
             None,
             None,
             None,

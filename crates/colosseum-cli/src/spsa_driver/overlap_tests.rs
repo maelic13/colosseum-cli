@@ -202,6 +202,8 @@ fn player(
                     black_charged_elapsed: None,
                     white_round_trip: None,
                     black_round_trip: None,
+                    white_ponder: None,
+                    black_ponder: None,
                     phases: None,
                 },
                 opening: OpeningAssignment {
@@ -327,6 +329,7 @@ impl Case {
                 engine_b_time_control: ConfiguredTimeControl::default(),
                 adjudication: colosseum_core::AdjudicationConfig::default(),
                 ponder: false,
+                fault_early_bestmove: false,
                 openings: resolve_openings(None, 0, 0, false, SEED).unwrap(),
                 synthetic_games: true,
                 engines: None,

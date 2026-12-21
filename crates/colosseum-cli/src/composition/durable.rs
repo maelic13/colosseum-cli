@@ -9,6 +9,7 @@ use crate::host_load::{HostLoadArgs, HostLoadRun};
 use crate::journal::{self, GameRecord, JournalAnchor, JournalResume, LoadMode, LoadedJournal};
 use crate::progress::RunClock;
 use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
+use crate::run_analysis::EnginePondering;
 use crate::run_writer::{RUN_ELAPSED_FIELD, RunWriter};
 use crate::stats_replay::OFFICIAL_SAMPLE;
 use crate::{RunDirectory, RunRecorder, match_runner};
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use colosseum_application::CompletePair;
+use colosseum_engine::PonderReport;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -266,6 +268,53 @@ pub(crate) fn log_fault(writer: &RunWriter, record: &GameRecord) {
     }
 }
 
+/// Logs in `run.log` a game in which an engine answered a ponder search before
+/// `ponderhit` or `stop`, with each side's count.
+pub(crate) fn log_early_bestmoves(writer: &RunWriter, record: &GameRecord) {
+    let count =
+        |report: &Option<PonderReport>| report.as_ref().map_or(0, |ponder| ponder.early_bestmoves);
+    let white = count(&record.clock.white_ponder);
+    let black = count(&record.clock.black_ponder);
+    if white + black > 0 {
+        log_event(
+            writer,
+            &json!({
+                "event": "early-bestmove",
+                "game": record.number,
+                "white": record.white,
+                "black": record.black,
+                "white_early_bestmoves": white,
+                "black_early_bestmoves": black,
+            }),
+        );
+    }
+}
+
+/// Each engine's pondering, read back from the journal for `result.json`, so
+/// that games of earlier invocations count. `None` without `--ponder`.
+pub(crate) async fn journal_pondering(
+    writer: &RunWriter,
+    ponder: bool,
+    names: Option<[String; 2]>,
+) -> Result<Option<Vec<EnginePondering>>, String> {
+    if !ponder {
+        return Ok(None);
+    }
+    settle(writer).await?;
+    let root = writer.root().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let names = names
+            .as_ref()
+            .map(|names| [names[0].as_str(), names[1].as_str()]);
+        match crate::run_analysis::analyse_directory(&root, names) {
+            Some(analysis) => analysis.map(|analysis| analysis.pondering),
+            None => Ok(None),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// The complete colour-reversed pairs of one sample class, in pair order. A
 /// kill can leave only the first game of the last pair; that half pair is
 /// dropped and played again.
@@ -332,8 +381,8 @@ pub(crate) trait RunAggregate {
 }
 
 /// The observer behind every durable command. It writes each committed game to
-/// the journal and the PGN, its fault to `run.log`, and a checkpoint when one
-/// is due.
+/// the journal and the PGN, its fault and early bestmoves to `run.log`, and
+/// a checkpoint when one is due.
 pub(crate) struct DurableOutput<A> {
     pub(crate) writer: RunWriter,
     /// Names the command in the error of a poisoned lock.
@@ -368,6 +417,7 @@ impl<A: RunAggregate> DurableOutput<A> {
 
     pub(crate) fn append(&self, record: GameRecord, moves: String) -> Result<(), String> {
         log_fault(&self.writer, &record);
+        log_early_bestmoves(&self.writer, &record);
         self.writer.game(record, moves)
     }
 

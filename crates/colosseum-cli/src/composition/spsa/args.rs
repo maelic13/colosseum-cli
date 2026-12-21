@@ -217,6 +217,11 @@ pub(crate) struct SpsaConditions {
     /// search at once, so each needs its own cores.
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
+    /// Score a `bestmove` sent while pondering, before `ponderhit` or `stop`,
+    /// as a loss by a protocol fault, also when the game ended while the engine
+    /// pondered. Without this flag it is only counted.
+    #[arg(long, requires = "ponder")]
+    pub(crate) fault_early_bestmove: bool,
 
     /// Whether a slot keeps its two engine processes from game to game
     /// (`per-slot`, restarting one after a fault or an option set that

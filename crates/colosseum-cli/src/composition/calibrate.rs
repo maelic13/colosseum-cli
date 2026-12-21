@@ -23,14 +23,15 @@ use crate::cancellation::Cancellation;
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
-    DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load, log_stop,
-    note_thread_warnings, open_run, publish_final, record_run_results, settle, with_progress,
+    DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load,
+    journal_pondering, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
+    settle, with_progress,
 };
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
     fault_allowance_text, fault_counts_text, forfeit_allowance, preview_run_directory, print_json,
-    print_output, publish_progress,
+    print_output, publish_progress, with_early_bestmove_fault,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -101,6 +102,7 @@ pub(crate) struct PreparedCalibration {
     pub(crate) engine_b_time_control: match_runner::ConfiguredTimeControl,
     pub(crate) adjudication: AdjudicationConfig,
     pub(crate) ponder: bool,
+    pub(crate) fault_early_bestmove: bool,
     pub(crate) engine_processes: match_runner::EngineProcesses,
     pub(crate) fault_policy: match_runner::FaultPolicy,
     pub(crate) execution: match_runner::MatchExecutionPlan,
@@ -165,24 +167,27 @@ pub(crate) async fn run_calibration(
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let workflow = json!({
-        "kind": "calibration",
-        "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
-        "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
-        "optional": true,
-        "design": prepared.design,
-        "binaries": prepared.binaries,
-        "engine_a_time_control": prepared.engine_a_time_control,
-        "engine_b_time_control": prepared.engine_b_time_control,
-        "adjudication": prepared.adjudication,
-        "ponder": prepared.ponder,
-        "engine_processes": prepared.engine_processes,
-        "fault_policy": prepared.fault_policy,
-        "execution": prepared.execution,
-        "master_seed": prepared.master_seed,
-        "master_seed_generated": prepared.master_seed_generated,
-        "openings": prepared.openings.report(),
-    });
+    let workflow = with_early_bestmove_fault(
+        json!({
+            "kind": "calibration",
+            "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
+            "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
+            "optional": true,
+            "design": prepared.design,
+            "binaries": prepared.binaries,
+            "engine_a_time_control": prepared.engine_a_time_control,
+            "engine_b_time_control": prepared.engine_b_time_control,
+            "adjudication": prepared.adjudication,
+            "ponder": prepared.ponder,
+            "engine_processes": prepared.engine_processes,
+            "fault_policy": prepared.fault_policy,
+            "execution": prepared.execution,
+            "master_seed": prepared.master_seed,
+            "master_seed_generated": prepared.master_seed_generated,
+            "openings": prepared.openings.report(),
+        }),
+        prepared.fault_early_bestmove,
+    );
     let session = match opened.start("calibrate", "calibration", workflow).await {
         Ok(session) => session,
         Err(failure) => return failure.exit(),
@@ -218,6 +223,7 @@ pub(crate) async fn run_calibration(
         engine_b_time_control: prepared.engine_b_time_control,
         adjudication: prepared.adjudication,
         ponder: prepared.ponder,
+        fault_early_bestmove: prepared.fault_early_bestmove,
         engine_processes: prepared.engine_processes,
         fault_policy: prepared.fault_policy,
         execution: prepared.execution,
@@ -288,7 +294,7 @@ pub(crate) async fn run_calibration(
     publish_final(&mut schedule, &final_block, |block| {
         publish_progress(block, &writer, &mut recorder);
     });
-    let fixed_match = match outcome {
+    let mut fixed_match = match outcome {
         Ok(report) => report,
         Err(error) => {
             eprintln!("calibration failed: {error}");
@@ -330,6 +336,14 @@ pub(crate) async fn run_calibration(
             (status, interval, unavailable, exit_code)
         }
     };
+    let names = Some(players.distinct_names());
+    match journal_pondering(&writer, prepared.ponder, names).await {
+        Ok(pondering) => fixed_match.pondering = pondering,
+        Err(error) => {
+            eprintln!("calibration output failed: {error}");
+            return ExitCode::from(3);
+        }
+    }
     let report = CalibrationReport {
         status,
         design: prepared.design,
@@ -430,23 +444,26 @@ pub(crate) fn prepare_calibration(
     let resolved = resolve_config(
         built_in_defaults(),
         None,
-        json!({
-            "command": "calibrate",
-            "design": design,
-            "binaries": &binaries,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": conditions.ponder,
-            "engine_processes": conditions.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
+        with_early_bestmove_fault(
+            json!({
+                "command": "calibrate",
+                "design": design,
+                "binaries": &binaries,
+                "engine_a": &engine_a,
+                "engine_b": &engine_b,
+                "engine_a_time_control": engine_a_time_control,
+                "engine_b_time_control": engine_b_time_control,
+                "adjudication": adjudication,
+                "ponder": conditions.ponder,
+                "engine_processes": conditions.engine_processes,
+                "fault_policy": fault_policy,
+                "execution": execution,
+                "master_seed": master_seed,
+                "master_seed_generated": master_seed_generated,
+                "openings": openings.report(),
+            }),
+            conditions.fault_early_bestmove,
+        ),
         &[],
         &current_directory,
         &paired_path_pointers(conditions.book.is_some()),
@@ -461,6 +478,7 @@ pub(crate) fn prepare_calibration(
         engine_b_time_control,
         adjudication,
         ponder: conditions.ponder,
+        fault_early_bestmove: conditions.fault_early_bestmove,
         engine_processes: conditions.engine_processes,
         fault_policy,
         execution,

@@ -242,6 +242,58 @@ pub fn faults(records: &[GameRecord], participants: &Participants) -> FaultRepor
     }
 }
 
+/// One engine's pondering over the official sample.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EnginePondering {
+    pub engine: String,
+    /// The games that recorded it. An engine that failed its setup did not
+    /// ponder, and neither did games journalled before this was recorded.
+    pub games: u32,
+    /// Ponder searches that sent `bestmove` before `ponderhit` or `stop`.
+    pub early_bestmoves: u32,
+}
+
+/// Every engine's pondering, in report order. `None` when no game recorded
+/// any, as in a run without `--ponder`.
+#[must_use]
+pub fn pondering(
+    records: &[GameRecord],
+    participants: &Participants,
+) -> Option<Vec<EnginePondering>> {
+    let engines = participants
+        .order
+        .iter()
+        .map(|(key, name)| {
+            let mut engine = EnginePondering {
+                engine: name.clone(),
+                games: 0,
+                early_bestmoves: 0,
+            };
+            for record in records
+                .iter()
+                .filter(|record| record.sample.eq_ignore_ascii_case(OFFICIAL))
+            {
+                for (side, report) in [
+                    (&record.white, &record.clock.white_ponder),
+                    (&record.black, &record.clock.black_ponder),
+                ] {
+                    if let Some(report) = report
+                        && side.eq_ignore_ascii_case(key)
+                    {
+                        engine.games += 1;
+                        engine.early_bestmoves += report.early_bestmoves;
+                    }
+                }
+            }
+            engine
+        })
+        .collect::<Vec<_>>();
+    engines
+        .iter()
+        .any(|engine| engine.games > 0)
+        .then_some(engines)
+}
+
 /// What rating a tournament again needs, from its resolved configuration.
 #[derive(Debug, Clone)]
 pub struct TournamentInputs {
@@ -555,6 +607,8 @@ pub struct DirectoryAnalysis {
     pub terminations: TerminationReport,
     pub faults: FaultReport,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tournament: Option<TournamentAnalysis>,
 }
 
@@ -572,6 +626,7 @@ pub fn analyse_directory(
             Ok(DirectoryAnalysis {
                 terminations: terminations(&records, &participants),
                 faults: faults(&records, &participants),
+                pondering: pondering(&records, &participants),
                 tournament: Some(tournament_analysis(&records, &inputs)),
             })
         }
@@ -581,6 +636,7 @@ pub fn analyse_directory(
             Ok(DirectoryAnalysis {
                 terminations: terminations(&records, &participants),
                 faults: faults(&records, &participants),
+                pondering: pondering(&records, &participants),
                 tournament: None,
             })
         }
@@ -591,7 +647,7 @@ pub fn analyse_directory(
 mod tests {
     use super::*;
     use colosseum_core::GameResult::{BlackWin, Draw, WhiteWin};
-    use colosseum_engine::{ChargedElapsedSummary, EngineFaultKind};
+    use colosseum_engine::{ChargedElapsedSummary, EngineFaultKind, PonderReport};
 
     use crate::run_writer::tests::record;
 
@@ -691,6 +747,37 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Each engine keeps its count over both colours, and only official games
+    /// count. Games played without pondering report nothing.
+    #[test]
+    fn pondering_is_summed_for_each_engine_over_the_official_games() {
+        let pondered = |number: u32, white: &str, counts: [u32; 2]| {
+            let mut game = played(number, white, Draw);
+            let [white, black] =
+                counts.map(|early_bestmoves| Some(PonderReport { early_bestmoves }));
+            game.clock.white_ponder = white;
+            game.clock.black_ponder = black;
+            game
+        };
+        let mut uncounted = pondered(3, "a", [9, 9]);
+        uncounted.sample = "post-terminal".into();
+        let games = [
+            pondered(1, "a", [2, 0]),
+            pondered(2, "b", [1, 4]),
+            uncounted,
+            played(4, "b", Draw),
+        ];
+        let report = pondering(&games, &names()).unwrap();
+        assert_eq!(
+            report
+                .iter()
+                .map(|engine| (engine.engine.as_str(), engine.games, engine.early_bestmoves))
+                .collect::<Vec<_>>(),
+            [("Alpha", 2, 6), ("Beta", 2, 1)]
+        );
+        assert_eq!(pondering(&games[3..], &names()), None);
     }
 
     /// One encounter of four games is two colour pairs. A fault-scored game

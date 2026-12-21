@@ -17,6 +17,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `run-record.json` keeps it as a `threads-over-cpus` anomaly. Nothing is
   refused, and `--placement off` and an explicit CPU list warn of nothing.
   See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
+- **A `bestmove` sent while pondering is counted.** An engine that answers
+  before `ponderhit` or `stop` breaks the UCI protocol, and nothing said so.
+  Runs with `--ponder` now count it per engine in `games.jsonl`,
+  `results.txt`, `result.json` and `stats`, and log it in `run.log`. Games are
+  played and scored as before. The new `--fault-early-bestmove` makes it a
+  loss by a `protocol` fault instead.
+  See [docs/cli/match.md](docs/cli/match.md)
 
 ### Fixed
 - **A run's `--json` output and its record hold the same host load.** The

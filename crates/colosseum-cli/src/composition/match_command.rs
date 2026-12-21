@@ -15,13 +15,13 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    begin_host_load, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
-    settle, with_progress,
+    begin_host_load, journal_pondering, log_stop, note_thread_warnings, open_run, publish_final,
+    record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, Z95, fault_allowance_text,
     fault_counts_text, forfeit_allowance, preview_run_directory, print_json, print_output,
-    publish_progress, with_header_tags,
+    publish_progress, with_early_bestmove_fault, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -127,21 +127,24 @@ pub(crate) async fn run_match(
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let workflow = json!({
-        "kind": "match",
-        "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
-        "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
-        "engine_a_time_control": engine_a_time_control,
-        "engine_b_time_control": engine_b_time_control,
-        "adjudication": adjudication,
-        "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-        "fault_policy": fault_policy,
-        "execution": execution,
-        "master_seed": master_seed,
-        "master_seed_generated": master_seed_generated,
-        "openings": openings.report(),
-    });
+    let workflow = with_early_bestmove_fault(
+        json!({
+            "kind": "match",
+            "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
+            "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        command.fault_early_bestmove,
+    );
     let session = match opened.start("match", "match", workflow).await {
         Ok(session) => session,
         Err(failure) => return failure.exit(),
@@ -175,6 +178,7 @@ pub(crate) async fn run_match(
         engine_b_time_control,
         adjudication,
         ponder: command.ponder,
+        fault_early_bestmove: command.fault_early_bestmove,
         engine_processes: command.engine_processes,
         fault_policy,
         execution,
@@ -228,7 +232,15 @@ pub(crate) async fn run_match(
         publish_progress(block, &writer, &mut recorder);
     });
     match outcome {
-        Ok(report) => {
+        Ok(mut report) => {
+            let names = Some(players.distinct_names());
+            match journal_pondering(&writer, command.ponder, names).await {
+                Ok(pondering) => report.pondering = pondering,
+                Err(error) => {
+                    eprintln!("match output failed: {error}");
+                    return ExitCode::from(3);
+                }
+            }
             if let Err(error) = observer.finish(&report) {
                 eprintln!("match output failed: {error}");
                 return ExitCode::from(3);
@@ -587,22 +599,25 @@ fn prepare_match(
     let resolved = resolve_config(
         built_in_defaults(),
         None,
-        json!({
-            "command": "match",
-            "games": games,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-            "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
+        with_early_bestmove_fault(
+            json!({
+                "command": "match",
+                "games": games,
+                "engine_a": &engine_a,
+                "engine_b": &engine_b,
+                "engine_a_time_control": engine_a_time_control,
+                "engine_b_time_control": engine_b_time_control,
+                "adjudication": adjudication,
+                "ponder": command.ponder,
+                "engine_processes": command.engine_processes,
+                "fault_policy": fault_policy,
+                "execution": execution,
+                "master_seed": master_seed,
+                "master_seed_generated": master_seed_generated,
+                "openings": openings.report(),
+            }),
+            command.fault_early_bestmove,
+        ),
         &[],
         &current_directory,
         &paired_path_pointers(command.book.is_some()),
@@ -654,6 +669,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: match_runner::OpeningAssignment {

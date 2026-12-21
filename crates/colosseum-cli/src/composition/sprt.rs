@@ -23,13 +23,14 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    begin_host_load, log_stop, note_thread_warnings, open_run, pairs_from_journal, publish_final,
-    record_run_results, settle, with_progress,
+    begin_host_load, journal_pondering, log_stop, note_thread_warnings, open_run,
+    pairs_from_journal, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
     fault_allowance_text, fault_counts_text, match_engine_overrides_requested, paired_game_entry,
-    preview_run_directory, print_json, print_output, publish_progress, with_header_tags,
+    preview_run_directory, print_json, print_output, publish_progress, with_early_bestmove_fault,
+    with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -289,23 +290,26 @@ pub(crate) async fn run_sprt(
     // The journal's pairs are the official prefix. The schedule replays them in
     // order and refuses a pair that follows a crossed boundary.
     let official_pairs = pairs_from_journal(&opened.journal.records, OFFICIAL_SAMPLE);
-    let workflow = json!({
-        "kind": "sprt",
-        "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
-        "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
-        "design": design,
-        "apply": &apply_record,
-        "engine_a_time_control": engine_a_time_control,
-        "engine_b_time_control": engine_b_time_control,
-        "adjudication": adjudication,
-        "ponder": command.ponder,
-        "engine_processes": command.engine_processes,
-        "fault_policy": fault_policy,
-        "execution": execution,
-        "master_seed": master_seed,
-        "master_seed_generated": master_seed_generated,
-        "openings": openings.report(),
-    });
+    let workflow = with_early_bestmove_fault(
+        json!({
+            "kind": "sprt",
+            "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
+            "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
+            "design": design,
+            "apply": &apply_record,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
+        command.fault_early_bestmove,
+    );
     let session = match opened.start("sprt", "SPRT", workflow).await {
         Ok(session) => session,
         Err(failure) => return failure.exit(),
@@ -351,6 +355,7 @@ pub(crate) async fn run_sprt(
             engine_b_time_control,
             adjudication,
             ponder: command.ponder,
+            fault_early_bestmove: command.fault_early_bestmove,
             openings,
             synthetic_games: false,
             engines: kept_engines.clone(),
@@ -405,6 +410,14 @@ pub(crate) async fn run_sprt(
     match outcome {
         Ok(schedule) => {
             let status = schedule.status();
+            let names = Some(players.distinct_names());
+            let pondering = match journal_pondering(&writer, command.ponder, names).await {
+                Ok(pondering) => pondering,
+                Err(error) => {
+                    eprintln!("SPRT output failed: {error}");
+                    return ExitCode::from(3);
+                }
+            };
             let report = sprt_runner::SprtReport {
                 status,
                 design,
@@ -417,6 +430,7 @@ pub(crate) async fn run_sprt(
                 master_seed_generated,
                 openings: openings_report,
                 apply: apply_record,
+                pondering,
                 schedule,
             };
             if let Err(error) = observer.finish(&report) {
@@ -584,23 +598,26 @@ fn prepare_sprt(command: &SprtCommand) -> Result<PreparedSprt, String> {
     let resolved = resolve_config(
         built_in_defaults(),
         None,
-        json!({
-            "command": "sprt",
-            "design": design,
-            "engine_a": &engine_a,
-            "engine_b": &engine_b,
-            "apply": &apply_record,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": conditions.ponder,
-            "engine_processes": conditions.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
+        with_early_bestmove_fault(
+            json!({
+                "command": "sprt",
+                "design": design,
+                "engine_a": &engine_a,
+                "engine_b": &engine_b,
+                "apply": &apply_record,
+                "engine_a_time_control": engine_a_time_control,
+                "engine_b_time_control": engine_b_time_control,
+                "adjudication": adjudication,
+                "ponder": conditions.ponder,
+                "engine_processes": conditions.engine_processes,
+                "fault_policy": fault_policy,
+                "execution": execution,
+                "master_seed": master_seed,
+                "master_seed_generated": master_seed_generated,
+                "openings": openings.report(),
+            }),
+            conditions.fault_early_bestmove,
+        ),
         &[],
         &current_directory,
         &paired_path_pointers(conditions.book.is_some()),

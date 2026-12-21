@@ -21,6 +21,7 @@ use crate::match_runner::{
     MatchOpenings, MatchProgress, OpeningAssignment, SlotEngines, Slots, run_fixed_match,
     run_on_slots,
 };
+use crate::run_analysis::EnginePondering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -131,6 +132,12 @@ pub struct TournamentReport {
     pub time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fault_early_bestmove: bool,
+    /// Each participant's pondering over the counted games; `None` without
+    /// `--ponder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
     pub execution: MatchExecutionPlan,
     pub master_seed: u64,
     pub master_seed_generated: bool,
@@ -154,6 +161,7 @@ pub struct TournamentRunRequest {
     pub time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
+    pub fault_early_bestmove: bool,
     pub engine_processes: EngineProcesses,
     pub execution: MatchExecutionPlan,
     pub master_seed: u64,
@@ -305,6 +313,7 @@ pub async fn run_tournament(
     let kept_engines =
         SlotEngines::for_mode(request.engine_processes, request.execution.slots.len());
     let ponder = request.ponder;
+    let fault_early_bestmove = request.fault_early_bestmove;
     run_on_slots(
         &mut state,
         slots,
@@ -365,6 +374,7 @@ pub async fn run_tournament(
                     engine_b_time_control: time_control,
                     adjudication,
                     ponder,
+                    fault_early_bestmove,
                     // The tournament keeps the engines itself; without that,
                     // each game starts its own.
                     engine_processes: EngineProcesses::PerGame,
@@ -483,6 +493,8 @@ pub async fn run_tournament(
         time_control: request.time_control,
         adjudication: request.adjudication,
         ponder: request.ponder,
+        fault_early_bestmove: request.fault_early_bestmove,
+        pondering: None,
         execution: request.execution,
         master_seed: request.master_seed,
         master_seed_generated: request.master_seed_generated,

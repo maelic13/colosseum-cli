@@ -123,6 +123,7 @@ pub struct PairGameSettings {
     pub engine_b_time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
+    pub fault_early_bestmove: bool,
     pub openings: MatchOpenings,
     /// For scale tests: games are instant results without engine processes, so
     /// a tune of thousands of iterations runs quickly.
@@ -193,6 +194,7 @@ pub async fn play_pair_game(
         time_control_b: settings.engine_b_time_control,
         adjudication: settings.adjudication,
         ponder: settings.ponder,
+        fault_early_bestmove: settings.fault_early_bestmove,
         opening,
         opening_assignment,
     })
@@ -263,6 +265,8 @@ pub(super) fn synthetic_game(
             black_charged_elapsed: None,
             white_round_trip: None,
             black_round_trip: None,
+            white_ponder: None,
+            black_ponder: None,
             phases: None,
         },
         opening,
@@ -290,6 +294,7 @@ pub(super) struct GameRequest {
     pub(super) time_control_b: ConfiguredTimeControl,
     pub(super) adjudication: AdjudicationConfig,
     pub(super) ponder: bool,
+    pub(super) fault_early_bestmove: bool,
     pub(super) opening: ResolvedOpening,
     pub(super) opening_assignment: OpeningAssignment,
 }
@@ -307,6 +312,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         time_control_b: engine_b_time_control,
         adjudication,
         ponder,
+        fault_early_bestmove,
         opening,
         opening_assignment,
     } = request;
@@ -351,6 +357,7 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         ),
         adjudication,
         ponder,
+        fault_early_bestmove,
         white_time_margin: Duration::from_millis(white_time_control.margin_ms),
         black_time_margin: Duration::from_millis(black_time_control.margin_ms),
         handshake_timeout: HANDSHAKE_TIMEOUT,

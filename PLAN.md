@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 | Step | Waits for |
 |---|---|
 | 25 | — |
-| 28 | — |
 | 29 | — |
 
 ### History — CLOSED
@@ -695,9 +694,10 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   platform, the shared and disjoint slots, a third participant, and silence
   at and below the slot's CPUs, with the option unset, with `off` and with
   an explicit list (`match_runner`).
-- **28 A bestmove sent while pondering — `I1`.** Basilisk's request P1 in
-  the 0.6.0 adoption (2026-12-17): an engine that sends `bestmove` before
-  `ponderhit` or `stop` breaks the UCI protocol, and 0.6.0 hides it. The
+- **28 A bestmove sent while pondering — `I1`, DONE 2026-12-21.** Basilisk's
+  request P1 in the 0.6.0 adoption (2026-12-17): an engine that sends
+  `bestmove` before `ponderhit` or `stop` breaks the UCI protocol, and 0.6.0
+  hides it. The
   runner keeps the early move silently, plays it on a hit with no time
   charged, and drops it on a miss, so a broken ponder looks like a fast
   one. By default each early bestmove is counted per engine in the game's
@@ -709,6 +709,22 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   on a hit and on a miss, and with the flag loses the game with a
   `protocol` fault and a forensic; an engine that waits for `ponderhit`
   or `stop` counts none, and games without `--ponder` are unchanged.
+
+  **Done.** The count is `clock.white_ponder` and `clock.black_ponder` in the
+  journal, `pondering` per engine in the results of all five commands and in
+  `stats`, a `pondering:` block in `results.txt` (a tune writes no such file)
+  and an `early-bestmove` event per game in `run.log`. Early is decided by the
+  reader thread's stamp of the line against the moment before the command is
+  sent, whether or not the harness had read the line; play, charge and score
+  stay as they were. The flag is `--fault-early-bestmove`; it needs `--ponder`
+  and enters the resolved configuration only when set, so no earlier hash
+  changes. An early `bestmove` of an engine still pondering when the game ends
+  counts too, and with the flag it replaces a result that is not itself a
+  fault. Tests: a hit and a miss, each with the line read, unread and arriving
+  after the command (`process.rs`); on the fixture engine one game with all
+  three cases, with kept and with fresh engines, and the flag on each
+  (`tests/cli/pondering.rs`); the flag in the configuration of all five
+  commands. Each fails with its behaviour broken. No golden file changed.
 - **29 How soon a ponderhit came after `go ponder` — `I1`.** Basilisk's
   request P2 in the 0.6.0 adoption (2026-12-17): its BAS-C10 time forfeit
   came when the opponent answered at once, so `ponderhit` reached the engine
