@@ -19,18 +19,18 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# ── Debug hashing ─────────────────────────────────────────────────────────────
-# Runs hash their engine executables. Unoptimized SHA-256 spends a third of a
-# second on one debug-sized binary, which every test that launches a run pays;
-# optimizing this one dependency makes it a few milliseconds.
+# ── Test builds ───────────────────────────────────────────────────────────────
+# Backtraces need only line tables, and full debug information doubles the size
+# of every test binary. Two crates are optimized in test builds: SHA-256, since
+# each run hashes its engines, and the statistics, whose tests simulate.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package.sha2]
 opt-level = 3
 
 [profile.dev.package.colosseum-core]
 opt-level = 2
-
-[profile.dev]
-debug = "line-tables-only"
 
 # ── Optimized test profile ────────────────────────────────────────────────────
 # The release test leg exists to run the suite with optimizations on, assertions

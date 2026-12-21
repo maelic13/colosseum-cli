@@ -152,12 +152,17 @@ cargo fmt --all --check
 cargo check --workspace --tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
+python tools/check_comments.py
 ```
 
 `cargo fmt --all --check` is not optional and is not cosmetic: `ci.yml` fails
 the pull request on it, and a formatting failure is indistinguishable from a
 real one in a release gate. The same applies to `--all-targets -- -D
 warnings`, which lints the test code the shorter form skips.
+
+A test earns its time (`PLAN.md` §S6, item 12): under about 2 seconds, for a
+bug no other test catches. Before removing one, plant the bug it catches and
+see another test fail.
 
 Run debug and release/platform-specific checks where PLAN or GUIDE requires
 them. Documentation-only changes require at least `git diff --check` and

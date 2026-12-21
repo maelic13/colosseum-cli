@@ -1,23 +1,17 @@
 name: Release
 run-name: ${{ github.ref_type == 'tag' && github.ref_name || format('release candidate {0}', github.sha) }}
 
-# A release is cut by pushing a `vX.Y.Z` tag on master, or, for a patch
-# while master holds unreleased work, on a branch cut from the `vX.Y.0`
-# release; nothing else creates one. The tag run validates first (the tag
-# names the version crates/colosseum-cli/Cargo.toml declares and
-# CHANGELOG.md has a dated section for it), builds, packages and smokes
-# every archive read-only, and only then one job with write permission
-# publishes the release with every archive and the notes taken from that
-# changelog section. Nothing exists on GitHub until every cell has passed, so
-# a failed run is repaired by deleting the tag, fixing master and tagging
-# again.
+# Only a pushed `vX.Y.Z` tag creates a release: on master, or for a patch on a
+# branch cut from the `vX.Y.0` release. The tag run checks the version and the
+# changelog, builds, packages and smokes every archive read-only, and then one
+# job with write permission publishes them. Nothing exists on GitHub until all
+# of it has passed, so a failed run is repaired by deleting the tag, fixing
+# master and tagging again.
 #
-# A pull request into master runs the same build, package and smoke as a
-# candidate, so a green pull request is a releasable one. When the version is
-# a plain X.Y.Z that has no tag yet, the pull request proposes that release,
-# and the candidate also runs the release check (all but the tag itself and
-# the commit on master). A manual dispatch does the same on a chosen ref, the
-# rehearsal. Neither creates a tag or a release.
+# A pull request into master builds the same archives as a candidate, unless it
+# changes nothing they are made from. One whose version is a plain X.Y.Z
+# without a tag proposes that release and also runs the release check. A manual
+# dispatch does the same on a chosen ref.
 
 on:
   push:
@@ -41,13 +35,12 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # Timeouts stop a stalled runner, not a slow build: each is about three
-  # times the slowest successful run to 2026-10-29 (12 minutes).
   prepare:
     name: Validate source and packaging inputs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     outputs:
+      build: ${{ steps.diff.outputs.build }}
       mode: ${{ steps.metadata.outputs.mode }}
       version: ${{ steps.metadata.outputs.version }}
       source_sha: ${{ steps.metadata.outputs.source_sha }}
@@ -59,8 +52,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The archives hold the binary, the README, the changelog, the licence
+      # and the user guide.
+      - name: Does the change touch what the archives are made from?
+        id: diff
+        shell: bash
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            echo "$files"
+            grep -qvE '^docs/(architecture|fixtures)/|^docs/DEVELOPMENT\.md$|^(PLAN|GUIDE)(_GUI)?\.md$|^(AGENTS|CLAUDE)\.md$|^tools/[^/]+\.py$|^(crates/[^/]+/)?tests/|^\.github/workflows/ci\.yml$' <<<"$files" || build=false
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
       # No toolchain action: rustup reads rust-toolchain.toml and installs the
-      # pinned compiler, so CI builds with exactly the developer's rustc.
+      # pinned compiler.
       - name: Show pinned toolchain
         shell: bash
         run: |
@@ -98,16 +105,21 @@ jobs:
           echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "$metadata"
 
+      # ci.yml runs these two on a pull request; a tag may be on a patch branch
+      # that had none.
       - name: Reject forbidden CLI dependency edges
+        if: github.event_name != 'pull_request'
         run: cargo test --locked -p colosseum-cli --test cli -- 'architecture::'
 
       - name: Verify version-matched offline documentation
+        if: github.event_name != 'pull_request'
         run: cargo run --locked -p colosseum-docs -- --check
 
   build:
     name: Archive and smoke (${{ matrix.target }})
     needs: prepare
-    timeout-minutes: 40
+    if: needs.prepare.outputs.build == 'true'
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -151,8 +163,6 @@ jobs:
           ref: ${{ needs.prepare.outputs.source_sha }}
           persist-credentials: false
 
-      # No toolchain action: rustup reads rust-toolchain.toml and installs the
-      # pinned compiler, so CI builds with exactly the developer's rustc.
       - name: Show pinned toolchain
         shell: bash
         run: |
@@ -166,9 +176,8 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      # One entry point: the same command a maintainer runs locally builds the
-      # product, stages the allowlisted contents, writes the archive to
-      # target/dist/ and reads it back with the archive smoke script.
+      # The command a local build uses: it builds, stages the allowed files,
+      # writes the archive to target/dist/ and smokes it.
       - name: Build, package and smoke the archive
         run: cargo xtask package cli --target ${{ matrix.target }}
 
@@ -180,30 +189,38 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # ---- The complete matrix: the required check for this workflow ------------
-  # It always runs and fails unless every job it needs succeeded, because a
-  # job skipped after a failed dependency reports as passing.
+  # The one check to require. GitHub reports a skipped job as passing, so this
+  # one always runs, and accepts skipped builds only where none was needed.
   collect:
     name: Verify the complete matrix
     needs: [prepare, build]
     if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Every build succeeded
+        id: builds
+        shell: bash
         env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
+          PREPARE: ${{ needs.prepare.result }}
+          BUILD: ${{ needs.build.result }}
+          NEEDED: ${{ needs.prepare.outputs.build }}
         run: |
-          echo "$RESULTS"
-          exit ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')) && 1 || 0 }}
+          echo "prepare: $PREPARE; builds needed: $NEEDED; builds: $BUILD"
+          [ "$PREPARE" = success ] || exit 1
+          [ "$NEEDED" = false ] && [ "$BUILD" = skipped ] && exit 0
+          [ "$BUILD" = success ] || exit 1
+          echo "archives=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
+        if: steps.builds.outputs.archives == 'true'
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Download all exact platform archives
+        if: steps.builds.outputs.archives == 'true'
         uses: actions/download-artifact@v8
         with:
           pattern: cli-archive-*
@@ -211,6 +228,7 @@ jobs:
           path: release-artifacts
 
       - name: Verify the complete matrix and generate checksums
+        if: steps.builds.outputs.archives == 'true'
         shell: bash
         run: |
           version='${{ needs.prepare.outputs.version }}'
@@ -228,7 +246,7 @@ jobs:
           (cd release-artifacts && sha256sum --check SHA256SUMS)
 
       - name: Record candidate identity
-        if: needs.prepare.outputs.mode == 'candidate'
+        if: steps.builds.outputs.archives == 'true' && needs.prepare.outputs.mode == 'candidate'
         shell: bash
         run: |
           cat > release-artifacts/CANDIDATE.json <<EOF
@@ -236,7 +254,7 @@ jobs:
           EOF
 
       - name: Retain candidate bundle without publishing a release
-        if: needs.prepare.outputs.mode == 'candidate'
+        if: steps.builds.outputs.archives == 'true' && needs.prepare.outputs.mode == 'candidate'
         uses: actions/upload-artifact@v7
         with:
           name: colosseum-cli-candidate-${{ needs.prepare.outputs.source_sha }}
@@ -264,7 +282,6 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # ---- Publish: a tag push only, after every check has passed ----------------
   publish:
     name: Publish stable release
     if: needs.prepare.outputs.mode == 'release' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -317,10 +334,8 @@ jobs:
           # A stable release from master is the repository's latest; a patch
           # tagged on an older line is not.
           make_latest: ${{ steps.line.outputs.latest }}
-          # SHA256SUMS is generated and re-checked between jobs, but not
-          # published: a checksum file beside the archives it describes proves
-          # nothing an attacker who can replace one cannot also replace. The
-          # per-asset digests GitHub records are the ones to compare against.
+          # SHA256SUMS is not published: whoever could replace an archive could
+          # replace it too. GitHub records a digest of each asset.
           files: |
             release-artifacts/colosseum-cli-*
         env:

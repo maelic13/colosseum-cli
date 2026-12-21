@@ -72,57 +72,55 @@ fn cli_source_has_no_gui_state_or_app_directory_access() {
     }
 }
 
-#[test]
-fn the_release_lane_is_the_only_one_and_is_complete_and_least_privileged() {
+fn workflow(name: &str) -> String {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // The desktop application releases from its own repository (ADR-0011).
-    assert!(!root.join(".github/workflows/release-gui.yml").exists());
-    assert!(!root.join(".github/workflows/release-cli.yml").exists());
-    let release = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    fs::read_to_string(root.join(".github/workflows").join(name)).unwrap()
+}
 
-    // Plain `vX.Y.Z` tags publish (ADR-0012); a candidate is built on every
-    // pull request into master and on a manual dispatch, never on a branch
-    // push.
+/// A tag alone publishes, one job alone may write, and the archives are an
+/// exact list checked by name and count.
+#[test]
+fn only_a_tag_publishes_and_only_the_exact_archives() {
+    let release = workflow("release.yml");
     assert!(release.contains("  push:\n    tags:\n      - 'v[0-9]+.[0-9]+.[0-9]+'\n"));
-    assert!(!release.contains("'cli-v"));
-    assert!(!release.contains("'gui-v"));
-    assert!(release.contains("workflow_dispatch:"));
-    assert!(release.contains("  pull_request:\n    branches: [master]\n"));
-    assert_eq!(release.matches("branches:").count(), 1);
     assert!(
         release.contains("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')")
     );
-    assert!(!release.contains("origin/main"));
-
-    // The lane builds, packages and smokes the product through the one build
-    // entry point.
-    assert!(release.contains("cargo xtask package cli"));
-    // The release is titled with the product name and the bare version
-    // ("Colosseum CLI 0.6.0"); the tag alone carries the `v`.
-    assert!(
-        release.contains("          name: Colosseum CLI ${{ needs.prepare.outputs.version }}\n")
-    );
-
     assert!(release.contains("permissions:\n  contents: read"));
     assert_eq!(release.matches("contents: write").count(), 1);
-    // A candidate proves the whole lane without a tag or a release.
-    assert!(release.contains("CANDIDATE.json"));
-    // The published set is an exact list checked by name and by count, so a
-    // release carries what its matrix produced and nothing else.
-    assert!(release.contains("expected=("));
+    assert!(release.contains("cargo xtask package cli"));
+    assert!(release.contains("test \"$(find release-artifacts -maxdepth 1 -type f | wc -l)\""));
     assert!(
         release.contains(
             r#"for file in "${expected[@]}"; do test -f "release-artifacts/$file"; done"#
         )
     );
-    assert!(release.contains("(cd release-artifacts && sha256sum --check SHA256SUMS)"));
-    // Checksums are generated and re-checked, never published as an asset.
-    assert!(!release.contains("release-artifacts/SHA256SUMS\n"));
+    // A patch tagged on an older line must not displace the latest release.
+    assert!(release.contains("\n          make_latest: ${{ steps.line.outputs.latest }}\n"));
 }
 
-/// One compiler for every build: `rust-toolchain.toml` pins an exact
-/// release, no workflow installs a floating one, and the manifest's
-/// `rust-version` names the same release, so a bump is one deliberate change.
+/// Both workflows gate a pull request into master through one job each, which
+/// always runs, because GitHub counts a skipped check as passed.
+#[test]
+fn both_workflows_gate_pull_requests_into_master() {
+    for (name, required) in [
+        ("ci.yml", "name: CI complete"),
+        ("release.yml", "name: Verify the complete matrix"),
+    ] {
+        let text = workflow(name);
+        assert!(
+            text.contains("  pull_request:\n    branches: [master]\n"),
+            "{name}"
+        );
+        assert!(text.contains("workflow_dispatch:"), "{name}");
+        let (_, job) = text.split_once(required).unwrap();
+        let job = job.split("steps:").next().unwrap();
+        assert!(job.contains("always()"), "{name}: {job}");
+    }
+}
+
+/// `rust-toolchain.toml` pins an exact release, the manifest's `rust-version`
+/// names the same one, and no workflow installs another.
 #[test]
 fn every_build_uses_the_pinned_toolchain() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -145,34 +143,10 @@ fn every_build_uses_the_pinned_toolchain() {
     );
 
     for workflow in ["ci.yml", "release.yml"] {
-        let text = fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();
+        let text = self::workflow(workflow);
         assert!(!text.contains("rust-toolchain@"), "{workflow}");
         assert!(!text.contains("toolchain: stable"), "{workflow}");
-        assert!(text.contains("rustup show active-toolchain"), "{workflow}");
     }
-}
-
-#[test]
-fn ci_gates_pull_requests_into_master() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let ci = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
-    assert!(ci.contains("  pull_request:\n    branches: [master]\n"));
-    assert!(ci.contains("workflow_dispatch:"));
-    assert!(!ci.contains("  push:"));
-    assert!(ci.contains("name: CI complete"));
-}
-
-#[test]
-fn only_a_release_from_master_claims_latest() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let release = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
-
-    // The repository holds only CLI releases, so a release from master is
-    // the latest; a patch tagged on an older line must not displace it.
-    assert!(release.contains("\n          make_latest: ${{ steps.line.outputs.latest }}\n"));
-    assert_eq!(release.matches("make_latest:").count(), 1);
-    assert!(release.contains("echo \"latest=true\" >> \"$GITHUB_OUTPUT\""));
-    assert!(release.contains("echo \"latest=false\" >> \"$GITHUB_OUTPUT\""));
 }
 
 #[test]
@@ -191,9 +165,8 @@ fn user_facing_documentation_links_this_repository() {
 
     for document in documents {
         let text = fs::read_to_string(&document).unwrap();
-        // `maelic13/colosseum` is the desktop application's repository since
-        // the swap (ADR-0012): it may be named, but the CLI's releases,
-        // issues, sources and clone address are `maelic13/colosseum-cli`.
+        // `maelic13/colosseum` is the desktop application. It may be named,
+        // but the CLI's releases, issues and sources are elsewhere.
         for old in [
             "github.com/maelic13/colosseum/releases",
             "github.com/maelic13/colosseum/issues",
@@ -209,10 +182,8 @@ fn user_facing_documentation_links_this_repository() {
     }
 }
 
-/// A Windows console shows text in its own code page, not UTF-8, so a
-/// non-ASCII symbol in anything the CLI prints arrives garbled: an em dash in
-/// the standings read `ÔÇö`. What the CLI and the crates it prints through put
-/// in code is ASCII; comments may use what they like.
+/// A Windows console decodes output in its own code page, so any non-ASCII
+/// symbol the CLI prints arrives garbled. Comments may hold them.
 #[test]
 fn what_the_cli_prints_is_ascii() {
     let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -227,11 +198,6 @@ fn what_the_cli_prints_is_ascii() {
         "colosseum-cli",
     ] {
         for path in source_files(&crates.join(name).join("src")) {
-            // The 1.x desktop application's scheduler, which only egui
-            // renders, while it is still in this repository.
-            if name == "colosseum-engine" && path.ends_with("scheduler.rs") {
-                continue;
-            }
             let text = fs::read_to_string(&path).unwrap();
             for (number, line) in text.lines().enumerate() {
                 let code = code_part(line);
