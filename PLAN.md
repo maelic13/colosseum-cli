@@ -1113,6 +1113,20 @@ it is, because Windows decides which real core a WSL process runs on.
   two efficiency classes (step 36), so `auto` is refused there, the one real
   hybrid at hand.
 
+  *On both machines, 2026-12-21.* Snapdragon X Plus, at c97099f: `capabilities`
+  gives 6 cores of efficiency class 1 and 4 of class 0; `match --placement
+  auto` exits 2 with "efficiency class 1 4-9; efficiency class 0 0-3" and
+  "(0-9)", and each of the three lists is accepted; `nps --scale-threads` is
+  refused the same way and runs with `--cores 4,5`. Two tests of
+  `tests/cli/cpu_allocation.rs` expected `auto` to succeed and failed there.
+  They now expect the refusal where the allowed CPUs are of several types, and
+  fail with that branch taken out; restricted to the CPUs of either type alone,
+  `auto` is accepted and they check the thread warning. Apple M4, macOS 27.3,
+  at e6d98b6: `--placement auto`, `--placement 0-3` and `--a-cores 0
+  --b-cores 1` each exit 2 with "this system cannot pin a process to a CPU" and
+  the reason, and `--placement off` exits 0; the dry run of an unpinned sweep
+  has `"pinned": false`, and `--cores 0` is refused.
+
 ### Deferred
 
 Not steps until reopened; each needs its own evidence first.
