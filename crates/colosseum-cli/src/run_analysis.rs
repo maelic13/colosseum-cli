@@ -251,6 +251,24 @@ pub struct EnginePondering {
     pub games: u32,
     /// Ponder searches that sent `bestmove` before `ponderhit` or `stop`.
     pub early_bestmoves: u32,
+    /// The `ponderhit`s sent. A search that had already answered got none.
+    pub ponderhits: u32,
+    /// The smallest and the median time from the write of `go ponder` to the
+    /// write of its `ponderhit`; absent without a `ponderhit`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ponderhit_gap_min_ns: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ponderhit_gap_median_ns: Option<u64>,
+}
+
+/// The middle value, or the mean of the two middle ones, rounded down.
+fn median(sorted: &[u64]) -> Option<u64> {
+    let upper = *sorted.get(sorted.len() / 2)?;
+    if sorted.len().is_multiple_of(2) {
+        Some(u64::midpoint(sorted[sorted.len() / 2 - 1], upper))
+    } else {
+        Some(upper)
+    }
 }
 
 /// Every engine's pondering, in report order. `None` when no game recorded
@@ -264,11 +282,8 @@ pub fn pondering(
         .order
         .iter()
         .map(|(key, name)| {
-            let mut engine = EnginePondering {
-                engine: name.clone(),
-                games: 0,
-                early_bestmoves: 0,
-            };
+            let (mut games, mut early_bestmoves) = (0, 0);
+            let mut gaps = Vec::new();
             for record in records
                 .iter()
                 .filter(|record| record.sample.eq_ignore_ascii_case(OFFICIAL))
@@ -280,12 +295,21 @@ pub fn pondering(
                     if let Some(report) = report
                         && side.eq_ignore_ascii_case(key)
                     {
-                        engine.games += 1;
-                        engine.early_bestmoves += report.early_bestmoves;
+                        games += 1;
+                        early_bestmoves += report.early_bestmoves;
+                        gaps.extend_from_slice(&report.ponderhit_gaps_ns);
                     }
                 }
             }
-            engine
+            gaps.sort_unstable();
+            EnginePondering {
+                engine: name.clone(),
+                games,
+                early_bestmoves,
+                ponderhits: gaps.len() as u32,
+                ponderhit_gap_min_ns: gaps.first().copied(),
+                ponderhit_gap_median_ns: median(&gaps),
+            }
         })
         .collect::<Vec<_>>();
     engines
@@ -749,23 +773,27 @@ mod tests {
         );
     }
 
-    /// Each engine keeps its count over both colours, and only official games
+    /// Each engine keeps its figures over both colours, and only official games
     /// count. Games played without pondering report nothing.
     #[test]
     fn pondering_is_summed_for_each_engine_over_the_official_games() {
-        let pondered = |number: u32, white: &str, counts: [u32; 2]| {
+        let pondered = |number: u32, white: &str, sides: [(u32, &[u64]); 2]| {
             let mut game = played(number, white, Draw);
-            let [white, black] =
-                counts.map(|early_bestmoves| Some(PonderReport { early_bestmoves }));
+            let [white, black] = sides.map(|(early_bestmoves, gaps)| {
+                Some(PonderReport {
+                    early_bestmoves,
+                    ponderhit_gaps_ns: gaps.to_vec(),
+                })
+            });
             game.clock.white_ponder = white;
             game.clock.black_ponder = black;
             game
         };
-        let mut uncounted = pondered(3, "a", [9, 9]);
+        let mut uncounted = pondered(3, "a", [(9, &[1]), (9, &[1])]);
         uncounted.sample = "post-terminal".into();
         let games = [
-            pondered(1, "a", [2, 0]),
-            pondered(2, "b", [1, 4]),
+            pondered(1, "a", [(2, &[70, 30]), (0, &[])]),
+            pondered(2, "b", [(1, &[]), (4, &[90, 41])]),
             uncounted,
             played(4, "b", Draw),
         ];
@@ -777,6 +805,19 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("Alpha", 2, 6), ("Beta", 2, 1)]
         );
+        let gaps = |engine: &EnginePondering| {
+            (
+                engine.ponderhits,
+                engine.ponderhit_gap_min_ns,
+                engine.ponderhit_gap_median_ns,
+            )
+        };
+        // 30, 41, 70, 90: the median lies between the middle two.
+        assert_eq!(gaps(&report[0]), (4, Some(30), Some(55)));
+        assert_eq!(gaps(&report[1]), (0, None, None));
+        let odd = pondered(1, "a", [(0, &[70, 30, 41]), (0, &[])]);
+        let report = pondering(&[odd], &names()).unwrap();
+        assert_eq!(gaps(&report[0]), (3, Some(30), Some(41)));
         assert_eq!(pondering(&games[3..], &names()), None);
     }
 

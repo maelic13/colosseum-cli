@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use colosseum_core::UciOption;
@@ -116,6 +116,8 @@ pub struct EngineProcess {
     /// The last ponder search ended with a `bestmove` that nobody had asked
     /// for, until the caller takes this.
     early_bestmove: bool,
+    /// When the last `go ponder` was written.
+    ponder_written: WriteStamp,
     /// Stamps of the last search, answered or not, until the caller takes them.
     last_timing: Option<SearchTiming>,
     /// When the game task last took a line from the reader thread.
@@ -208,6 +210,7 @@ impl EngineProcess {
             stderr_tail,
             ponder_early: None,
             early_bestmove: false,
+            ponder_written: WriteStamp::default(),
             last_timing: None,
             cpu,
             last_consumed: Instant::now(),
@@ -391,6 +394,7 @@ impl EngineProcess {
         let go = limits.to_command();
         let go_ponder = format!("go ponder{}", go.strip_prefix("go").unwrap_or_default());
         self.send(&go_ponder).await?;
+        self.ponder_written = Arc::clone(&self.stdin.last);
         self.ponder_early = None;
         self.early_bestmove = false;
         Ok(())
@@ -489,6 +493,21 @@ impl EngineProcess {
             .last_timing
             .and_then(|timing| timing.bestmove_arrived)
             .is_some_and(|arrived| arrived < charged_from);
+        if let Some(timing) = self.last_timing.as_mut()
+            && !self.early_bestmove
+        {
+            // An engine can answer before the writer thread has stamped the
+            // command. The moment it was queued then stands in.
+            let written = self
+                .stdin
+                .last_written()
+                .or_else(|| result.is_ok().then_some(write_returned));
+            timing.ponder_gap = self
+                .ponder_written
+                .get()
+                .zip(written)
+                .map(|(from, to)| to.saturating_duration_since(*from));
+        }
         result
     }
 
@@ -603,9 +622,7 @@ impl EngineProcess {
             if let Some((best_move, ponder)) = parse::parse_bestmove_ponder(line) {
                 // The engine has answered, so the writer thread's last stamp is
                 // that of the command.
-                if let Some(written) = self.stdin.last_written()
-                    && written >= timing.go_stamped
-                {
+                if let Some(written) = self.stdin.last_written() {
                     timing.write_returned = written;
                 }
                 timing.bestmove_arrived = Some(arrived);
@@ -793,11 +810,15 @@ enum PipeEvent {
     Failed(UciError),
 }
 
+/// When one command's write completed; empty until then. Each command has its
+/// own, because the next one can be queued before this one is written.
+type WriteStamp = Arc<OnceLock<Instant>>;
+
 /// The game task's end of the engine's stdin; a writer thread has the pipe.
 struct PipeWriter {
-    commands: std::sync::mpsc::Sender<Vec<u8>>,
-    /// When the last write completed.
-    written: Arc<Mutex<Option<Instant>>>,
+    commands: std::sync::mpsc::Sender<(Vec<u8>, WriteStamp)>,
+    /// The stamp of the last command queued.
+    last: WriteStamp,
     /// The failed write that ended the writer thread.
     failed: Arc<Mutex<Option<(std::io::ErrorKind, String)>>>,
 }
@@ -805,15 +826,18 @@ struct PipeWriter {
 impl PipeWriter {
     /// Queue one command. Once a write has failed, every send returns its
     /// error.
-    fn send(&self, bytes: Vec<u8>) -> Result<(), UciError> {
+    fn send(&mut self, bytes: Vec<u8>) -> Result<(), UciError> {
         if let Some(error) = self.failure() {
             return Err(error);
         }
-        self.commands.send(bytes).map_err(|_| {
-            self.failure().unwrap_or_else(|| {
-                UciError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        self.last = WriteStamp::default();
+        self.commands
+            .send((bytes, Arc::clone(&self.last)))
+            .map_err(|_| {
+                self.failure().unwrap_or_else(|| {
+                    UciError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+                })
             })
-        })
     }
 
     fn failure(&self) -> Option<UciError> {
@@ -822,8 +846,9 @@ impl PipeWriter {
         Some(UciError::Io(std::io::Error::new(*kind, message.clone())))
     }
 
+    /// When the last command's write completed, if it has.
     fn last_written(&self) -> Option<Instant> {
-        *self.written.lock().ok()?
+        self.last.get().copied()
     }
 }
 
@@ -836,29 +861,26 @@ fn spawn_pipe_writer(stdin: ChildStdin) -> Result<PipeWriter, UciError> {
     let mut file = std::fs::File::from(stdin.into_owned_fd()?);
     #[cfg(windows)]
     let mut file = std::fs::File::from(stdin.into_owned_handle()?);
-    let (commands, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
-    let written = Arc::new(Mutex::new(None));
+    let (commands, receiver) = std::sync::mpsc::channel::<(Vec<u8>, WriteStamp)>();
     let failed = Arc::new(Mutex::new(None));
-    let (thread_written, thread_failed) = (Arc::clone(&written), Arc::clone(&failed));
+    let thread_failed = Arc::clone(&failed);
     std::thread::Builder::new()
         .name("uci-stdin".into())
         .spawn(move || {
             use std::io::Write;
-            for bytes in receiver {
+            for (bytes, written) in receiver {
                 if let Err(error) = file.write_all(&bytes) {
                     if let Ok(mut failed) = thread_failed.lock() {
                         *failed = Some((error.kind(), error.to_string()));
                     }
                     return;
                 }
-                if let Ok(mut written) = thread_written.lock() {
-                    *written = Some(Instant::now());
-                }
+                let _ = written.set(Instant::now());
             }
         })?;
     Ok(PipeWriter {
         commands,
-        written,
+        last: WriteStamp::default(),
         failed,
     })
 }
@@ -1307,6 +1329,47 @@ mod ponder_tests {
             engine.stop_ponder(DEADLINE).await.unwrap();
             assert_eq!(engine.take_early_bestmove(), early, "miss, {case}");
         }
+    }
+
+    /// The gap runs from one write to the other. An engine that misses its
+    /// deadline keeps it, and one that had already answered has none.
+    #[tokio::test]
+    async fn a_ponderhit_keeps_its_gap_from_the_write_of_go_ponder() {
+        let position = UciPosition::StartPos { moves: Vec::new() };
+        let go = GoLimits::MoveTime(Duration::from_secs(1));
+        let far = Instant::now() + Duration::from_secs(30);
+        for (arrived, deadline, answers) in [
+            (Some(far), Duration::from_secs(60), true),
+            (None, Duration::from_millis(50), false),
+        ] {
+            let mut engine = answering(far).await;
+            let (sender, silent) = mpsc::unbounded_channel();
+            if arrived.is_none() {
+                engine.lines = silent;
+            }
+            engine.start_ponder(&position, &go).await.unwrap();
+            let written = Arc::clone(&engine.ponder_written);
+            while written.get().is_none() {
+                tokio::task::yield_now().await;
+            }
+            let written = *written.get().unwrap();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let before = Instant::now();
+            let result = engine.ponderhit(deadline, |_| {}).await;
+            let after = Instant::now();
+            assert_eq!(result.is_ok(), answers);
+            let gap = engine.take_search_timing().unwrap().ponder_gap.unwrap();
+            assert!(gap >= before - written && gap <= after - written, "{gap:?}");
+            drop(sender);
+        }
+
+        let mut engine = answering(Instant::now()).await;
+        engine.start_ponder(&position, &go).await.unwrap();
+        engine
+            .ponderhit(Duration::from_secs(60), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(engine.take_search_timing().unwrap().ponder_gap, None);
     }
 }
 

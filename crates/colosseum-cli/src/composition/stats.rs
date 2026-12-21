@@ -554,12 +554,22 @@ pub(crate) fn fault_lines(report: &crate::run_analysis::FaultReport) -> Vec<Stri
 /// One line per engine under `pondering:`.
 pub(crate) fn pondering_lines(engines: &[crate::run_analysis::EnginePondering]) -> Vec<String> {
     let mut lines = vec!["pondering:".to_owned()];
+    let ms = |nanos: u64| nanos as f64 / 1e6;
     lines.extend(engines.iter().map(|engine| {
+        let gap = match (engine.ponderhit_gap_min_ns, engine.ponderhit_gap_median_ns) {
+            (Some(smallest), Some(median)) => format!(
+                ", gap from go ponder {:.3} ms smallest, {:.3} ms median",
+                ms(smallest),
+                ms(median)
+            ),
+            _ => String::new(),
+        };
         format!(
-            "  {}: {} in {}",
+            "  {}: {} in {}; {}{gap}",
             engine.engine,
             crate::progress::plural(engine.early_bestmoves.into(), "early bestmove"),
-            crate::progress::plural(engine.games.into(), "game")
+            crate::progress::plural(engine.games.into(), "game"),
+            crate::progress::plural(engine.ponderhits.into(), "ponderhit"),
         )
     }));
     lines

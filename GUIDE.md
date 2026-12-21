@@ -22,7 +22,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **26** Engine processes at a raised priority — REJECTED 2026-12-21
 - [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [x] **28** A bestmove sent while pondering — DONE 2026-12-21
-- [ ] **29** How soon a ponderhit came after `go ponder` — **I1**
+- [x] **29** How soon a ponderhit came after `go ponder` — DONE 2026-12-21
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from

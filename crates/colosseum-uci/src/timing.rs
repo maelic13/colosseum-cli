@@ -37,6 +37,9 @@ pub struct SearchTiming {
     /// `ponderhit` or at `go` before `stop`. Its reported times then cannot be
     /// set against the charged interval.
     pub earlier_origin: bool,
+    /// From the write of `go ponder` to the write of `ponderhit`. `None` for
+    /// any other search, and for a ponder search that had already answered.
+    pub ponder_gap: Option<Duration>,
     /// The process's counters just before `go_stamped`, where the platform has
     /// them.
     pub process_at_go: Option<ProcessSample>,
@@ -76,6 +79,7 @@ impl SearchTiming {
             consumed: None,
             late: false,
             earlier_origin: false,
+            ponder_gap: None,
             process_at_go: None,
             process_at_answer: None,
         }

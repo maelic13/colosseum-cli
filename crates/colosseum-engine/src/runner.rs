@@ -240,6 +240,11 @@ pub struct PonderReport {
     /// `ponderhit`, `stop`, or `quit` after the game.
     #[serde(default)]
     pub early_bestmoves: u32,
+    /// For each `ponderhit` in the order sent, the time from the write of its
+    /// `go ponder` to its own. One for each ponder search that was hit and had
+    /// not answered early.
+    #[serde(default)]
+    pub ponderhit_gaps_ns: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -913,6 +918,11 @@ async fn play(
                 _ => None,
             };
             round_trips[color_idx(mover)].record(san_moves.len() + 1, timing, movestogo);
+            if let Some(gap) = timing.ponder_gap {
+                pondering[color_idx(mover)]
+                    .ponderhit_gaps_ns
+                    .push(u64::try_from(gap.as_nanos()).unwrap_or(u64::MAX));
+            }
         }
 
         if engine.take_early_bestmove() {
@@ -2144,6 +2154,7 @@ mod tests {
             consumed: None,
             late: false,
             earlier_origin: false,
+            ponder_gap: None,
             process_at_go: None,
             process_at_answer: None,
         };

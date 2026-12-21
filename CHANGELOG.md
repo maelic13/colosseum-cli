@@ -24,6 +24,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   played and scored as before. The new `--fault-early-bestmove` makes it a
   loss by a `protocol` fault instead.
   See [docs/cli/match.md](docs/cli/match.md)
+- **How soon each `ponderhit` came after its `go ponder`.** When the opponent
+  answers at once, the engine's clock starts a moment after it began to
+  ponder. Runs with `--ponder` keep every such gap in `games.jsonl`, and
+  `results.txt`, `result.json` and `stats` give each engine's number of
+  `ponderhit`s with the smallest and the median gap.
+  See [docs/cli/stats.md](docs/cli/stats.md)
 
 ### Fixed
 - **A run's `--json` output and its record hold the same host load.** The

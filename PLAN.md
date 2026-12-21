@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 | Step | Waits for |
 |---|---|
 | 25 | — |
-| 29 | — |
 
 ### History — CLOSED
 
@@ -725,10 +724,10 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   three cases, with kept and with fresh engines, and the flag on each
   (`tests/cli/pondering.rs`); the flag in the configuration of all five
   commands. Each fails with its behaviour broken. No golden file changed.
-- **29 How soon a ponderhit came after `go ponder` — `I1`.** Basilisk's
-  request P2 in the 0.6.0 adoption (2026-12-17): its BAS-C10 time forfeit
-  came when the opponent answered at once, so `ponderhit` reached the engine
-  a moment after its own `go ponder`. Each ponderhit search keeps its gap
+- **29 How soon a ponderhit came after `go ponder` — `I1`, DONE
+  2026-12-21.** Basilisk's request P2 in the 0.6.0 adoption (2026-12-17): its
+  BAS-C10 time forfeit came when the opponent answered at once, so `ponderhit`
+  reached the engine a moment after its own `go ponder`. Each ponderhit search keeps its gap
   from the `go ponder` write to the `ponderhit` write, from the stamps the
   runner already takes: each side's gaps in the game's `games.jsonl` record,
   and per engine the number of ponderhits with the smallest and median gap
@@ -738,6 +737,26 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   own. **Exit:** on a fixture engine whose opponent answers at once, the
   gaps are recorded and the summary equals the one computed by hand from
   `games.jsonl`; games without `--ponder` add no field.
+
+  **Done.** The journal's `clock.white_ponder` and `clock.black_ponder` hold
+  `ponderhit_gaps_ns`, and `pondering` per engine holds `ponderhits` with
+  `ponderhit_gap_min_ns` and `ponderhit_gap_median_ns`, which the `pondering:`
+  block of `results.txt` and `stats` prints in milliseconds. Both ends are the
+  writer thread's stamps: each command has its own, so a `ponderhit` queued
+  before its `go ponder` was written still gives the true gap. A search that
+  lost on time keeps its gap. A ponder that had answered early has none,
+  whether or not a `ponderhit` was sent. Tests: the gap against the clock
+  around both writes, after an answer, a missed deadline and an early answer
+  (`process.rs`); on two fixture engines that answer at once, the summary in
+  every output equals the one computed from `games.jsonl`
+  (`tests/cli/pondering.rs`); odd and even medians and the official sample
+  (`run_analysis.rs`). Each fails with its behaviour broken. No golden file
+  changed. On a real match for both steps, Basilisk 1.12.0 against itself at
+  1+0.01 for 10 games, there was no fault and no early `bestmove`, and the
+  736 gaps gave the summary of `results.txt`. They are as many as the PGN's
+  searches without `h=`, which are the `ponderhit`s, and each is the
+  opponent's charged time plus under 2 ms, but for one with 16 ms of uncharged
+  time.
 
 ### Deferred
 
