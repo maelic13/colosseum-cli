@@ -1026,7 +1026,7 @@ it is, because Windows decides which real core a WSL process runs on.
     the thread was not interrupted. The processor ran between 700 and 3,400 MHz,
     the slow slices after a sleep, on both core types. The median rate stayed
     between 2,960 and 2,975 MHz at every speed, and was 2,974.9 MHz on every CPU
-    at full speed. On battery every CPU ran at six or more speeds from 700 MHz up,
+    at full speed. On battery every CPU ran at five or more speeds from 700 MHz up,
     and the median rate stayed between 2,968 and 2,976 MHz at each.
   - *The measured rate:* the mean of the windows that lost nothing gave 2,975.3
     to 2,976.0 MHz in 40 measurements on a quiet host and 2,975.5 to 2,976.0 with
