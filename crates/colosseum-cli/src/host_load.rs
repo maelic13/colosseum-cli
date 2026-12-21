@@ -2,7 +2,7 @@
 //! game and sampled while games are played. These are figures only; no game's
 //! pace or validity depends on them.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use clap::Args;
@@ -117,6 +117,8 @@ pub(crate) struct HostLoadRun {
     earlier: Vec<LoadFigures>,
     starts: Vec<StartReading>,
     unavailable: Option<String>,
+    /// The report of a run whose record is closed.
+    closed: OnceLock<HostLoadReport>,
 }
 
 impl std::fmt::Debug for HostLoadRun {
@@ -213,6 +215,7 @@ impl HostLoadRun {
             earlier,
             starts,
             unavailable: None,
+            closed: OnceLock::new(),
         })
     }
 
@@ -228,6 +231,7 @@ impl HostLoadRun {
             earlier: Vec::new(),
             starts: earlier.map(|report| report.starts).unwrap_or_default(),
             unavailable: Some(reason),
+            closed: OnceLock::new(),
         }
     }
 
@@ -257,7 +261,20 @@ impl HostLoadRun {
             .unwrap_or_default()
     }
 
+    /// Fix the report. The sampler still runs, and an interval that closes
+    /// after the final record must not reach the command's output.
+    pub(crate) fn close(&self) {
+        self.closed.get_or_init(|| self.figures_so_far());
+    }
+
     pub(crate) fn report(&self) -> HostLoadReport {
+        self.closed
+            .get()
+            .cloned()
+            .unwrap_or_else(|| self.figures_so_far())
+    }
+
+    fn figures_so_far(&self) -> HostLoadReport {
         let (figures, unreadable, error) = self
             .monitor
             .as_ref()
@@ -550,9 +567,48 @@ fn unix_ms() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use colosseum_engine::host_load::{CounterSource, CpuCounter, HostLoadError, Reading};
     use colosseum_engine::{PhysicalCore, SiblingMapping, TopologySource};
+
+    /// One CPU, half of it busy at every reading.
+    struct HalfBusy(u64);
+
+    impl CounterSource for HalfBusy {
+        fn track(&mut self, _: u64, _: RegisteredProcess) {}
+
+        fn read(&mut self, _: &[LogicalCpuId]) -> Result<Reading, HostLoadError> {
+            self.0 += 1;
+            Ok(Reading {
+                cpus: vec![CpuCounter {
+                    busy: self.0 * 50,
+                    total: self.0 * 100,
+                }],
+                trees: Vec::new(),
+            })
+        }
+    }
+
+    /// A run whose slot 0 holds a game, sampled every millisecond.
+    pub(crate) fn sampled_run() -> Arc<HostLoadRun> {
+        let groups = vec![LoadGroup {
+            covered_cpus: vec![cpu(0)],
+            slots: vec![0],
+        }];
+        let interval = Duration::from_millis(1);
+        let monitor =
+            HostLoadMonitor::start(groups.clone(), Box::new(HalfBusy(0)), interval, None).unwrap();
+        monitor.begin_game(0);
+        Arc::new(HostLoadRun {
+            monitor: Some(monitor),
+            groups,
+            earlier: Vec::new(),
+            starts: Vec::new(),
+            unavailable: None,
+            closed: OnceLock::new(),
+        })
+    }
 
     fn cpu(number: u32) -> LogicalCpuId {
         LogicalCpuId { group: 0, number }

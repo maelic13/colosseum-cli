@@ -848,10 +848,11 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
     if let Err(error) = recorder.set_results(compact(&report)) {
         return infrastructure_exit("nps run record", error);
     }
-    let host_report = host_load.as_ref().map(|host_load| host_load.report());
     if let Err(error) = recorder.finish(status) {
         return infrastructure_exit("finish nps run record", error);
     }
+    // After the record is closed, so that both hold the same figures.
+    let host_report = host_load.as_ref().map(|host_load| host_load.report());
     let abandoned = load_journal(&root)
         .and_then(|journal| {
             counted_samples(&journal, &checkpoint, &read.participants, &read.design)

@@ -363,6 +363,9 @@ impl RunRecorder {
             return Err(RunRecordError::NonTerminalFinish);
         }
         self.require_running()?;
+        if let Some(host_load) = &self.host_load {
+            host_load.close();
+        }
         self.record.status = status;
         self.touch();
         self.persist()
@@ -668,6 +671,31 @@ mod tests {
                 build.text()
             )
         );
+    }
+
+    #[test]
+    fn a_closed_record_holds_the_host_load_the_command_prints_after_it() {
+        let root = tempfile::tempdir().unwrap();
+        let run = RunDirectory::create_unique(root.path(), "match", &config(root.path()))
+            .unwrap()
+            .directory;
+        let host_load = crate::host_load::tests::sampled_run();
+        let sampled = || host_load.current_figures()[0].intervals;
+        let wait_past = |intervals: u64| {
+            while sampled() <= intervals {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let mut recorder = RunRecorder::begin(&run, "match").unwrap();
+        recorder.attach_host_load(Arc::clone(&host_load)).unwrap();
+        wait_past(0);
+        recorder.finish(RunStatus::Completed).unwrap();
+        // The sampler goes on after the record is closed.
+        wait_past(sampled());
+
+        let record = RunRecord::read(&run.paths().root).unwrap();
+        let printed = serde_json::to_value(host_load.report()).unwrap();
+        assert_eq!(record.host_load, Some(printed));
     }
 
     #[test]
