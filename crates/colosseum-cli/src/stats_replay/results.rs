@@ -216,10 +216,22 @@ pub(super) fn run_telemetry(
     let Some([a, b]) = names else {
         return analyze_pgn(pgn);
     };
-    let games = crate::journal::read_journal_bytes(journal)
-        .into_iter()
+    let records = crate::journal::read_journal_bytes(journal);
+    let games = records
+        .iter()
         .filter_map(|record| Some((record.number, side_had_white(&record.white)?)));
-    analyze_run_pgn(pgn, &RunSides::new([a.to_owned(), b.to_owned()], games))
+    let ended = records
+        .iter()
+        .map(|record| {
+            let span = record
+                .slot
+                .as_ref()
+                .map(|slot| (slot.started_unix_us, slot.ended_unix_us));
+            (record.number, span)
+        })
+        .collect();
+    let sides = RunSides::new([a.to_owned(), b.to_owned()], games).with_order(ended);
+    analyze_run_pgn(pgn, &sides)
 }
 
 /// Whether the journal's `white` names engine A, for a two-engine run.

@@ -18,8 +18,54 @@ pub struct SearchTelemetryReport {
     pub excluded_opening_moves: u32,
     pub node_semantics_warning: &'static str,
     pub engines: Vec<EngineTelemetryReport>,
+    /// The two sides of a run against each other, and over each fifth of its
+    /// games.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sides: Option<SideComparison>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+}
+
+/// Engine A's and engine B's speed and depth, over the run and over each fifth
+/// of its games in the order they ended, so that a drift over the run shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SideComparison {
+    /// Engine A's name, then engine B's.
+    pub engines: [String; 2],
+    /// B's `engine_time_nps` over A's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_time_nps_b_over_a: Option<f64>,
+    pub fifths: Vec<TelemetryFifth>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TelemetryFifth {
+    /// From 1.
+    pub fifth: u32,
+    pub games: u32,
+    /// When the first of its games started and the last ended, where the
+    /// journal says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_unix_us: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_unix_us: Option<u64>,
+    /// Engine A, then engine B.
+    pub engines: Vec<FifthEngine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_time_nps_b_over_a: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FifthEngine {
+    pub engine: String,
+    /// Mean depth of its moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f64>,
+    /// Mean depth of its moves with a centipawn score.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub non_mate_depth: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_time_nps: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -40,6 +86,11 @@ pub struct EngineTelemetryReport {
     /// Total nodes over total search time, over the moves that reported both.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nodes_per_second: Option<f64>,
+    /// Total nodes over the engine's own time: the charged time less the
+    /// harness's (`t` less `h`), over the moves where that is positive. The
+    /// round trip and the waits of a busy host stay out of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_time_nps: Option<f64>,
     /// Score in centipawns from the mover's side. A mate score is a distance,
     /// not an evaluation: it counts as covered but is in no centipawn figure.
     pub score_cp: TelemetryMetric,
@@ -134,6 +185,9 @@ struct EngineSamples {
     /// Nodes and seconds summed over the moves that reported both.
     timed_nodes: f64,
     timed_seconds: f64,
+    /// The same over the engine's own time.
+    engine_nodes: f64,
+    engine_seconds: f64,
     score_cp: Vec<f64>,
     absolute_score_cp: Vec<f64>,
     mate_scores: u32,
@@ -155,13 +209,14 @@ pub fn unavailable(reason: impl Into<String>) -> SearchTelemetryReport {
         excluded_opening_moves: 0,
         node_semantics_warning: NODE_SEMANTICS_WARNING,
         engines: Vec::new(),
+        sides: None,
         unavailable_reason: Some(reason.into()),
     }
 }
 
 /// Search telemetry per engine, named by each game's `White` and `Black` tags.
 pub fn analyze_pgn(text: &str) -> SearchTelemetryReport {
-    analyze_games(text, |_| None)
+    analyze_games(split_pgn(text), |_| None)
 }
 
 /// Which side had White in each game of a two-engine run, by `GameNumber`, as
@@ -174,6 +229,9 @@ pub struct RunSides {
     /// Whether engine A had White, by game number. A number the journal gives
     /// both sides is left out, and its game is named by its tags.
     pub a_white: BTreeMap<u32, bool>,
+    /// Game numbers in the order the games ended, with when each started and
+    /// ended where the journal says.
+    pub ended: Vec<(u32, Option<(u64, u64)>)>,
 }
 
 impl RunSides {
@@ -193,7 +251,18 @@ impl RunSides {
         for number in ambiguous {
             a_white.remove(&number);
         }
-        Self { names, a_white }
+        Self {
+            names,
+            a_white,
+            ended: Vec::new(),
+        }
+    }
+
+    /// The games in the order they ended, for the fifths of a run.
+    #[must_use]
+    pub fn with_order(mut self, ended: Vec<(u32, Option<(u64, u64)>)>) -> Self {
+        self.ended = ended;
+        self
     }
 
     /// White's and Black's names, for a game whose sides the journal gives.
@@ -211,18 +280,113 @@ impl RunSides {
 /// [`analyze_pgn`] for a two-engine run's own PGN, per side instead of per
 /// name.
 pub fn analyze_run_pgn(text: &str, sides: &RunSides) -> SearchTelemetryReport {
-    analyze_games(text, |game| sides.players(game))
+    let games = split_pgn(text);
+    let mut report = analyze_games(games.iter().copied(), |game| sides.players(game));
+    if report.status == "available" {
+        report.sides = Some(compare_sides(&games, sides, &report.engines));
+    }
+    report
 }
 
-/// The telemetry of every game in `text`. `players` names White and Black;
-/// where it has no answer, the game's tags do.
-fn analyze_games(
-    text: &str,
+/// The ratio of B's figure to A's, where both have one.
+fn b_over_a<'a>(
+    engines: impl IntoIterator<Item = (&'a str, Option<f64>)> + Clone,
+    names: &[String; 2],
+) -> Option<f64> {
+    if names[0] == names[1] {
+        return None;
+    }
+    let of = |name: &str| {
+        engines
+            .clone()
+            .into_iter()
+            .find(|(engine, _)| *engine == name)
+            .and_then(|(_, value)| value)
+    };
+    let (a, b) = (of(&names[0])?, of(&names[1])?);
+    (a > 0.0).then(|| b / a)
+}
+
+/// The sides over the run, and over each fifth of its games in the order the
+/// journal has them end. Fifth `k` holds the games whose place `i` of `n` has
+/// `5 i / n = k`, so the fifths differ by at most one game.
+fn compare_sides(
+    games: &[&str],
+    sides: &RunSides,
+    engines: &[EngineTelemetryReport],
+) -> SideComparison {
+    let speed = |engines: &[EngineTelemetryReport]| {
+        engines
+            .iter()
+            .map(|engine| (engine.engine.clone(), engine.engine_time_nps))
+            .collect::<Vec<_>>()
+    };
+    let ratio = |pairs: &[(String, Option<f64>)]| {
+        b_over_a(
+            pairs.iter().map(|(name, value)| (name.as_str(), *value)),
+            &sides.names,
+        )
+    };
+    let by_number = games
+        .iter()
+        .filter_map(|game| Some((pgn_tag(game, "GameNumber")?.parse::<u32>().ok()?, *game)))
+        .collect::<BTreeMap<_, _>>();
+    let ordered = sides
+        .ended
+        .iter()
+        .filter_map(|(number, span)| Some((*by_number.get(number)?, *span)))
+        .collect::<Vec<_>>();
+    let count = ordered.len();
+    let mut fifths = Vec::new();
+    for fifth in 0..5 {
+        let members = ordered
+            .iter()
+            .enumerate()
+            .filter(|(place, _)| place * 5 / count.max(1) == fifth)
+            .map(|(_, game)| *game)
+            .collect::<Vec<_>>();
+        if members.is_empty() {
+            continue;
+        }
+        let part = analyze_games(members.iter().map(|(game, _)| *game), |game| {
+            sides.players(game)
+        });
+        let spans = members.iter().filter_map(|(_, span)| *span);
+        fifths.push(TelemetryFifth {
+            fifth: fifth as u32 + 1,
+            games: members.len() as u32,
+            started_unix_us: spans.clone().map(|(start, _)| start).min(),
+            ended_unix_us: spans.map(|(_, end)| end).max(),
+            engines: sides
+                .names
+                .iter()
+                .filter_map(|name| part.engines.iter().find(|engine| engine.engine == *name))
+                .map(|engine| FifthEngine {
+                    engine: engine.engine.clone(),
+                    depth: engine.depth.mean,
+                    non_mate_depth: engine.non_mate_depth.mean,
+                    engine_time_nps: engine.engine_time_nps,
+                })
+                .collect(),
+            engine_time_nps_b_over_a: ratio(&speed(&part.engines)),
+        });
+    }
+    SideComparison {
+        engines: sides.names.clone(),
+        engine_time_nps_b_over_a: ratio(&speed(engines)),
+        fifths,
+    }
+}
+
+/// The telemetry of `games`. `players` names White and Black; where it has no
+/// answer, the game's tags do.
+fn analyze_games<'a>(
+    games: impl IntoIterator<Item = &'a str>,
     players: impl Fn(&str) -> Option<(String, String)>,
 ) -> SearchTelemetryReport {
     let mut by_engine = BTreeMap::<String, EngineSamples>::new();
     let mut excluded_opening_moves = 0_u32;
-    for game in split_pgn(text) {
+    for game in games {
         let (white, black) = players(game).unwrap_or_else(|| {
             (
                 pgn_tag(game, "White").unwrap_or_else(|| "White".into()),
@@ -328,6 +492,13 @@ fn analyze_games(
                 if elapsed > 0.0 {
                     samples.implied_nps.push(nodes / elapsed);
                 }
+                if let Some(overhead) = parsed.telemetry.overhead_ms {
+                    let own = elapsed - overhead / 1_000.0;
+                    if own > 0.0 {
+                        samples.engine_nodes += nodes;
+                        samples.engine_seconds += own;
+                    }
+                }
             }
         }
     }
@@ -346,6 +517,8 @@ fn analyze_games(
             implied_nps: metric(samples.implied_nps, samples.eligible),
             nodes_per_second: (samples.timed_seconds > 0.0)
                 .then(|| samples.timed_nodes / samples.timed_seconds),
+            engine_time_nps: (samples.engine_seconds > 0.0)
+                .then(|| samples.engine_nodes / samples.engine_seconds),
             score_cp: score_metric(samples.score_cp, samples.eligible, samples.mate_scores),
             mean_absolute_score_cp: score_metric(
                 samples.absolute_score_cp,
@@ -378,6 +551,7 @@ fn analyze_games(
         excluded_opening_moves,
         node_semantics_warning: NODE_SEMANTICS_WARNING,
         engines,
+        sides: None,
         unavailable_reason: (annotated == 0).then(|| {
             "no supported post-opening search annotations were found; metrics are unavailable, not zero"
                 .into()
@@ -889,6 +1063,84 @@ mod tests {
         let white = engine("A");
         assert_eq!(white.harness_overhead_ms.max, Some(3.0));
         assert_eq!(white.harness_overhead_ms.over_margin, 0);
+    }
+
+    /// Engine A searches 2,000 nodes in 20 ms of its own time (30 charged, 10
+    /// overhead) and B 1,500 in 10 ms, at depth `number` and `10 + number` in
+    /// game `number`. The games ended in reverse order.
+    #[test]
+    fn the_sides_are_compared_over_their_own_time_and_by_fifths_of_the_run() {
+        let game = |number: u32| {
+            let a = format!("d={number} t=30ms h=10ms n=2000");
+            let b = format!("d={} t=30ms h=20ms n=1500", 10 + number);
+            let (white, black) = if number % 2 == 1 { (a, b) } else { (b, a) };
+            // An answer that came before its overhead was spent has no time of
+            // its own.
+            format!(
+                "[Event \"x\"]\n[GameNumber \"{number}\"]\n[Result \"*\"]\n\n                 1. e4 {{{white}}} e5 {{{black}}} 2. Nf3 {{t=5ms h=9ms n=99999}} *\n\n"
+            )
+        };
+        let pgn = (1..=6).map(game).collect::<String>();
+        let sides = RunSides::new(
+            ["A".into(), "B".into()],
+            (1..=6).map(|number| (number, number % 2 == 1)),
+        )
+        .with_order(
+            (1..=6)
+                .rev()
+                .map(|number| {
+                    (
+                        number,
+                        Some((100 * u64::from(number), 100 * u64::from(number) + 50)),
+                    )
+                })
+                .collect(),
+        );
+        let report = analyze_run_pgn(&pgn, &sides);
+        let speed = |name: &str| {
+            report
+                .engines
+                .iter()
+                .find(|engine| engine.engine == name)
+                .unwrap()
+                .engine_time_nps
+                .unwrap()
+        };
+        assert!((speed("A") - 100_000.0).abs() < 1e-6, "{}", speed("A"));
+        assert!((speed("B") - 150_000.0).abs() < 1e-6, "{}", speed("B"));
+        let sides = report.sides.unwrap();
+        assert!((sides.engine_time_nps_b_over_a.unwrap() - 1.5).abs() < 1e-12);
+        // Six games: places 0 and 1 in the first fifth, one game in each other.
+        let shape = sides
+            .fifths
+            .iter()
+            .map(|fifth| {
+                (
+                    fifth.fifth,
+                    fifth.games,
+                    fifth.started_unix_us,
+                    fifth.ended_unix_us,
+                    fifth
+                        .engines
+                        .iter()
+                        .map(|engine| engine.depth)
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            shape,
+            [
+                (1, 2, Some(500), Some(650), vec![Some(5.5), Some(15.5)]),
+                (2, 1, Some(400), Some(450), vec![Some(4.0), Some(14.0)]),
+                (3, 1, Some(300), Some(350), vec![Some(3.0), Some(13.0)]),
+                (4, 1, Some(200), Some(250), vec![Some(2.0), Some(12.0)]),
+                (5, 1, Some(100), Some(150), vec![Some(1.0), Some(11.0)]),
+            ]
+        );
+        for fifth in &sides.fifths {
+            assert!((fifth.engine_time_nps_b_over_a.unwrap() - 1.5).abs() < 1e-12);
+        }
     }
 
     #[test]

@@ -1013,7 +1013,7 @@
         "ponder": false,
         "status": "completed"
       },
-      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move",
+      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move\nby fifths of the games, in the order they ended:\n  fifth 1 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores\n  fifth 2 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores; B no figures\n  fifth 3 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores\n  fifth 4 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores; B no figures",
       "run-record.json": {
         "anomalies": [],
         "command": "match",
@@ -1249,6 +1249,72 @@
             "excluded_opening_moves": 0,
             "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
             "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "sides": {
+              "engines": [
+                "A",
+                "B"
+              ],
+              "fifths": [
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 1,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "engine": "B"
+                    }
+                  ],
+                  "fifth": 2,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 3,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "engine": "B"
+                    }
+                  ],
+                  "fifth": 4,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                }
+              ]
+            },
             "status": "available",
             "supported_syntaxes": [
               "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
@@ -1995,6 +2061,72 @@
           "excluded_opening_moves": 0,
           "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
           "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+          "sides": {
+            "engines": [
+              "A",
+              "B"
+            ],
+            "fifths": [
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "A",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 1,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "A",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "engine": "B"
+                  }
+                ],
+                "fifth": 2,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "A",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 3,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "A",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "engine": "B"
+                  }
+                ],
+                "fifth": 4,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              }
+            ]
+          },
           "status": "available",
           "supported_syntaxes": [
             "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
@@ -3044,7 +3176,7 @@
         "ponder": false,
         "status": "completed"
       },
-      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move",
+      "results.txt": "Elo and nElo unavailable: expected score must be strictly between zero and one; got 1\nPtnml: [0, 0, 0, 0, 2]\nA: as White 2 W / 0 D / 0 L of 2, score 100.0%; as Black 2 W / 0 D / 0 L of 2, score 100.0%\nB: as White 0 W / 0 D / 2 L of 2, score 0.0%; as Black 0 W / 0 D / 2 L of 2, score 0.0%\nterminations: IllegalMove 4\n  A: won IllegalMove 4; drew none; lost none\n  B: won none; drew none; lost IllegalMove 4\nfaults: B IllegalMove (illegal-move) during play x4, scored as a loss\ntime losses: none\nA: 4 of 4 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 4 moves; 1 nodes per move; <n> ms per move\nB: 2 of 2 moves annotated (100.0%); <n> ms per move\nby fifths of the games, in the order they ended:\n  fifth 1 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores\n  fifth 2 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores; B no figures\n  fifth 3 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores\n  fifth 4 (1 game, <stamp> to <stamp> UTC): A depth 1.00, 1.00 without mate scores; B no figures",
       "run-record.json": {
         "anomalies": [],
         "command": "match",
@@ -3280,6 +3412,72 @@
             "excluded_opening_moves": 0,
             "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
             "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "sides": {
+              "engines": [
+                "A",
+                "B"
+              ],
+              "fifths": [
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 1,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "engine": "B"
+                    }
+                  ],
+                  "fifth": 2,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 3,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "A",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "engine": "B"
+                    }
+                  ],
+                  "fifth": 4,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                }
+              ]
+            },
             "status": "available",
             "supported_syntaxes": [
               "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",

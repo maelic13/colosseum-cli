@@ -166,6 +166,8 @@ const VOLATILE_KEYS: &[&str] = &[
 /// during it; the build's commit.
 const OPTIONAL_KEYS: &[&str] = &[
     "nodes_per_second",
+    "engine_time_nps",
+    "engine_time_nps_b_over_a",
     "outside_share_max",
     "held_ns",
     "kernel_ns",
@@ -254,23 +256,27 @@ fn scrub_hashes(text: &str) -> String {
     out
 }
 
-/// Hide the time in an incident file's name, `20261122-143624-000`.
+/// Hide the time in an incident file's name, `20261122-143624-000`, and a
+/// time of day, `2026-12-21 21:03:05`.
 fn scrub_stamps(text: &str) -> String {
     let bytes = text.as_bytes();
-    let shape = b"dddddddd-dddddd-ddd";
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
     while index < bytes.len() {
-        let matches = bytes.len() - index >= shape.len()
-            && shape.iter().enumerate().all(|(offset, expected)| {
-                let byte = bytes[index + offset];
-                if *expected == b'd' {
-                    byte.is_ascii_digit()
-                } else {
-                    byte == *expected
-                }
+        let rest = &bytes[index..];
+        let shape = [&b"dddddddd-dddddd-ddd"[..], b"dddd-dd-dd dd:dd:dd"]
+            .into_iter()
+            .find(|shape| {
+                rest.len() >= shape.len()
+                    && shape.iter().zip(rest).all(|(expected, byte)| {
+                        if *expected == b'd' {
+                            byte.is_ascii_digit()
+                        } else {
+                            byte == expected
+                        }
+                    })
             });
-        if matches {
+        if let Some(shape) = shape {
             out.push_str("<stamp>");
             index += shape.len();
         } else {

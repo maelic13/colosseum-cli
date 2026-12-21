@@ -58,6 +58,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   are fast cores, and its output says that nothing was pinned.
   See [docs/cli/nps.md](docs/cli/nps.md#without-pinning)
 
+- **Speed and depth by side.** `stats`, `result.json` and `results.txt` give
+  each engine's nodes per second over its own time, without the harness's
+  round trip, and for a two-engine run the ratio of the sides, and each side's
+  speed and depth over each fifth of the games, with the fifth's time window, so
+  that a drift over the run shows.
+  See [docs/cli/stats.md](docs/cli/stats.md)
+
 ### Changed
 - **`--placement auto` no longer chooses between core types.** On a processor
   with fast and slow cores it refuses and prints the CPUs of each type and of

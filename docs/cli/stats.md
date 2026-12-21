@@ -189,6 +189,30 @@ out and depth falls while nodes and time per move rise. A mate score counts towa
 out of the centipawn values: it is a claim about distance to mate, not an
 evaluation on the same scale.
 
+Where moves carry `h=` too, `engine_time_nps` is the rate over the engine's
+own time instead: total nodes over the charged time less the harness's, `t`
+less `h`, over the moves where that is positive. It leaves out the round trip
+and the waits of a busy host, which the charged time holds, so it is what to
+compare when two arms search with different numbers of threads.
+
+For a run directory of two engines, `sides` compares them: B's
+`engine_time_nps` over A's, and each fifth of the games in the order they
+ended, with its first start and last end from the journal, each side's mean
+depth over all its moves and over those with a centipawn score, its
+`engine_time_nps`, and the ratio again. A run whose speed or depth drifts, as a
+host that warms up or a busy hour would make it, shows as fifths that differ.
+Which difference matters is yours to decide:
+
+```text
+nodes per second over the engines' own time: One 1.810M, Two 1.784M; B/A 0.9857
+by fifths of the games, in the order they ended:
+  fifth 1 (2 games, 2026-12-21 21:34:36 to 2026-12-21 21:34:39 UTC): One depth 11.38, 11.38 without mate scores, 1.843M NPS; Two depth 10.97, 10.97 without mate scores, 1.808M NPS; B/A 0.9808
+```
+
+A fifth holds the games whose place `i` of `n` has `5 i / n` equal to its
+number less one, so the fifths differ by at most one game, and a run of fewer
+than five games has fewer fifths. A tournament has no `sides`.
+
 Where moves carry `h=`, each engine also gets its harness-overhead
 distribution: the 50th, 99th and 99.9th percentiles and the maximum, in
 milliseconds, and how many moves' overhead exceeded that side's time margin

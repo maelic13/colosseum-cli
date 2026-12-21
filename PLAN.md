@@ -1130,6 +1130,29 @@ it is, because Windows decides which real core a WSL process runs on.
   the reason, and `--placement off` exits 0; the dry run of an unpinned sweep
   has `"pinned": false`, and `--cores 0` is refused.
 
+- **39 Speed and depth by side — `I1`, DONE 2026-12-21.** Basilisk's answer
+  to the 0.7.0 adoption question (2026-12-21): its `smp_read.py sides` reads,
+  for every multi-thread comparison, each side's rate over its own time, its
+  depth and the ratio of the sides, over the run and over each fifth of the
+  games, from the CLI's own move comments. Nothing in it is Basilisk's, and
+  which ratio counts stays with the project. **Exit:** `stats`, `result.json`
+  and `results.txt` give those figures, equal to hand arithmetic on a recorded
+  run, and nothing else changes.
+
+  **Done.** `pgn_telemetry.rs`: each engine's `engine_time_nps`, total nodes
+  over the summed `t - h` of the moves where it is positive, and `sides` for a
+  run of two engines with the ratio B over A and the fifths, ordered by the
+  journal and with its start and end stamps. `nodes_per_second` keeps its
+  meaning. Tests: six games written in another order than they ended, with an
+  answer whose overhead exceeded its time, give the speeds, the ratio, every
+  fifth's games, window and depths by hand (`pgn_telemetry.rs`); the date of a
+  stamp, a leap day included (`composition/stats.rs`). Each fails with its bug
+  planted: the non-positive time kept, the PGN's order, the ratio inverted, the
+  charged time. The golden run files gain only `sides` and the new lines of
+  `results.txt`, whose times the comparison masks. In WSL, Rarog against itself
+  for 10 games at 40 ms: 1.81M and 1.78M NPS over their own time against 1.53M
+  and 1.49M over the charged time, ratio 0.986, five fifths of two games.
+
 ### Deferred
 
 Not steps until reopened; each needs its own evidence first.
