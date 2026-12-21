@@ -10,13 +10,13 @@ mod platform;
 #[path = "cpu_time/macos.rs"]
 mod platform;
 #[cfg(not(any(
-    all(windows, target_arch = "x86_64"),
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
     target_os = "linux",
     target_os = "macos"
 )))]
 #[path = "cpu_time/unsupported.rs"]
 mod platform;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "cpu_time/windows.rs"]
 mod platform;
 
@@ -89,7 +89,7 @@ pub fn cpu_time_support() -> Result<CpuTimeSource, String> {
 #[cfg(all(
     test,
     any(
-        all(windows, target_arch = "x86_64"),
+        all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
         target_os = "linux",
         target_os = "macos"
     )

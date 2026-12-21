@@ -87,8 +87,8 @@ pub(crate) struct NpsCommand {
     pub(crate) cold_init_depth: Option<u32>,
     /// Loaded read: this many one-thread engines search at once, half of them
     /// for each arm, each pinned to a physical core of its own from --cores and
-    /// timed by its process's CPU time. Needs --state session, and x86-64
-    /// Windows, Linux or macOS. macOS cannot pin: leave --cores out there.
+    /// timed by its process's CPU time. Needs --state session. macOS cannot
+    /// pin: leave --cores out there.
     #[arg(long, value_name = "ENGINES", value_parser = clap::value_parser!(u32).range(2..))]
     pub(crate) loaded: Option<u32>,
     /// In a loaded read, how many positions count, from the first. An engine
@@ -1418,6 +1418,16 @@ mod tests {
                     .collect(),
             },
         }
+    }
+
+    /// Without a CPU clock a loaded read is refused for that reason, whatever
+    /// else the host offers.
+    #[test]
+    fn a_loaded_read_is_refused_without_a_cpu_clock() {
+        let mut host = ReadHost::detect().without_pinning();
+        host.cpu_time = Err("no CPU clock".into());
+        let refused = nps_load(2, 1, &CpuAllocation::Unrestricted, &host);
+        assert_eq!(refused.unwrap_err(), "--loaded: no CPU clock");
     }
 
     #[test]

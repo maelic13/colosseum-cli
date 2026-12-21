@@ -38,11 +38,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   process's CPU time. The arms exchange cores every cycle, `--count-positions`
   says how many positions count, and an engine that is done keeps searching
   until the last one is. Everything else works as in other reads, `--dir`
-  included. It needs x86-64 Windows, Linux or macOS, and
+  included. It needs Windows, Linux or macOS, and
   `--state session`; macOS cannot pin, and its reads say so.
   See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
 
-- **On Linux and macOS, how long an engine was kept off its processors.**
+- **On Windows Arm64, Linux and macOS, how long an engine was kept off its
+  processors.**
   `games.jsonl` and the report of a lost game give `held_ns`, `kernel_ns` and `page_faults`
   of each side's searches there too, as on x86-64 Windows. `capabilities` says
   which clock reads an engine's CPU time, or why there is none.

@@ -158,7 +158,7 @@ colosseum-cli nps D:\pool\a1.exe --a-build D:\pool\a2.exe `
   --option Hash=64 --warmup 0 --cycles 6 --dir reads\prefetch
 ```
 
-It needs x86-64 Windows, Linux or macOS, `--state session` and one thread per engine,
+It needs Windows, Linux or macOS, `--state session` and one thread per engine,
 and refuses anything else before an engine starts; `capabilities` names the
 CPU clock of the host, or why there is none. `--dir`, resuming, extending,
 `status`, host load and per-arm options work as in any other read.

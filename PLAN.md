@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 36 | a Windows Arm64 PC |
 | 37 | a run of the checks |
 
 ### History — CLOSED
@@ -991,7 +990,7 @@ it is, because Windows decides which real core a WSL process runs on.
   cache and a falling processor clock are both possible causes; neither was
   measured. Both arms slowed alike, so the difference held. `docs/cli/nps.md`
   advises to leave two fast cores free; the limit stays at their number.
-- **36 The readings of Windows Arm64 — `V`, then `I2`.** `held_ns` and
+- **36 The readings of Windows Arm64 — `V`, then `I2`, DONE 2026-12-21.** `held_ns` and
   `nps --loaded` need a CPU clock that resolves a search. Windows x64 counts
   a process's cycles against the time-stamp counter; whether the same call
   has a usable, constant rate on Arm64 is not known, and it is not guessed.
@@ -999,11 +998,56 @@ it is, because Windows decides which real core a WSL process runs on.
   it is constant the reads are enabled there with that evidence, and if not
   the refusal and the documents say what was found.
 
-  **Prepared.** `python tools/cycle_rate.py` pins itself to each CPU, keeps it
-  busy and prints the cycles a second of the process. On the maintainer's x64
-  PC it reads the time-stamp rate, 3,394 MHz, on every CPU but interrupted
-  ones. The refusal names the platform. A platform file under `cpu_time/` is
-  all that has to be added if the rate is constant.
+  **Done.** Windows counts a thread's cycles at one constant rate there,
+  whatever the core type and the clock speed, so its cycles are CPU time as on
+  x64. `cpu_time/windows_arm64.rs` measures the rate at the start and
+  `cpu_time/windows.rs` does the rest for both; its x64 code is unchanged.
+  Measured on a Snapdragon X X1P64100, Windows 11 build 26300, on mains, balanced
+  power plan: CPUs 0 to 3 are efficiency class 0, CPUs 4 to 9 class 1.
+
+  - *By CPU*, `tools/cycle_rate.py`, the highest round of each CPU in MHz:
+
+    | | CPU 0 | CPUs 1 to 3 | CPUs 4 to 9 |
+    |---|---|---|---|
+    | 100 ms, three runs | 2,912 to 2,936 | 2,958 to 2,973 | 2,949 to 2,970 |
+    | 5 ms, two runs | 2,968 to 2,971 | 2,969 to 2,974 | 2,969 to 2,974 |
+    | 100 ms, CPUs 1, 5 and 9 busy | 2,921 | 2,973 to 2,979 | 2,968 to 2,973 |
+
+    The last row is without the three busy CPUs, which read half, as they should.
+    Long rounds read low because each contains interruptions, CPU 0 the most.
+  - *Against the clock speed.* That tool cannot tell a constant rate from a clock
+    that stays the same, so a probe compared it with the processor's own cycle
+    counter, in slices of about 250 µs in which a chain of multiplies shows that
+    the thread was not interrupted. The processor ran between 700 and 3,400 MHz,
+    the slow slices after a sleep, on both core types. The median rate stayed
+    between 2,960 and 2,975 MHz at every speed, and was 2,974.9 MHz on every CPU
+    at full speed.
+  - *The measured rate:* the mean of the windows that lost nothing gave 2,975.3
+    to 2,976.0 MHz in 40 measurements on a quiet host and 2,975.5 to 2,976.0 with
+    three busy processes on the same CPU, an error below 0.03%. A resumed read
+    measures it again; within one process it is the same for both arms.
+  - *A waiting process* collected 79,162 cycles in a second, 27 µs.
+  - *Loaded reads* of the fixture, six cycles on each of three pairs of cores:
+    searches that spin for 50 ms read 49.7 to 50.1 ms of CPU time, and those of
+    5 ms 4.93 to 5.10 ms.
+  - *CPU over wall time* is 0.99 at 50 ms and 0.96 at 5 ms with the engines in
+    different clusters of cores, and 0.96 and 0.71 in one. In one cluster each
+    search waits about 2 ms more, because the others fall asleep and must
+    wake up: with one CPU of each kept busy the wait is 0.2 ms again. It is wall
+    time outside the engine's CPU time, so the rate does not contain it.
+
+  Not measured: on battery, where the clock is lower, although the rate did not
+  depend on the clock here; another Arm64 processor; and an x64 build of the CLI
+  under emulation. The x64 build was not compiled on this PC.
+
+  Tests: a process that spins uses as much CPU time as wall time, and interrupted
+  windows do not lower the rate (`windows_arm64.rs`); the counters' and the loaded
+  read's tests now run there too; a loaded read without a CPU clock is refused, on
+  every platform (`composition/nps.rs`). Each new test fails with its bug planted.
+
+  The host load stays on its 15.6 ms ticks there. With a constant rate it could
+  become exact, as on x64, if the idle cycles of a CPU count at the same rate,
+  which was not measured.
 - **37 Tests on the three platforms that have none — `I1`.** Linux Arm64,
   Windows Arm64 and macOS Intel get an archive and a smoke test but no test
   run. **Exit:** the suite runs on all three in every pull request within the

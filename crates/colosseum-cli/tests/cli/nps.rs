@@ -481,24 +481,7 @@ fn cold_init_and_session_states_send_their_commands_in_order() {
     }
 }
 
-/// Where an engine's CPU time cannot be read, a loaded read is refused before
-/// anything runs.
-#[cfg(all(windows, not(target_arch = "x86_64")))]
-#[test]
-fn a_loaded_read_is_refused_without_a_cpu_clock() {
-    let output = cli()
-        .arg("nps")
-        .arg(fixture())
-        .args(["--nodes", "1", "--self-pair", "--state", "session"])
-        .args(["--loaded", "2", "--cores", "0,1"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("no CPU clock"), "{stderr}");
-}
-
-#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux"))]
 mod loaded {
     use serde_json::json;
 

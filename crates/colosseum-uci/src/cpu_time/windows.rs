@@ -1,13 +1,19 @@
-//! Windows x64: a process's cycles over the rate of the time-stamp counter.
+//! Windows: a process's cycles over their rate, which is constant on x64 and Arm64.
 //! `GetProcessTimes` moves in 15.6 ms steps and cannot resolve one search, so it
 //! gives only the kernel share.
 
+#[cfg(target_arch = "aarch64")]
+#[path = "windows_arm64.rs"]
+mod arm64;
+
 use super::{CpuTimeSource, ProcessSample};
+#[cfg(target_arch = "aarch64")]
+use arm64::cycles_per_second;
 
 pub(super) fn source() -> Result<CpuTimeSource, String> {
     cycles_per_second()
         .map(|_| CpuTimeSource::WindowsProcessCycles)
-        .ok_or_else(|| "the time-stamp counter has no steady rate on this host".into())
+        .ok_or_else(|| "a process's cycles have no steady rate on this host".into())
 }
 
 pub(crate) struct ProcessCpu {
@@ -87,6 +93,7 @@ impl Drop for ProcessCpu {
 /// once against the monotonic clock over 20 ms. Each end is the tightest of
 /// several pairs of readings, so an interrupted one cannot shift the rate: the
 /// error stays below one part in 100,000.
+#[cfg(target_arch = "x86_64")]
 fn cycles_per_second() -> Option<f64> {
     static RATE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     *RATE.get_or_init(|| {

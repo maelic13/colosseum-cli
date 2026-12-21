@@ -67,7 +67,7 @@ nanoseconds — `go_write_ns` (the harness writing `go`), `to_first_info_ns`
 `bestmove_to_consumed_ns` (until the game task took it; not charged),
 `last_info_lag_ns` (the last `info`'s arrival minus the time it reported) and
 `overhead_ns` (charged time minus the engine's reported time), and on
-x86-64 Windows, Linux and macOS `held_ns` (charged time minus the CPU time the engine's
+Windows, Linux and macOS `held_ns` (charged time minus the CPU time the engine's
 process consumed: how long it was not running while its clock ran) with
 `held_over_10ms` and `held_over_25ms`, how many searches were held longer
 than that, `kernel_ns`, the most kernel-mode CPU one search cost the process
