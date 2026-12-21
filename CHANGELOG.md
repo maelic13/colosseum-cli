@@ -62,6 +62,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and Linux, where it ran its first instructions on any CPU before.
 
 ### Fixed
+- **Engines end when the CLI is killed on macOS.** One that did not notice that
+  its input had closed could run on alone.
 - **A run's `--json` output and its record hold the same host load.** The
   output could count one more half-second interval, which closed after
   `run-record.json` was finished.

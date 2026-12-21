@@ -1,7 +1,9 @@
 //! An async handle to a running UCI engine: spawn, handshake, options, searches
 //! under a deadline and shutdown. Each engine has its own kill-on-close Job
 //! Object on Windows, or process group on Unix, so its descendants end with it.
-//! `kill_on_drop` is a second guard for the engine itself.
+//! `kill_on_drop` is a second guard for the engine itself. When this process is
+//! killed, the job ends the engines on Windows, a parent-death signal on Linux
+//! and a guard process on macOS.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -90,7 +92,7 @@ pub fn process_is_alive(pid: u32) -> bool {
 
 /// Put this process and all its later descendants in one kill-on-close job, so
 /// they end with it even before an engine has a job of its own. Does nothing
-/// outside Windows.
+/// outside Windows, where each engine is guarded as it starts.
 pub fn install_process_tree_guard() -> Result<(), UciError> {
     install_process_tree_guard_platform()
 }
@@ -231,6 +233,9 @@ impl EngineProcess {
         let mut command = Command::from(std_cmd);
         command.kill_on_drop(true);
 
+        // Before the first engine, which could inherit the guard's pipe.
+        #[cfg(target_os = "macos")]
+        engine_guard()?;
         let mut child = command.spawn()?;
         let containment = ProcessContainment::attach(&child)?;
         before_start(child.id().ok_or(UciError::Terminated)?).map_err(SpawnError::BeforeStart)?;
@@ -1101,9 +1106,10 @@ struct ProcessContainment {
 #[cfg(unix)]
 impl ProcessContainment {
     fn attach(child: &Child) -> Result<Self, UciError> {
-        Ok(Self {
-            process_group: child.id().ok_or(UciError::Terminated)? as i32,
-        })
+        let process_group = child.id().ok_or(UciError::Terminated)? as i32;
+        #[cfg(target_os = "macos")]
+        engine_guard()?.watch(process_group)?;
+        Ok(Self { process_group })
     }
 
     fn terminate(&self) {
@@ -1116,7 +1122,22 @@ impl ProcessContainment {
 impl Drop for ProcessContainment {
     fn drop(&mut self) {
         self.terminate();
+        #[cfg(target_os = "macos")]
+        if let Ok(guard) = engine_guard() {
+            guard.release(self.process_group);
+        }
     }
+}
+
+/// The guard of all engines, started with the first one.
+#[cfg(target_os = "macos")]
+fn engine_guard() -> Result<&'static crate::engine_guard::EngineGuard, UciError> {
+    static GUARD: OnceLock<Result<crate::engine_guard::EngineGuard, std::io::ErrorKind>> =
+        OnceLock::new();
+    GUARD
+        .get_or_init(|| crate::engine_guard::EngineGuard::start().map_err(|error| error.kind()))
+        .as_ref()
+        .map_err(|kind| UciError::Io(std::io::Error::from(*kind)))
 }
 
 #[cfg(unix)]

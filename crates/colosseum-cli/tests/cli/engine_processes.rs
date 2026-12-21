@@ -163,6 +163,9 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
             1,
             &[
                 "--a-engine-arg=--hang-on-go".into(),
+                // The harness must end them, not the end of their input.
+                "--a-engine-arg=--ignore-closed-input".into(),
+                "--b-engine-arg=--ignore-closed-input".into(),
                 format!("--a-engine-arg=--pid-file={}", pid_files[0].display()),
                 format!("--b-engine-arg=--pid-file={}", pid_files[1].display()),
                 "--a-movetime-ms".into(),

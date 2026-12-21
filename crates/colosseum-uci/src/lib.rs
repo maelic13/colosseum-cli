@@ -3,6 +3,8 @@
 //! and [`GoLimits`] build its commands, and [`parse`] reads its lines.
 
 mod cpu_time;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod engine_guard;
 pub mod error;
 pub mod parse;
 pub mod position;

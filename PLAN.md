@@ -920,6 +920,19 @@ it is, because Windows decides which real core a WSL process runs on.
   neither, so an engine lives on until it notices that its input closed.
   **Exit:** on a Mac, a killed CLI leaves no engine behind, even one that
   ignores the end of its input, and an ordinary stop still works.
+
+  **Written, not run on a Mac.** `engine_guard.rs` forks a small process before
+  the first engine. It holds the read end of a pipe and a list of the engines'
+  process groups; the system closes the CLI's end when the CLI dies, and the
+  guard kills the groups still listed. It is out of the terminal's reach, holds
+  none of the CLI's files and ends with it. An engine started in the instant
+  before the CLI is killed can miss the list, and then ends with its input as
+  before. The guard compiles for tests on Linux too, where its test passes in
+  WSL. The test that kills the CLI now uses engines that ignore a closed input,
+  so on a Mac it tests the guard (`engines_are_reaped_when_the_harness_is_killed`
+  in `engine_processes.rs`); before, they ended by themselves. Each fails with
+  its behaviour broken. Missing: a run of both tests on a Mac, and a look at an
+  ordinary run and Ctrl-C there.
 - **35 The readings of macOS — `V`, then `I2`.** The CPU time, page faults
   and efficiency-core time of a process, and the counts of performance and
   efficiency cores, written from Apple's published headers and not yet run.
