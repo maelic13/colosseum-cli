@@ -1136,7 +1136,7 @@ Options:
           Under --state cold, a `go depth D` before the charged search, between two ucinewgame, outside the timed interval
 
       --loaded <ENGINES>
-          Loaded read: this many one-thread engines search at once, half of them for each arm, each pinned to a physical core of its own from --cores and timed by its process's CPU time. Needs --state session, and x86-64 Windows or Linux. Where the system cannot pin, leave --cores out
+          Loaded read: this many one-thread engines search at once, half of them for each arm, each pinned to a physical core of its own from --cores and timed by its process's CPU time. Needs --state session, and x86-64 Windows, Linux or macOS. macOS cannot pin: leave --cores out there
 
       --count-positions <N>
           In a loaded read, how many positions count, from the first. An engine that has searched them goes on with later ones, uncounted, until the last engine is done. Omitted: all of them count

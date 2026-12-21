@@ -158,7 +158,7 @@ colosseum-cli nps D:\pool\a1.exe --a-build D:\pool\a2.exe `
   --option Hash=64 --warmup 0 --cycles 6 --dir reads\prefetch
 ```
 
-It needs x86-64 Windows or Linux, `--state session` and one thread per engine,
+It needs x86-64 Windows, Linux or macOS, `--state session` and one thread per engine,
 and refuses anything else before an engine starts; `capabilities` names the
 CPU clock of the host, or why there is none. `--dir`, resuming, extending,
 `status`, host load and per-arm options work as in any other read.
@@ -182,8 +182,8 @@ CPU clock of the host, or why there is none. `--dir`, resuming, extending,
   first counted `go` and just after its last counted `bestmove`. Waiting for
   memory counts as CPU time, but time off the processor does not, so being
   interrupted does not lower an engine's rate. Windows counts the process's
-  cycles, Linux keeps a CPU clock for each process, and both resolve a single
-  search. In a virtual machine, WSL included, the outer system decides which
+  cycles, Linux and macOS keep a CPU clock for each process, and all resolve a
+  single search. In a virtual machine, WSL included, the outer system decides which
   real core an engine runs on and may correct the clocks as it goes, so CPU
   time can exceed wall time there. Such a read shows that the setup works, and
   is no measurement of speed.
@@ -221,7 +221,7 @@ only their places in the schedule.
 
 The summary says `not pinned`, `design.loaded.pinned` is `false`, and `cpus` is
 empty for every engine. Where the system tells how much CPU time ran on
-efficiency cores, each engine has it as `efficiency_cpu_ns` and
+efficiency cores, as macOS 13 and later do, each engine has it as `efficiency_cpu_ns` and
 `efficiency_core_share`, and the summary gives the mean and the highest share.
 An engine with a share well above the others was moved to a slower core, and
 its rate says nothing about its build. Where the system does not tell, the

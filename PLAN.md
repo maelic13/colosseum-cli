@@ -492,8 +492,9 @@ the measurement meant to catch it.
 9. **Durable-run suite** (S5.11) against every long command.
 10. **Calibration is optional end-to-end evidence**, not a CI or user
     prerequisite; its outcome classification is tested deterministically.
-11. **CI matrix: the debug suite on Windows, Linux and macOS, the optimized
-    one on Linux** (2026-12-21; before, both on all three). Debug is not
+11. **CI matrix: the debug suite on Windows, Linux and macOS, each on x64 and
+    Arm64, the optimized one on Linux x64** (2026-12-21; before, both on one
+    architecture of each). Debug is not
     optional — a debug build is far slower, a CI runner slower again, and that
     combination is exactly how a flat-timeout test passes locally for months and
     fails on a runner. One optimized leg shows what the suite does without debug
@@ -940,6 +941,16 @@ it is, because Windows decides which real core a WSL process runs on.
   with wall time at 5 ms and 50 ms, the efficiency-core time is right for a
   process kept there, the suite passes, and a loaded null read is recorded
   with its spread.
+
+  **Written, not run on a Mac.** `cpu_time/macos.rs` reads `proc_pid_rusage`,
+  version 6 with the time on performance cores and version 4 before macOS 13,
+  and the page faults of `proc_pidinfo`; `core_types.rs` reads
+  `hw.perflevel*`. The layouts and names were compared with Apple's published
+  headers (xnu `main`, 2026-12-21), which call level 0 the fastest. All of it
+  compiles for both Mac targets. Open: whether the times are in Mach units, as
+  assumed and as the host load already assumes, and what Rosetta makes of
+  them; whether a search of 5 ms is resolved; how the system spreads the
+  engines, and how many fast cores a loaded read can really use.
 - **36 The readings of Windows Arm64 — `V`, then `I2`.** `held_ns` and
   `nps --loaded` need a CPU clock that resolves a search. Windows x64 counts
   a process's cycles against the time-stamp counter; whether the same call
@@ -947,10 +958,27 @@ it is, because Windows decides which real core a WSL process runs on.
   **Exit:** the rate is measured on such a PC, on each of its core types; if
   it is constant the reads are enabled there with that evidence, and if not
   the refusal and the documents say what was found.
+
+  **Prepared.** `python tools/cycle_rate.py` pins itself to each CPU, keeps it
+  busy and prints the cycles a second of the process. On the maintainer's x64
+  PC it reads the time-stamp rate, 3,394 MHz, on every CPU but interrupted
+  ones. The refusal names the platform. A platform file under `cpu_time/` is
+  all that has to be added if the rate is constant.
 - **37 Tests on the three platforms that have none — `I1`.** Linux Arm64,
   Windows Arm64 and macOS Intel get an archive and a smoke test but no test
   run. **Exit:** the suite runs on all three in every pull request within the
   8 minutes of S6, or the cheapest useful form does, with its cost recorded.
+
+  **Written, not run.** `ci.yml` runs the debug suite on `ubuntu-24.04-arm`,
+  `windows-11-arm` and `macos-15-intel` too. From the last six runs, where the
+  existing test jobs took 51 to 165 s and the archives 97 to 562 s, the new
+  jobs should take about 80 s, 2 to 3 minutes and 2 to 4 minutes. They run
+  beside the others, and the Intel archive stays the slowest job. The
+  repository is public, so its runners cost nothing. The macOS Intel job is
+  also the only test on real Intel Mac hardware. Missing: a first run, by a
+  pull request or by hand (`gh workflow run ci.yml --ref platform-gaps`), and
+  its times. A pondering test that failed in 2 of 60 runs on a crowded host, on
+  `master` too, now gives the harness 50 ms to read the early answer.
 
 ### Deferred
 

@@ -6,7 +6,14 @@
 #[cfg(target_os = "linux")]
 #[path = "cpu_time/linux.rs"]
 mod platform;
-#[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "cpu_time/macos.rs"]
+mod platform;
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    target_os = "linux",
+    target_os = "macos"
+)))]
 #[path = "cpu_time/unsupported.rs"]
 mod platform;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -44,6 +51,10 @@ impl ProcessSample {
 pub enum CpuTimeSource {
     WindowsProcessCycles,
     LinuxProcessCpuClock,
+    MacOsProcessUsage {
+        /// Whether the part spent on efficiency cores is known.
+        tells_efficiency_cores: bool,
+    },
 }
 
 impl CpuTimeSource {
@@ -53,7 +64,19 @@ impl CpuTimeSource {
         match self {
             Self::WindowsProcessCycles => "QueryProcessCycleTime",
             Self::LinuxProcessCpuClock => "clock_getcpuclockid",
+            Self::MacOsProcessUsage { .. } => "proc_pid_rusage",
         }
+    }
+
+    /// Whether [`ProcessSample::efficiency_ns`] is given.
+    #[must_use]
+    pub fn tells_efficiency_cores(self) -> bool {
+        matches!(
+            self,
+            Self::MacOsProcessUsage {
+                tells_efficiency_cores: true
+            }
+        )
     }
 }
 
@@ -62,7 +85,14 @@ pub fn cpu_time_support() -> Result<CpuTimeSource, String> {
     platform::source()
 }
 
-#[cfg(all(test, any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
+#[cfg(all(
+    test,
+    any(
+        all(windows, target_arch = "x86_64"),
+        target_os = "linux",
+        target_os = "macos"
+    )
+))]
 mod tests {
     use super::*;
 

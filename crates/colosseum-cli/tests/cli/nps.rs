@@ -483,7 +483,7 @@ fn cold_init_and_session_states_send_their_commands_in_order() {
 
 /// Where an engine's CPU time cannot be read, a loaded read is refused before
 /// anything runs.
-#[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
+#[cfg(all(windows, not(target_arch = "x86_64")))]
 #[test]
 fn a_loaded_read_is_refused_without_a_cpu_clock() {
     let output = cli()
@@ -734,9 +734,9 @@ mod unpinned {
         String::from_utf8(output.stdout.clone()).unwrap()
     }
 
-    /// The efficiency cores' share is given on macOS alone.
+    /// The efficiency cores' share is given where the system tells it.
     fn share(report: &str) -> bool {
-        if cfg!(target_os = "macos") {
+        if colosseum_uci::cpu_time_support().is_ok_and(|source| source.tells_efficiency_cores()) {
             report.contains("share of CPU time on efficiency cores: mean ")
         } else {
             report.contains("does not tell how much ran on efficiency cores")

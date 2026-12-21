@@ -64,6 +64,8 @@ pub struct CapabilitiesReport {
 #[derive(Debug, Serialize)]
 pub struct EngineCpuTime {
     pub mechanism: &'static str,
+    /// Whether the time spent on efficiency cores is known too.
+    pub tells_efficiency_cores: bool,
 }
 
 #[must_use]
@@ -111,6 +113,7 @@ pub fn probe() -> CapabilitiesReport {
         engine_cpu_time: match colosseum_uci::cpu_time_support() {
             Ok(source) => Probe::available(EngineCpuTime {
                 mechanism: source.mechanism(),
+                tells_efficiency_cores: source.tells_efficiency_cores(),
             }),
             Err(reason) => Probe::unavailable(reason),
         },
