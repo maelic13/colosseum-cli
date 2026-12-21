@@ -31,6 +31,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **35** The readings of macOS — DONE 2026-12-21
 - [x] **36** The readings of Windows Arm64 — DONE 2026-12-21
 - [ ] **37** Tests on the three platforms that have none — **I1**
+- [x] **38** `--placement auto` without a choice between core types — DONE 2026-12-21
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from

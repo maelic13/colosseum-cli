@@ -16,7 +16,7 @@ use colosseum_application::{
 use colosseum_core::ParticipantId;
 use colosseum_engine::{
     CpuCharacteristics, CpuPlacementPlan, CpuPlacementPolicy, CpuTopology, PhysicalCore,
-    PhysicalCoreCharacteristics, SuiteInputFormat, detect_allowed_cpu_set,
+    PhysicalCoreCharacteristics, SuiteInputFormat, cpu_list_text, detect_allowed_cpu_set,
     detect_cpu_characteristics, detect_cpu_topology, parse_suite_input, plan_cpu_placement,
 };
 use colosseum_uci::AffinityUciSessionFactory;
@@ -120,7 +120,8 @@ pub(crate) struct NpsCommand {
     #[arg(long, requires = "scale_threads")]
     pub(crate) threads_option: Option<String>,
     /// Whole physical cores a scaling sweep leaves free for the harness and
-    /// the operating system, counted from the lowest-numbered.
+    /// the operating system, counted from the lowest-numbered. With --cores,
+    /// the sweep uses the cores listed, one CPU of each, in their order.
     #[arg(
         long,
         requires = "scale_threads",
@@ -1215,15 +1216,38 @@ fn scaling_pool(
         .map_err(|error| format!("scaling requires the allowed CPU set: {error}"))?;
     let characteristics = detect_cpu_characteristics(topology)
         .map_err(|error| format!("scaling requires CPU class/NUMA evidence: {error}"))?;
+    let policy = match cpus {
+        CpuAllocation::Enforced(cpus) => CpuPlacementPolicy::Explicit { cpus: cpus.clone() },
+        _ => scaling_placement_policy(headroom),
+    };
     let placement = plan_cpu_placement(
         topology,
         &allowed,
         &characteristics,
-        &scaling_placement_policy(headroom),
+        &host.core_types,
+        &policy,
     )
-    .map_err(|error| format!("cannot allocate scaling cores: {error}"))?;
-    let CpuPlacementPlan::WholePhysicalCores { cores, .. } = placement else {
-        return Err("scaling requires whole physical-core placement".into());
+    .map_err(|error| {
+        format!("cannot allocate scaling cores: {error}; or list them with --cores")
+    })?;
+    let cores = match placement {
+        CpuPlacementPlan::WholePhysicalCores { cores, .. } => cores,
+        CpuPlacementPlan::ExplicitLogicalCpus { physical_cores, .. } => {
+            // Two threads on one core would hide the engine's own scaling.
+            if let Some(core) = physical_cores
+                .iter()
+                .find(|core| core.logical_cpus.len() > 1)
+            {
+                return Err(format!(
+                    "--cores: a sweep takes one CPU of each core, and {} share one",
+                    cpu_list_text(&core.logical_cpus)
+                ));
+            }
+            physical_cores
+        }
+        CpuPlacementPlan::Unrestricted => {
+            return Err("scaling requires whole physical-core placement".into());
+        }
     };
     Ok(ScalingPool::Pinned {
         cores,
@@ -1472,10 +1496,12 @@ mod tests {
             cpus: (0..16).map(Into::into).collect(),
         };
         let characteristics = CpuCharacteristics::unknown(&topology).unwrap();
+        let unknown = Err(colosseum_engine::UnknownCoreTypes::unknown("not reported"));
         let CpuPlacementPlan::WholePhysicalCores { cores, .. } = plan_cpu_placement(
             &topology,
             &allowed,
             &characteristics,
+            &unknown,
             &scaling_placement_policy(1),
         )
         .unwrap() else {
@@ -1498,6 +1524,7 @@ mod tests {
             &topology,
             &allowed,
             &characteristics,
+            &unknown,
             &scaling_placement_policy(0),
         )
         .unwrap() else {

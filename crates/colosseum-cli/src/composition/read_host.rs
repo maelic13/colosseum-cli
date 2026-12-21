@@ -4,7 +4,8 @@
 
 use colosseum_engine::{
     AffinityCapability, AffinitySupportLevel, CoreType, CoreTypeSource, CoreTypes, CpuTopology,
-    affinity_capability, detect_core_types, detect_cpu_characteristics, detect_cpu_topology,
+    UnknownCoreTypes, affinity_capability, detect_core_types, detect_cpu_characteristics,
+    detect_cpu_topology,
 };
 
 pub(crate) struct ReadHost {
@@ -12,7 +13,7 @@ pub(crate) struct ReadHost {
     /// Why an engine's CPU time cannot be read, if it cannot.
     pub(crate) cpu_time: Result<(), String>,
     pub(crate) topology: Result<CpuTopology, String>,
-    pub(crate) core_types: Result<CoreTypes, String>,
+    pub(crate) core_types: Result<CoreTypes, UnknownCoreTypes>,
 }
 
 impl ReadHost {
@@ -20,7 +21,7 @@ impl ReadHost {
         let topology = detect_cpu_topology().map_err(|error| error.to_string());
         let core_types = topology
             .as_ref()
-            .map_err(Clone::clone)
+            .map_err(UnknownCoreTypes::unknown)
             .and_then(|topology| {
                 let characteristics = detect_cpu_characteristics(topology).ok();
                 detect_core_types(topology, characteristics.as_ref())
@@ -45,7 +46,7 @@ impl ReadHost {
         self.core_types = self
             .topology
             .as_ref()
-            .map_err(Clone::clone)
+            .map_err(UnknownCoreTypes::unknown)
             .map(|topology| CoreTypes {
                 source: CoreTypeSource::MacOsPerformanceLevels,
                 types: vec![CoreType {

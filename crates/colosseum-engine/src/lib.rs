@@ -35,7 +35,10 @@ pub use characteristics::{
 };
 #[cfg(feature = "runner")]
 pub use colosseum_uci::Score;
-pub use core_types::{CoreType, CoreTypeSource, CoreTypes, detect_core_types};
+pub use core_types::{
+    CoreType, CoreTypeSource, CoreTypes, UnknownCoreTypes, core_types_from_classes,
+    detect_core_types,
+};
 #[cfg(feature = "runner")]
 pub use live::{EvalPoint, LiveGameHandle, LiveGameState, LiveSearch};
 #[cfg(feature = "runner")]
@@ -62,5 +65,5 @@ pub use runner::{
 pub use suite_input::{SuiteInputFormat, parse_suite_input};
 pub use topology::{
     CpuTopology, LogicalCpuId, PhysicalCore, SiblingMapping, TopologyError, TopologySource,
-    detect_cpu_topology,
+    cpu_list_text, detect_cpu_topology,
 };

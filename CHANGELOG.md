@@ -50,9 +50,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   See [docs/cli/run-directories.md](docs/cli/run-directories.md)
 - **Which cores are fast.** `capabilities` lists the host's core types with
   their cores, the fastest first (`core_types`), or says why they are not known.
-  On Linux it also reads the kernel's lists for hybrid Intel processors, which
-  `--placement auto` does not use: with an older kernel, name the fast cores
-  with `--placement` yourself. macOS gives the number of each type.
+  On Linux it also reads the kernel's list of each core type's CPUs. macOS
+  gives the number of each type.
   See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
 - **`nps --scale-threads` without pinning** on macOS, which cannot pin a
   process and refused the sweep before. It uses at most as many threads as there
@@ -60,6 +59,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   See [docs/cli/nps.md](docs/cli/nps.md#without-pinning)
 
 ### Changed
+- **`--placement auto` no longer chooses between core types.** On a processor
+  with fast and slow cores it refuses and prints the CPUs of each type and of
+  all of them, to pass to `--placement`: only you know whether a run should
+  use the fast cores, the slow ones or all. Before, it took the fast cores on
+  Windows, and on Linux only where the kernel gave them a higher capacity.
+  Where the system cannot pin at all, as on macOS, `auto` and CPU lists now
+  say so. `nps --scale-threads` refuses the same way, and takes `--cores` to
+  run on cores of your choice.
+  See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
 - **An `nps` engine with `--cores` is pinned before it starts** on Windows
   and Linux, where it ran its first instructions on any CPU before.
 

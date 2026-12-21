@@ -213,3 +213,19 @@ fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
         assert!(kept.is_empty(), "{name}: {kept:?}");
     }
 }
+
+/// macOS cannot pin a process, and says so instead of naming what it lacks.
+#[test]
+#[cfg(target_os = "macos")]
+fn auto_placement_on_macos_is_refused_with_the_reason() {
+    let engine = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
+    let output = crate::cli_command()
+        .args(["match", engine, engine, "--games", "2", "--dry-run"])
+        .args(["--placement", "auto"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot pin a process to a CPU"), "{stderr}");
+    assert!(stderr.contains("--placement off"), "{stderr}");
+}

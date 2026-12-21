@@ -1173,7 +1173,7 @@ Options:
           Advertised UCI spin option controlling engine search threads
 
       --headroom-cores <HEADROOM_CORES>
-          Whole physical cores a scaling sweep leaves free for the harness and the operating system, counted from the lowest-numbered
+          Whole physical cores a scaling sweep leaves free for the harness and the operating system, counted from the lowest-numbered. With --cores, the sweep uses the cores listed, one CPU of each, in their order
 
           [default: 1]
 

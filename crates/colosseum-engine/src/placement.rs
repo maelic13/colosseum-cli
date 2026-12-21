@@ -10,7 +10,8 @@ use colosseum_application::CpuAllocation;
 
 use crate::allowed_cpus::AllowedCpuSet;
 use crate::characteristics::{CacheDomainId, CoreClass, CpuCharacteristics, NumaNodeId};
-use crate::topology::{CpuTopology, LogicalCpuId, PhysicalCore};
+use crate::core_types::{CoreTypes, UnknownCoreTypes};
+use crate::topology::{CpuTopology, LogicalCpuId, PhysicalCore, cpu_list_text};
 
 /// Physical cores `auto` leaves free for the harness and the operating system.
 /// One, with all its SMT siblings, is enough; a second costs a game slot for no
@@ -483,6 +484,7 @@ pub fn plan_cpu_placement(
     topology: &CpuTopology,
     allowed: &AllowedCpuSet,
     characteristics: &CpuCharacteristics,
+    core_types: &Result<CoreTypes, UnknownCoreTypes>,
     policy: &CpuPlacementPolicy,
 ) -> Result<CpuPlacementPlan, CpuPlacementError> {
     match policy {
@@ -492,7 +494,8 @@ pub fn plan_cpu_placement(
             siblings,
         } => {
             let cores = available_cores(topology, allowed)?;
-            let mut cores = highest_performance_class(&locate_cores(&cores, characteristics)?)?;
+            one_core_type(&cores, core_types)?;
+            let mut cores = known_cache_domains(locate_cores(&cores, characteristics)?)?;
             if *headroom_physical_cores >= cores.len() {
                 return Err(CpuPlacementError::HeadroomExhaustsTopology {
                     headroom_physical_cores: *headroom_physical_cores,
@@ -565,30 +568,58 @@ pub fn plan_cpu_placement(
     }
 }
 
-/// Keeps the highest-performance core class. Mixed classes with one unknown, or
-/// cache domains known for only some cores, are refused: the choice would be a
-/// guess, and the user can name the CPUs instead.
-fn highest_performance_class(cores: &[LocatedCore]) -> Result<Vec<LocatedCore>, CpuPlacementError> {
-    let classes = cores
+/// `auto` counts cores and does not choose between core types of different
+/// speed: where the cores it may use are of several, it refuses and lists each
+/// type's CPUs, so that the user can name them. A host whose types are not
+/// known is taken as it is.
+fn one_core_type(
+    cores: &[PhysicalCore],
+    core_types: &Result<CoreTypes, UnknownCoreTypes>,
+) -> Result<(), CpuPlacementError> {
+    let types = match core_types {
+        Ok(types) => types,
+        Err(unknown) if unknown.mixed => {
+            return Err(CpuPlacementError::MixedCoreTypesUnlisted {
+                reason: unknown.reason.clone(),
+            });
+        }
+        Err(_) => return Ok(()),
+    };
+    let usable = cores
         .iter()
-        .map(|core| core.core_class)
+        .flat_map(|core| core.logical_cpus.iter().copied())
         .collect::<BTreeSet<_>>();
-    if classes.len() > 1 && classes.contains(&CoreClass::Unknown) {
-        return Err(CpuPlacementError::UnknownCoreClassAmongMixedClasses {
-            detected: describe_topology(cores),
+    let mut present = Vec::new();
+    for kind in &types.types {
+        let Some(cpus) = &kind.logical_cpus else {
+            if types.types.len() > 1 {
+                return Err(CpuPlacementError::MixedCoreTypesUnlisted {
+                    reason: "the system gives the number of each core type, not its CPUs".into(),
+                });
+            }
+            continue;
+        };
+        let here = cpus
+            .iter()
+            .filter(|cpu| usable.contains(cpu))
+            .copied()
+            .collect::<Vec<_>>();
+        if !here.is_empty() {
+            present.push(format!("{} {}", kind.name, cpu_list_text(&here)));
+        }
+    }
+    if present.len() > 1 {
+        return Err(CpuPlacementError::MixedCoreTypes {
+            types: present.join("; "),
+            all: cpu_list_text(&usable.into_iter().collect::<Vec<_>>()),
         });
     }
-    let selected = if classes.len() > 1 {
-        let best = *classes.last().expect("at least one class");
-        cores
-            .iter()
-            .filter(|core| core.core_class == best)
-            .cloned()
-            .collect::<Vec<_>>()
-    } else {
-        cores.to_vec()
-    };
+    Ok(())
+}
 
+/// Cache domains known for only some cores are refused: a slot could span two
+/// unnoticed, and the user can name the CPUs instead.
+fn known_cache_domains(selected: Vec<LocatedCore>) -> Result<Vec<LocatedCore>, CpuPlacementError> {
     let domains = selected
         .iter()
         .map(|core| core.cache_domain)
@@ -767,9 +798,13 @@ pub enum CpuPlacementError {
     #[error("core characteristics do not describe the selected sibling set consistently")]
     InconsistentCoreCharacteristics,
     #[error(
-        "automatic CPU placement cannot choose a core class because the host reports mixed classes and at least one is unknown ({detected}); supply an explicit CPU list with --placement"
+        "automatic CPU placement does not choose between core types, and the CPUs it may use are of several: {types}; give a CPU list instead, of one type or all of them ({all})"
     )]
-    UnknownCoreClassAmongMixedClasses { detected: String },
+    MixedCoreTypes { types: String, all: String },
+    #[error(
+        "automatic CPU placement does not choose between core types, and this host mixes them: {reason}; give a CPU list instead"
+    )]
+    MixedCoreTypesUnlisted { reason: String },
     #[error(
         "automatic CPU placement cannot keep a game slot inside one last-level cache domain because the host reports cache topology for only some cores ({detected}); supply an explicit CPU list with --placement"
     )]
@@ -838,7 +873,24 @@ mod tests {
         characteristics: &CpuCharacteristics,
         policy: &CpuPlacementPolicy,
     ) -> Result<CpuPlacementPlan, CpuPlacementError> {
-        plan_cpu_placement(topology, &all_allowed(topology), characteristics, policy)
+        plan_cpu_placement(
+            topology,
+            &all_allowed(topology),
+            characteristics,
+            &types_of(characteristics),
+            policy,
+        )
+    }
+
+    fn types_of(characteristics: &CpuCharacteristics) -> Result<CoreTypes, UnknownCoreTypes> {
+        crate::core_types::core_types_from_classes(
+            characteristics,
+            crate::core_types::CoreTypeSource::WindowsEfficiencyClass,
+        )
+    }
+
+    fn unknown_types() -> Result<CoreTypes, UnknownCoreTypes> {
+        Err(UnknownCoreTypes::unknown("not reported"))
     }
 
     fn characteristics(topology: &CpuTopology) -> CpuCharacteristics {
@@ -950,8 +1002,10 @@ mod tests {
         );
     }
 
+    /// The refusal lists each type's CPUs and all of them, in the syntax of
+    /// a CPU list. Where only one type is allowed, `auto` counts its cores.
     #[test]
-    fn auto_on_a_hybrid_host_selects_the_highest_performance_class_only() {
+    fn auto_refuses_to_choose_between_core_types_it_may_use() {
         let topology = no_smt_topology(8);
         let metadata = (0..8)
             .map(|index| {
@@ -962,16 +1016,33 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        let plan = plan_with(
+        let hybrid = located(&topology, &metadata);
+        let refused = plan_with(&topology, &hybrid, &CpuPlacementPolicy::auto(0)).unwrap_err();
+        assert_eq!(
+            refused,
+            CpuPlacementError::MixedCoreTypes {
+                types: "efficiency class 1 0-3; efficiency class 0 4-7".into(),
+                all: "0-7".into(),
+            }
+        );
+        let fast = AllowedCpuSet::Known {
+            source: AllowedCpuSource::WindowsProcessAffinity,
+            cpus: (0..4).map(cpu).collect(),
+        };
+        let plan = plan_cpu_placement(
             &topology,
-            &located(&topology, &metadata),
-            &CpuPlacementPolicy::auto(0),
+            &fast,
+            &hybrid,
+            &types_of(&hybrid),
+            &CpuPlacementPolicy::auto(1),
         )
         .unwrap();
-        assert_eq!(
-            plan.logical_cpus(),
-            Some(vec![cpu(0), cpu(1), cpu(2), cpu(3)])
-        );
+        assert_eq!(plan.logical_cpus(), Some(vec![cpu(1), cpu(2), cpu(3)]));
+        // A list of the user's own is theirs to choose.
+        let mixed = CpuPlacementPolicy::Explicit {
+            cpus: vec![cpu(2), cpu(5)],
+        };
+        assert!(plan_with(&topology, &hybrid, &mixed).is_ok());
     }
 
     #[test]
@@ -989,11 +1060,11 @@ mod tests {
             &CpuPlacementPolicy::auto(0),
         )
         .unwrap_err();
-        let message = error.to_string();
-        // The refusal names the classes that were found.
-        assert!(message.contains("linux-cpu-capacity 1024"), "{message}");
-        assert!(message.contains("unknown"), "{message}");
-        assert!(message.contains("--placement"), "{message}");
+        assert!(
+            matches!(error, CpuPlacementError::MixedCoreTypesUnlisted { .. }),
+            "{error}"
+        );
+        assert!(error.to_string().contains("some cores only"), "{error}");
     }
 
     #[test]
@@ -1139,6 +1210,7 @@ mod tests {
             &topology,
             &allowed,
             &characteristics(&topology),
+            &unknown_types(),
             &CpuPlacementPolicy::auto(1).for_multi_threaded_engines(),
         )
         .unwrap();
@@ -1374,6 +1446,7 @@ mod tests {
                 source: crate::characteristics::CharacteristicsSource::LinuxSysfs,
                 cores: Vec::new(),
             },
+            &unknown_types(),
             &CpuPlacementPolicy::Off,
         )
         .unwrap();
@@ -1499,6 +1572,7 @@ mod tests {
                         source: crate::characteristics::CharacteristicsSource::LinuxSysfs,
                         cores: Vec::new(),
                     },
+                    &unknown_types(),
                     &policy,
                 )
                 .unwrap_err(),
@@ -1518,6 +1592,7 @@ mod tests {
             &topology,
             &allowed,
             &characteristics(&topology),
+            &unknown_types(),
             &CpuPlacementPolicy::auto(1),
         )
         .unwrap();
@@ -1538,6 +1613,7 @@ mod tests {
                 &topology,
                 &allowed,
                 &characteristics(&topology),
+                &unknown_types(),
                 &CpuPlacementPolicy::Explicit { cpus: vec![cpu(1)] },
             )
             .unwrap_err(),

@@ -180,7 +180,7 @@ and every one of them is overridable on the command line or in a run file.
 | Resign, when enabled | `movecount=3 score=600 twosided=true` | See below |
 | Draw, when enabled | `movenumber=40 movecount=8 score=10` | See below |
 | Concurrency headroom | 1 physical core left free, with all its SMT siblings | Room for the harness and the OS; a second free core costs one game slot for no recorded benefit |
-| Placement pool on hybrid hosts | the highest-performance core class only | Mixed classes make game slots unequal; see S5.2 |
+| Placement pool on hybrid hosts | `auto` refuses and lists each core type's CPUs | Which type a run should use depends on what it measures; the user names them (step 38, 2026-12-21) |
 | SPSA estimator | the final centre vector, rounded | No checkpoint is selected after the fact; a tail-window mean is optional (S5.5) |
 | SPSA horizon | 5,000 iterations | A useful default, not a floor; freely configurable |
 | SPSA mini-match | 32 games/iteration | Same |
@@ -1073,16 +1073,49 @@ it is, because Windows decides which real core a WSL process runs on.
   its times. A pondering test that failed in 2 of 60 runs on a crowded host, on
   `master` too, now gives the harness 50 ms to read the early answer.
 
+- **38 `--placement auto` without a choice between core types — `R2`, then
+  `I2`, DONE 2026-12-21.** The maintainer's decision of 2026-12-21, after the
+  review of step 32: `auto` takes the highest class where classes differ, so
+  Windows and Linux behave differently on a hybrid processor, and on Linux only
+  some kernels tell the classes. Which cores a run should use depends on what
+  it measures, and only the user knows that. **Exit:** `auto` counts cores
+  alike everywhere; where the cores it may use are of more than one known type
+  it refuses with each type's CPUs and all of them; a host known to mix types
+  without saying which is refused too; one that tells nothing is taken as it is;
+  a system that cannot pin says so; `nps --scale-threads` follows and takes
+  `--cores`.
+
+  **Settled (`R2`).** A refusal and not a warning: a user who types `auto`
+  asks the CLI to choose, and a warning would let a resumed run move to other
+  cores unnoticed. The user's own list is always accepted, mixed or not, which
+  is how a long tournament uses every core on purpose. Other runners do not
+  tell core types apart at all; fishtest has an open request to warn of them.
+  The default stays `--placement off`. Core types are recognised without a
+  list of processors: Windows' efficiency classes, every counter unit of the
+  Linux kernel that lists its CPUs, differing capacities, and the processor's
+  own mixed-types flag on AMD.
+
+  **Done.** `placement.rs` (`one_core_type`) checks the cores `auto` may use,
+  after the allowed set and before the headroom, against `core_types`; the rule
+  that kept the highest class is gone. `HostCpus` and the scaling sweep pass
+  the core types, `pinning_available` gives the reason where nothing can be
+  pinned, and a sweep with `--cores` takes one CPU of each listed core. The
+  recorded hybrid layout in `docs/fixtures/phase3/topologies.json` now expects
+  the refusal. Tests: the refusal with its lists, a one-type allowed set and a
+  mixed list of the user's own (`placement.rs`); a host known to mix types, a
+  class known for some cores only, counter units of any name (`core_types.rs`);
+  `match` planning on a hybrid host and without pinning (`match_runner.rs`);
+  the sweep on listed cores and the refusal of two CPUs of one core
+  (`tests/cli/nps.rs`); the macOS refusal, which runs only there
+  (`tests/cli/cpu_allocation.rs`). Each fails with its bug planted. Games with
+  `off`, a list or `auto` on a host of one type are planned as before; only
+  `auto` on a hybrid host changes. The maintainer's Snapdragon X Plus reports
+  two efficiency classes (step 36), so `auto` is refused there, the one real
+  hybrid at hand.
+
 ### Deferred
 
 Not steps until reopened; each needs its own evidence first.
-
-- **`--placement auto` on a hybrid Intel processor under Linux** — `auto`
-  takes the highest class where classes differ, but reads them from
-  `cpu_capacity` alone. A kernel that has none, or gives every CPU the same,
-  makes it use fast and slow cores together. `core_types` (step 32) knows them
-  there. Using it changes how games are played on such hosts, so it waits for
-  the maintainer's word (2026-12-21) and then repeats the oracle replay.
 
 - **10.9h** — Placement per platform research note (Linux isolated cores
   and IRQ affinity, macOS advisory contract, WSL excluded). Reopens on a

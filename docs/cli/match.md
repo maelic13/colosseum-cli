@@ -240,8 +240,8 @@ the other is blocked reading a pipe. A 16-core host therefore runs 15
 one-thread games at once rather than 7. `--cores-per-engine N` gives each
 engine its own cores instead; the two flags are mutually exclusive, and the
 disjoint one is required with `--ponder`, whose engines do search at once. `auto` leaves one whole
-physical core free by default, selects only the highest-performance core class
-on a host whose classes differ, and keeps each game slot inside one last-level
+physical core free by default, refuses to choose between the core types of a
+hybrid processor and prints the CPUs of each instead, and keeps each game slot inside one last-level
 cache domain and one NUMA node when the pool allows it; see
 [CPU topology](cpu-topology.md). Existing per-side
 `--a-cores` / `--b-cores` lists are also enforced, but only for concurrency 1.

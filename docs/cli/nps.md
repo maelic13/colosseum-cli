@@ -251,7 +251,10 @@ for the harness and the operating system, the lowest-numbered, so CPU 0 is
 never measured; `--headroom-cores N` changes how many, and
 `--headroom-cores 0` measures on every core. A point with more threads than
 the pool has cores is refused. A sweep that pins refuses to run when exact SMT
-sibling identity, the allowed CPU set or CPU-class/NUMA evidence is unavailable.
+sibling identity, the allowed CPU set or CPU-class/NUMA evidence is unavailable,
+and, as `--placement auto` does, on a hybrid processor. `--cores` names the
+cores instead, one logical CPU of each: the sweep then uses them in the host's
+order of cores, and `--headroom-cores` does not apply.
 
 On macOS nothing can be pinned, and the sweep runs without it: at most as many
 threads as the host has fast cores, less `--headroom-cores`. The summary then

@@ -799,6 +799,45 @@ mod unpinned {
     }
 }
 
+/// A sweep on CPUs of the user's choice: one of each core, in the host's
+/// order of cores; two of one core are refused.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_scaling_sweep_runs_on_the_cores_listed() {
+    let topology = colosseum_engine::detect_cpu_topology().unwrap();
+    let cores = topology.cores().unwrap();
+    if cores.len() < 2 {
+        return;
+    }
+    let sweep = |cores: &str| {
+        cli()
+            .args(["--json", "--dry-run", "nps"])
+            .arg(fixture())
+            .args(["--nodes", "1000", "--scale-threads", "1,2"])
+            .args(["--threads-option", "Hash", "--cores", cores])
+            .output()
+            .unwrap()
+    };
+    let [first, second] = [&cores[0], &cores[1]].map(|core| core.logical_cpus[0].number);
+    let dry = json(&sweep(&format!("{second},{first}")));
+    let cpus = |job: usize| {
+        dry["resolved_configuration"]["jobs"][job]["cpus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cpu| cpu["number"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cpus(0), [u64::from(first)]);
+    assert_eq!(cpus(1), [u64::from(first), u64::from(second)]);
+    if let [one, two, ..] = cores[0].logical_cpus[..] {
+        let refused = sweep(&format!("{},{}", one.number, two.number));
+        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(stderr.contains("one CPU of each core"), "{stderr}");
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

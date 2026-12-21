@@ -1,15 +1,13 @@
 //! Which of the host's cores are fast. A processor may mix core types of
-//! different speed. This reports each type with its cores, the fastest first;
-//! placement reads the class in `characteristics` instead.
+//! different speed. This reports each type with its cores, the fastest first,
+//! and `--placement auto` refuses to choose between them.
 
 #[cfg(any(target_os = "linux", test))]
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(any(windows, target_os = "linux", test))]
-use crate::characteristics::CoreClass;
-use crate::characteristics::CpuCharacteristics;
+use crate::characteristics::{CoreClass, CpuCharacteristics};
 use crate::topology::{CpuTopology, LogicalCpuId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,47 +44,95 @@ pub struct CoreTypes {
     pub types: Vec<CoreType>,
 }
 
+/// Why the core types are not known, and whether the host is known to mix
+/// them all the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownCoreTypes {
+    pub reason: String,
+    pub mixed: bool,
+}
+
+impl UnknownCoreTypes {
+    #[must_use]
+    pub fn unknown(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            mixed: false,
+        }
+    }
+
+    #[must_use]
+    pub fn mixed(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            mixed: true,
+        }
+    }
+}
+
+impl std::fmt::Display for UnknownCoreTypes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.reason)
+    }
+}
+
 /// The host's core types, or why they are not known.
 pub fn detect_core_types(
     topology: &CpuTopology,
     characteristics: Option<&CpuCharacteristics>,
-) -> Result<CoreTypes, String> {
+) -> Result<CoreTypes, UnknownCoreTypes> {
     #[cfg(windows)]
     {
         let _ = topology;
-        by_class(
-            characteristics.ok_or("the CPU sets' efficiency classes are not known")?,
+        core_types_from_classes(
+            characteristics.ok_or_else(|| {
+                UnknownCoreTypes::unknown("the CPU sets' efficiency classes are not known")
+            })?,
             CoreTypeSource::WindowsEfficiencyClass,
         )
-        .ok_or_else(|| "the CPU sets have no efficiency class".into())
     }
     #[cfg(target_os = "linux")]
     {
-        linux::evidence(std::path::Path::new("/"))?.core_types(topology, characteristics)
+        linux::evidence(std::path::Path::new("/"))
+            .map_err(UnknownCoreTypes::unknown)?
+            .core_types(topology, characteristics)
     }
     #[cfg(target_os = "macos")]
     {
         let _ = characteristics;
-        macos::detect(topology)
+        macos::detect(topology).map_err(UnknownCoreTypes::unknown)
     }
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (topology, characteristics);
-        Err(format!("no core-type source for {}", std::env::consts::OS))
+        Err(UnknownCoreTypes::unknown(format!(
+            "no core-type source for {}",
+            std::env::consts::OS
+        )))
     }
 }
 
-/// Cores grouped by their class, the highest first; `None` if any is unknown.
-#[cfg(any(windows, target_os = "linux", test))]
-fn by_class(characteristics: &CpuCharacteristics, source: CoreTypeSource) -> Option<CoreTypes> {
+/// Cores grouped by their class, the highest first. A class known for some
+/// cores only is a host whose types differ in a way it does not tell.
+pub fn core_types_from_classes(
+    characteristics: &CpuCharacteristics,
+    source: CoreTypeSource,
+) -> Result<CoreTypes, UnknownCoreTypes> {
     let mut groups = std::collections::BTreeMap::<CoreClass, (usize, Vec<LogicalCpuId>)>::new();
     for core in &characteristics.cores {
-        if core.core_class == CoreClass::Unknown {
-            return None;
-        }
         let (cores, cpus) = groups.entry(core.core_class).or_default();
         *cores += 1;
         cpus.extend(&core.logical_cpus);
+    }
+    match (groups.contains_key(&CoreClass::Unknown), groups.len()) {
+        (_, 0) => return Err(UnknownCoreTypes::unknown("no core is reported")),
+        (true, 1) => return Err(UnknownCoreTypes::unknown("no core class is reported")),
+        (true, _) => {
+            return Err(UnknownCoreTypes::mixed(
+                "a core class is reported for some cores only",
+            ));
+        }
+        (false, _) => {}
     }
     let types = groups
         .into_iter()
@@ -101,7 +147,7 @@ fn by_class(characteristics: &CpuCharacteristics, source: CoreTypeSource) -> Opt
             logical_cpus: Some(cpus),
         })
         .collect::<Vec<_>>();
-    (!types.is_empty()).then_some(CoreTypes { source, types })
+    Ok(CoreTypes { source, types })
 }
 
 /// What a Linux host shows about its core types.
@@ -109,18 +155,20 @@ fn by_class(characteristics: &CpuCharacteristics, source: CoreTypeSource) -> Opt
 #[derive(Debug, Default)]
 struct LinuxEvidence {
     virtual_machine: bool,
-    /// The kernel's CPU list for each core type of a hybrid processor.
-    hybrid: BTreeMap<&'static str, BTreeSet<u32>>,
+    /// The kernel's CPU list of each counter unit that has one: one unit for
+    /// each core type of a hybrid processor.
+    hybrid: BTreeMap<String, BTreeSet<u32>>,
     /// A processor whose core types would each have a counter unit has one.
     single_counter_unit: bool,
     /// Whether the processor says that it mixes core types.
     mixed: Option<bool>,
 }
 
-/// The kernel's names for the counter units of a hybrid processor's core types,
-/// the fastest first, and what to call them.
+/// The kernel's names for the counter units of an Intel hybrid processor's core
+/// types, the fastest first, and what to call them. Another unit keeps its own
+/// name and comes after them.
 #[cfg(any(target_os = "linux", test))]
-const HYBRID_UNITS: [(&str, &str); 3] = [
+const KNOWN_UNITS: [(&str, &str); 3] = [
     ("cpu_core", "performance"),
     ("cpu_atom", "efficiency"),
     ("cpu_lowpower", "low-power efficiency"),
@@ -134,34 +182,42 @@ impl LinuxEvidence {
         &self,
         topology: &CpuTopology,
         characteristics: Option<&CpuCharacteristics>,
-    ) -> Result<CoreTypes, String> {
+    ) -> Result<CoreTypes, UnknownCoreTypes> {
         if self.virtual_machine {
-            return Err(
-                "in a virtual machine the outer system decides which real core runs a CPU".into(),
-            );
+            return Err(UnknownCoreTypes::unknown(
+                "in a virtual machine the outer system decides which real core runs a CPU",
+            ));
         }
-        let cores = topology
-            .cores()
-            .ok_or("the logical CPUs of each core are not known")?;
+        let cores = topology.cores().ok_or_else(|| {
+            UnknownCoreTypes::unknown("the logical CPUs of each core are not known")
+        })?;
         if !self.hybrid.is_empty() {
             return self.split_by_hybrid_lists(cores);
         }
-        let by_capacity = characteristics
-            .and_then(|known| by_class(known, CoreTypeSource::LinuxCapacity))
-            .filter(|known| known.types.len() > 1 || !cfg!(target_arch = "x86_64"));
-        if let Some(known) = by_capacity {
-            return Ok(known);
+        if let Some(known) = characteristics {
+            match core_types_from_classes(known, CoreTypeSource::LinuxCapacity) {
+                // On x86 a kernel may give every CPU the same capacity, whatever
+                // the core types.
+                Ok(found) if found.types.len() > 1 || !cfg!(target_arch = "x86_64") => {
+                    return Ok(found);
+                }
+                Err(error) if error.mixed => return Err(error),
+                _ => {}
+            }
         }
         let source = match self.mixed {
             Some(true) => {
-                return Err(
-                    "the processor mixes core types, and the kernel does not say which CPU has which"
-                        .into(),
-                );
+                return Err(UnknownCoreTypes::mixed(
+                    "the processor mixes core types, and the kernel does not say which CPU has which",
+                ));
             }
             Some(false) => CoreTypeSource::ProcessorTopologyLeaf,
             None if self.single_counter_unit => CoreTypeSource::LinuxSingleCounterUnit,
-            None => return Err("neither the kernel nor the processor tells the core types".into()),
+            None => {
+                return Err(UnknownCoreTypes::unknown(
+                    "neither the kernel nor the processor tells the core types",
+                ));
+            }
         };
         Ok(CoreTypes {
             source,
@@ -181,13 +237,14 @@ impl LinuxEvidence {
     fn split_by_hybrid_lists(
         &self,
         cores: &[crate::topology::PhysicalCore],
-    ) -> Result<CoreTypes, String> {
+    ) -> Result<CoreTypes, UnknownCoreTypes> {
+        let known = |unit: &str| KNOWN_UNITS.iter().position(|(name, _)| *name == unit);
+        let mut units = self.hybrid.iter().collect::<Vec<_>>();
+        units.sort_by_key(|(unit, _)| (known(unit).unwrap_or(usize::MAX), unit.as_str()));
         let mut types = Vec::new();
         let mut placed = 0;
-        for (unit, name) in HYBRID_UNITS {
-            let Some(listed) = self.hybrid.get(unit) else {
-                continue;
-            };
+        for (unit, listed) in units {
+            let name = known(unit).map_or(unit.as_str(), |index| KNOWN_UNITS[index].1);
             let members = cores
                 .iter()
                 .filter(|core| {
@@ -211,10 +268,15 @@ impl LinuxEvidence {
             }
         }
         if placed != cores.len() {
-            return Err(format!(
+            let reason = format!(
                 "the kernel's core-type lists cover {placed} of {} cores",
                 cores.len()
-            ));
+            );
+            return Err(if self.hybrid.len() > 1 {
+                UnknownCoreTypes::mixed(reason)
+            } else {
+                UnknownCoreTypes::unknown(reason)
+            });
         }
         Ok(CoreTypes {
             source: CoreTypeSource::LinuxHybridCpuLists,
@@ -227,7 +289,7 @@ impl LinuxEvidence {
 mod linux {
     use std::path::Path;
 
-    use super::{HYBRID_UNITS, LinuxEvidence};
+    use super::LinuxEvidence;
     use crate::characteristics::parse_cpu_list;
 
     /// Reads the host's evidence below `root`, which is `/` outside tests.
@@ -245,15 +307,17 @@ mod linux {
             ..LinuxEvidence::default()
         };
         let devices = root.join("sys/devices");
-        for (unit, _) in HYBRID_UNITS {
-            let path = devices.join(unit).join("cpus");
+        // A counter unit that serves only some CPUs lists them in `cpus`.
+        for unit in std::fs::read_dir(&devices).into_iter().flatten().flatten() {
+            let path = unit.path().join("cpus");
             let Ok(list) = std::fs::read_to_string(&path) else {
                 continue;
             };
             let cpus = parse_cpu_list(&path, &list).map_err(|error| error.to_string())?;
-            found
-                .hybrid
-                .insert(unit, cpus.into_iter().map(|cpu| cpu.number).collect());
+            found.hybrid.insert(
+                unit.file_name().to_string_lossy().into_owned(),
+                cpus.into_iter().map(|cpu| cpu.number).collect(),
+            );
         }
         match field("vendor_id") {
             Some("GenuineIntel") => found.single_counter_unit = devices.join("cpu").is_dir(),
@@ -452,7 +516,35 @@ mod tests {
         );
         let partial = host(INTEL, &[("cpu_core", Some("0-3")), ("cpu_atom", Some("4"))])
             .core_types(&topology, Some(&alike));
-        assert!(partial.unwrap_err().contains("cover 3 of 6"));
+        let partial = partial.unwrap_err();
+        assert!(
+            partial.reason.contains("cover 3 of 6") && partial.mixed,
+            "{partial:?}"
+        );
+    }
+
+    /// A unit whose name the code does not know still splits the cores: what
+    /// counts is that the kernel lists them apart.
+    #[test]
+    fn counter_units_of_any_name_split_the_cores() {
+        let topology = hybrid_topology();
+        let found = host(
+            "processor\t: 0\nCPU implementer\t: 0x41\n",
+            &[
+                ("armv8_cortex_a55", Some("4-7")),
+                ("armv8_cortex_a78", Some("0-3")),
+            ],
+        )
+        .core_types(&topology, None)
+        .unwrap();
+        let names = found.types.iter().map(|kind| kind.name.as_str());
+        assert_eq!(
+            names.collect::<Vec<_>>(),
+            ["armv8_cortex_a55", "armv8_cortex_a78"]
+        );
+        // One unit for all cores is one type.
+        let one = host(INTEL, &[("armv8_pmuv3_0", Some("0-7"))]);
+        assert_eq!(one.core_types(&topology, None).unwrap().types.len(), 1);
     }
 
     #[test]
@@ -493,16 +585,28 @@ mod tests {
 
         // Neither a counter unit, as in a kernel without them, nor a word from
         // the processor.
-        assert!(types(host(INTEL, &[])).is_err());
+        let silent = types(host(INTEL, &[])).unwrap_err();
+        assert!(!silent.mixed, "{silent:?}");
         let mixed = types(LinuxEvidence {
             mixed: Some(true),
             single_counter_unit: true,
             ..LinuxEvidence::default()
         });
-        assert!(mixed.unwrap_err().contains("mixes core types"));
+        let mixed = mixed.unwrap_err();
+        assert!(mixed.reason.contains("mixes core types") && mixed.mixed);
+        let partly = with_classes(&topology, |core| {
+            if core < 2 {
+                CoreClass::LinuxCapacity(1024)
+            } else {
+                CoreClass::Unknown
+            }
+        });
+        let partly = LinuxEvidence::default().core_types(&topology, Some(&partly));
+        assert!(partly.unwrap_err().mixed);
         let guest = INTEL.replace("sse2", "sse2 hypervisor");
         let guest = types(host(&guest, &[("cpu", None)]));
-        assert!(guest.unwrap_err().contains("virtual machine"));
+        let guest = guest.unwrap_err();
+        assert!(guest.reason.contains("virtual machine") && !guest.mixed);
     }
 
     #[test]

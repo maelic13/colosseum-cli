@@ -108,22 +108,40 @@ pub struct HostCpus {
     pub topology: CpuTopology,
     pub allowed: AllowedCpuSet,
     pub characteristics: CpuCharacteristics,
+    pub core_types: Result<CoreTypes, UnknownCoreTypes>,
 }
 
 impl HostCpus {
     pub fn detect() -> Result<Self, MatchError> {
+        pinning_available(&affinity_capability())?;
         let topology =
             detect_cpu_topology().map_err(|error| MatchError::Placement(error.to_string()))?;
         let allowed = detect_allowed_cpu_set(&topology)
             .map_err(|error| MatchError::Placement(error.to_string()))?;
         let characteristics = detect_cpu_characteristics(&topology)
             .map_err(|error| MatchError::Placement(error.to_string()))?;
+        let core_types = detect_core_types(&topology, Some(&characteristics));
         Ok(Self {
             topology,
             allowed,
             characteristics,
+            core_types,
         })
     }
+}
+
+/// A placement that pins needs a system that can, which macOS cannot.
+pub(crate) fn pinning_available(capability: &AffinityCapability) -> Result<(), MatchError> {
+    if capability.level == AffinitySupportLevel::Enforced {
+        return Ok(());
+    }
+    Err(MatchError::Placement(format!(
+        "this system cannot pin a process to a CPU ({}); use --placement off",
+        capability
+            .reason
+            .as_deref()
+            .unwrap_or("no affinity mechanism")
+    )))
 }
 
 pub fn plan_execution(
@@ -134,6 +152,13 @@ pub fn plan_execution(
     placement_policy: CpuPlacementPolicy,
     trusted_memory_budget_mb: Option<u64>,
 ) -> Result<MatchExecutionPlan, MatchError> {
+    // Engines given CPUs of their own are pinned without a host plan.
+    if [engine_a, engine_b]
+        .iter()
+        .any(|engine| engine.allocated_cpus != CpuAllocation::Unrestricted)
+    {
+        pinning_available(&affinity_capability())?;
+    }
     plan_execution_on(
         HostCpus::detect,
         engine_a,
@@ -194,6 +219,7 @@ pub fn plan_execution_on(
             &host.topology,
             &host.allowed,
             &host.characteristics,
+            &host.core_types,
             &placement_policy,
         )
         .map_err(|error| MatchError::Placement(error.to_string()))?;

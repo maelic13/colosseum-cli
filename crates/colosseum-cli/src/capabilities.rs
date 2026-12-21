@@ -88,7 +88,10 @@ pub fn probe() -> CapabilitiesReport {
         };
         let types = match detect_core_types(topology, characteristics.value.as_ref()) {
             Ok(types) => Probe::available(types),
-            Err(reason) => Probe::unavailable(reason),
+            Err(unknown) if unknown.mixed => {
+                Probe::unavailable(format!("mixed, but not which CPU is which: {unknown}"))
+            }
+            Err(unknown) => Probe::unavailable(unknown.reason),
         };
         (allowed, characteristics, types)
     } else {

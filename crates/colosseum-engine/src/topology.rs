@@ -144,6 +144,40 @@ pub enum TopologyError {
     UnsupportedPlatform(&'static str),
 }
 
+/// CPUs in the syntax of a CPU list, ranges joined: `0-3,8`, and `1:0-7` for
+/// a processor group other than 0.
+#[must_use]
+pub fn cpu_list_text(cpus: &[LogicalCpuId]) -> String {
+    let mut sorted = cpus.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut ranges: Vec<(LogicalCpuId, u32)> = Vec::new();
+    for cpu in sorted {
+        match ranges.last_mut() {
+            Some((start, end)) if start.group == cpu.group && *end + 1 == cpu.number => {
+                *end = cpu.number;
+            }
+            _ => ranges.push((cpu, cpu.number)),
+        }
+    }
+    ranges
+        .iter()
+        .map(|(start, end)| {
+            let group = if start.group == 0 {
+                String::new()
+            } else {
+                format!("{}:", start.group)
+            };
+            if start.number == *end {
+                format!("{group}{end}")
+            } else {
+                format!("{group}{}-{end}", start.number)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 pub fn detect_cpu_topology() -> Result<CpuTopology, TopologyError> {
     detect_platform()
 }
@@ -441,6 +475,14 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cpu_list_is_written_as_the_command_line_reads_it() {
+        let cpus = [(0, 5), (0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (0, 9)]
+            .map(|(group, number)| LogicalCpuId { group, number });
+        assert_eq!(cpu_list_text(&cpus), "0-2,5,9,1:0-1");
+        assert_eq!(cpu_list_text(&[]), "");
+    }
 
     #[test]
     fn linux_smt_fixture_uses_reported_non_adjacent_siblings() {
