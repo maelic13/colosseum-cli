@@ -4,8 +4,8 @@ use std::pin::Pin;
 use colosseum_core::RunId;
 
 use crate::model::{
-    ApplicationError, CommittedRunSnapshot, CompletedUnit, EngineInspection, ProgressEvent,
-    RuntimeParticipant, SearchObservation, SearchRequest,
+    ApplicationError, CommittedRunSnapshot, CompletedUnit, EngineInspection, ProcessCpuTime,
+    ProgressEvent, RuntimeParticipant, SearchObservation, SearchRequest,
 };
 
 pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -34,7 +34,7 @@ pub trait EngineSession: Send {
     fn shutdown(&mut self) -> PortFuture<'_, Result<(), ApplicationError>>;
     /// CPU time the engine's process has used so far; `None` where it cannot be
     /// read finely enough to time a search.
-    fn cpu_time_ns(&mut self) -> Option<u64> {
+    fn cpu_time(&mut self) -> Option<ProcessCpuTime> {
         None
     }
 }

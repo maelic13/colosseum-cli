@@ -13,6 +13,8 @@ mod platform;
 #[path = "cpu_time/windows.rs"]
 mod platform;
 
+use colosseum_application::ProcessCpuTime;
+
 pub(crate) use platform::ProcessCpu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,18 @@ pub struct ProcessSample {
     pub kernel_ns: u64,
     /// Soft and hard faults.
     pub page_faults: u64,
+    /// The part of `cpu_ns` spent on efficiency cores, where the system tells.
+    pub efficiency_ns: Option<u64>,
+}
+
+impl ProcessSample {
+    #[must_use]
+    pub fn cpu_time(self) -> ProcessCpuTime {
+        ProcessCpuTime {
+            total_ns: self.cpu_ns,
+            efficiency_ns: self.efficiency_ns,
+        }
+    }
 }
 
 /// Where a process's CPU time comes from.

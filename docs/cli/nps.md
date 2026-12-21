@@ -210,6 +210,24 @@ read reports; each search's own time is in `searches.jsonl`. The summary prints
 each arm's median and lowest CPU time over wall time: an engine well below the
 others was kept off its core.
 
+### Without pinning
+
+macOS offers no way to pin a process to a core, so `--cores` is refused there.
+Leave it out, and the engines of a loaded read run wherever the system puts
+them. At most as many can run as the host has fast cores
+(`core_types` in [`capabilities`](cpu-topology.md)); the CLI and the system
+need some of those too, so use fewer. The arms then exchange no real cores,
+only their places in the schedule.
+
+The summary says `not pinned`, `design.loaded.pinned` is `false`, and `cpus` is
+empty for every engine. Where the system tells how much CPU time ran on
+efficiency cores, each engine has it as `efficiency_cpu_ns` and
+`efficiency_core_share`, and the summary gives the mean and the highest share.
+An engine with a share well above the others was moved to a slower core, and
+its rate says nothing about its build. Where the system does not tell, the
+summary says so. Windows and Linux can pin, so a loaded read without `--cores`
+is refused there.
+
 ## Thread scaling
 
 `--scale-threads 1,2,4,8 --threads-option Threads` runs a scaling sweep. The
@@ -222,8 +240,14 @@ of the same detected core pool. The pool leaves one whole physical core free
 for the harness and the operating system, the lowest-numbered, so CPU 0 is
 never measured; `--headroom-cores N` changes how many, and
 `--headroom-cores 0` measures on every core. A point with more threads than
-the pool has cores is refused. A sweep refuses to run when exact SMT sibling identity,
-the allowed CPU set, hard affinity, or CPU-class/NUMA evidence is unavailable.
+the pool has cores is refused. A sweep that pins refuses to run when exact SMT
+sibling identity, the allowed CPU set or CPU-class/NUMA evidence is unavailable.
+
+On macOS nothing can be pinned, and the sweep runs without it: at most as many
+threads as the host has fast cores, less `--headroom-cores`. The summary then
+says `not pinned`, each point has `"pinned": false` with
+`pinned_physical_cores` 0, and `efficiency_core_share` where the system tells
+it. A speedup measured this way also holds what the system's scheduler did.
 
 Hash policy must be interpretable across points:
 

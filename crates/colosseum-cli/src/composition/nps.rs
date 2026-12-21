@@ -10,19 +10,21 @@ use colosseum_application::{
     NPS_LOADED_SCHEDULE_VERSION, NPS_SCHEDULE_VERSION, NodeReport, NpsEngineFigures,
     NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsLoad,
     NpsReport, NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant, SuiteEntry,
-    UciOptionValue, nps_pass_schedule, scaling_hash_mb, summarize_nps_scaling,
+    UciOptionValue, efficiency_core_share, nps_pass_schedule, scaling_hash_mb,
+    summarize_nps_scaling,
 };
 use colosseum_core::ParticipantId;
 use colosseum_engine::{
-    CpuPlacementPlan, CpuPlacementPolicy, CpuTopology, PhysicalCore, SuiteInputFormat,
-    detect_allowed_cpu_set, detect_cpu_characteristics, detect_cpu_topology, parse_suite_input,
-    plan_cpu_placement,
+    CpuCharacteristics, CpuPlacementPlan, CpuPlacementPolicy, CpuTopology, PhysicalCore,
+    PhysicalCoreCharacteristics, SuiteInputFormat, detect_allowed_cpu_set,
+    detect_cpu_characteristics, detect_cpu_topology, parse_suite_input, plan_cpu_placement,
 };
 use colosseum_uci::AffinityUciSessionFactory;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::composition::read_host::ReadHost;
 use crate::composition::shared::{MachineOutput, executable_sha256, print_json, print_output};
 use crate::digest::hex;
 use crate::host_load::HostLoadArgs;
@@ -86,8 +88,8 @@ pub(crate) struct NpsCommand {
     /// Loaded read: this many one-thread engines search at once, half of them
     /// for each arm, each pinned to a physical core of its own from --cores and
     /// timed by its process's CPU time. Needs --state session, and x86-64
-    /// Windows or Linux.
-    #[arg(long, value_name = "ENGINES", requires = "cores", value_parser = clap::value_parser!(u32).range(2..))]
+    /// Windows or Linux. Where the system cannot pin, leave --cores out.
+    #[arg(long, value_name = "ENGINES", value_parser = clap::value_parser!(u32).range(2..))]
     pub(crate) loaded: Option<u32>,
     /// In a loaded read, how many positions count, from the first. An engine
     /// that has searched them goes on with later ones, uncounted, until the
@@ -134,6 +136,9 @@ pub(crate) struct NpsCommand {
     /// Advertised UCI spin option controlling hash size.
     #[arg(long, default_value = "Hash")]
     pub(crate) hash_option: String,
+    /// Treat the host as one that cannot pin processes, for a test.
+    #[arg(long = "__without-pinning", hide = true)]
+    pub(crate) without_pinning: bool,
     /// Maximum wall time allowed for the fixed-node search.
     #[arg(long, default_value_t = 60_000, value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) deadline_ms: u64,
@@ -273,8 +278,17 @@ pub(crate) async fn run_nps(
     if command.loaded.is_some() && command.scale_threads.is_some() {
         return configuration_error("--loaded and --scale-threads are two different reads");
     }
+    let host = || {
+        let host = ReadHost::detect();
+        if command.without_pinning {
+            host.without_pinning()
+        } else {
+            host
+        }
+    };
     if command.scale_threads.is_some() {
-        return run_nps_scaling(command, base_launch, machine, dry_run).await;
+        let host = host();
+        return run_nps_scaling(command, base_launch, &host, machine, dry_run).await;
     }
     let comparison = command.against.is_some()
         || command.self_pair
@@ -308,7 +322,7 @@ pub(crate) async fn run_nps(
     let loaded = match command.loaded {
         Some(engines) => {
             let counted = command.count_positions.unwrap_or(positions.len());
-            match nps_load(engines, counted, &base_launch.allocated_cpus) {
+            match nps_load(engines, counted, &base_launch.allocated_cpus, &host()) {
                 Ok(load) => Some(load),
                 Err(error) => return configuration_error(error),
             }
@@ -502,17 +516,43 @@ fn nps_load(
     engines: u32,
     counted_positions: usize,
     cpus: &CpuAllocation,
+    host: &ReadHost,
 ) -> Result<NpsLoad, String> {
-    colosseum_uci::cpu_time_support().map_err(|reason| format!("--loaded: {reason}"))?;
-    let CpuAllocation::Enforced(cpus) = cpus else {
-        return Err("--loaded needs --cores".into());
+    host.cpu_time
+        .as_ref()
+        .map_err(|reason| format!("--loaded: {reason}"))?;
+    let cores = match (cpus, host.pinning_unavailable()) {
+        (CpuAllocation::Enforced(_), Some(reason)) => return Err(cannot_pin(reason)),
+        (CpuAllocation::Enforced(cpus), None) => {
+            let topology = host
+                .topology
+                .as_ref()
+                .map_err(|error| format!("--loaded needs the CPU topology: {error}"))?;
+            loaded_cores(engines, cpus, topology)?
+        }
+        (_, None) => return Err("--loaded needs --cores".into()),
+        (_, Some(_)) => {
+            let fast = host
+                .fast_cores()
+                .map_err(|reason| format!("--loaded: {reason}"))?;
+            if engines as usize > fast.physical_cores {
+                return Err(format!(
+                    "--loaded {engines}: engines that cannot be pinned need a fast core each, and this host has {} ({})",
+                    fast.physical_cores, fast.name
+                ));
+            }
+            vec![Vec::new(); engines as usize]
+        }
     };
-    let topology = detect_cpu_topology()
-        .map_err(|error| format!("--loaded needs the CPU topology: {error}"))?;
     Ok(NpsLoad {
-        cores: loaded_cores(engines, cpus, &topology)?,
+        pinned: cores.iter().all(|cpus| !cpus.is_empty()),
+        cores,
         counted_positions,
     })
+}
+
+fn cannot_pin(reason: &str) -> String {
+    format!("--cores cannot be enforced here: {reason}; without it the engines run unpinned")
 }
 
 /// The listed CPUs by physical core, in the list's order. Two engines on one
@@ -575,6 +615,9 @@ fn unmeasured_cpus(
 /// Moves this process off the engines' cores, and says so when it cannot. An
 /// engine is pinned before it starts, so it does not inherit this.
 pub(crate) fn leave_measured_cores(load: &NpsLoad) {
+    if !load.pinned {
+        return;
+    }
     let moved = detect_cpu_topology()
         .map_err(|error| error.to_string())
         .and_then(|topology| {
@@ -630,6 +673,20 @@ fn signed_thousands(value: f64) -> String {
     }
 }
 
+/// What a report says of engines that were not pinned: how much of their CPU
+/// time efficiency cores gave, or that the system does not tell.
+fn unpinned_text(shares: &[Option<f64>]) -> String {
+    let told = shares.iter().copied().collect::<Option<Vec<_>>>();
+    match told.filter(|shares| !shares.is_empty()) {
+        Some(shares) => format!(
+            "share of CPU time on efficiency cores: mean {:.2}%, highest {:.2}%",
+            100.0 * shares.iter().sum::<f64>() / shares.len() as f64,
+            100.0 * shares.iter().copied().fold(0.0, f64::max)
+        ),
+        None => "this system does not tell how much ran on efficiency cores".into(),
+    }
+}
+
 /// One arm's engines in a loaded read. A low CPU-over-wall ratio marks an engine
 /// that was kept off its core.
 fn engine_line(arm: &str, engines: &[NpsEngineFigures]) -> Option<String> {
@@ -659,6 +716,17 @@ pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
             load.cores.len(),
             load.counted_positions
         ));
+        if !load.pinned {
+            let shares = report
+                .engines
+                .iter()
+                .map(|engine| engine.efficiency_core_share)
+                .collect::<Vec<_>>();
+            lines.push(format!(
+                "not pinned: the system chose the cores of every engine; {}",
+                unpinned_text(&shares)
+            ));
+        }
     }
     for arm in &report.arms {
         lines.push(format!(
@@ -787,6 +855,7 @@ pub(crate) fn apply_nps_affinity(
 pub(crate) async fn run_nps_scaling(
     command: NpsCommand,
     base_launch: EngineLaunchSpec,
+    host: &ReadHost,
     machine: bool,
     dry_run: bool,
 ) -> ExitCode {
@@ -817,48 +886,19 @@ pub(crate) async fn run_nps_scaling(
         eprintln!("configuration error: --threads-option is required for a scaling sweep");
         return ExitCode::from(2);
     };
-    let topology = match detect_cpu_topology() {
-        Ok(value) => value,
+    let pool = match scaling_pool(host, &base_launch.allocated_cpus, command.headroom_cores) {
+        Ok(pool) => pool,
         Err(error) => {
-            eprintln!("configuration error: scaling requires exact CPU topology: {error}");
+            eprintln!("configuration error: {error}");
             return ExitCode::from(2);
         }
     };
-    let allowed = match detect_allowed_cpu_set(&topology) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("configuration error: scaling requires the allowed CPU set: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let characteristics = match detect_cpu_characteristics(&topology) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("configuration error: scaling requires CPU class/NUMA evidence: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let placement = match plan_cpu_placement(
-        &topology,
-        &allowed,
-        &characteristics,
-        &scaling_placement_policy(command.headroom_cores),
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("configuration error: cannot allocate scaling cores: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let CpuPlacementPlan::WholePhysicalCores { cores, .. } = placement else {
-        eprintln!("configuration error: scaling requires whole physical-core placement");
-        return ExitCode::from(2);
-    };
-    if threads.last().copied().unwrap_or(0) as usize > cores.len() {
+    if threads.last().copied().unwrap_or(0) as usize > pool.size() {
         eprintln!(
-            "configuration error: requested {} threads but only {} allowed physical cores are available after --headroom-cores {}",
+            "configuration error: requested {} threads but only {} {} available after --headroom-cores {}",
             threads.last().copied().unwrap_or(0),
-            cores.len(),
+            pool.size(),
+            pool.describe(),
             command.headroom_cores
         );
         return ExitCode::from(2);
@@ -876,7 +916,10 @@ pub(crate) async fn run_nps_scaling(
     let hash_policy: NpsHashPolicy = command.hash_policy.into();
     let mut jobs = Vec::new();
     for (job_index, thread_count) in threads.iter().copied().enumerate() {
-        let cpus = scaling_point_cpus(&cores, thread_count);
+        let cpus = match &pool {
+            ScalingPool::Pinned { cores, .. } => scaling_point_cpus(cores, thread_count),
+            ScalingPool::Unpinned { .. } => Vec::new(),
+        };
         let point_hash = match scaling_hash_mb(hash_policy, command.hash_mb, thread_count) {
             Ok(value) => value,
             Err(error) => {
@@ -893,7 +936,10 @@ pub(crate) async fn run_nps_scaling(
             command.hash_option.clone(),
             UciOptionValue::String(point_hash.to_string()),
         );
-        launch.allocated_cpus = colosseum_application::CpuAllocation::Enforced(cpus.clone());
+        launch.allocated_cpus = match &pool {
+            ScalingPool::Pinned { .. } => CpuAllocation::Enforced(cpus.clone()),
+            ScalingPool::Unpinned { .. } => CpuAllocation::Unrestricted,
+        };
         let participants = ["A", "B"]
             .into_iter()
             .enumerate()
@@ -907,8 +953,8 @@ pub(crate) async fn run_nps_scaling(
                 },
             })
             .collect();
-        let selected_characteristics = characteristics
-            .cores
+        let selected_characteristics = pool
+            .characteristics()
             .iter()
             .filter(|item| item.logical_cpus.iter().any(|cpu| cpus.contains(cpu)))
             .collect::<Vec<_>>();
@@ -967,19 +1013,28 @@ pub(crate) async fn run_nps_scaling(
             }
         }
     }
+    let mut configuration = json!({
+        "command": "nps-scaling",
+        "hash_policy": hash_policy,
+        "threads_option": threads_option,
+        "hash_option": command.hash_option,
+        "headroom_cores": command.headroom_cores,
+        "jobs": jobs,
+        "topology": host.topology.as_ref().ok(),
+    });
+    match &pool {
+        ScalingPool::Pinned {
+            characteristics, ..
+        } => configuration["characteristics"] = json!(characteristics),
+        ScalingPool::Unpinned { .. } => {
+            configuration["pinned"] = json!(false);
+            configuration["core_types"] = json!(host.core_types.as_ref().ok());
+        }
+    }
     let resolved = match resolve_config(
         built_in_defaults(),
         None,
-        json!({
-            "command": "nps-scaling",
-            "hash_policy": hash_policy,
-            "threads_option": threads_option,
-            "hash_option": command.hash_option,
-            "headroom_cores": command.headroom_cores,
-            "jobs": jobs,
-            "topology": topology,
-            "characteristics": characteristics,
-        }),
+        configuration,
         &[],
         &current_directory,
         &path_pointers,
@@ -1013,6 +1068,7 @@ pub(crate) async fn run_nps_scaling(
         );
         return ExitCode::SUCCESS;
     }
+    let pinned = matches!(pool, ScalingPool::Pinned { .. });
     let factory = AffinityUciSessionFactory::new(apply_nps_affinity);
     let mut inputs = Vec::new();
     for job in jobs {
@@ -1044,11 +1100,18 @@ pub(crate) async fn run_nps_scaling(
         };
         inputs.push(NpsScalingInput {
             threads: job.threads,
-            pinned_physical_cores: job.threads,
+            pinned_physical_cores: if pinned { job.threads } else { 0 },
             hash_mb: job.hash_mb,
             median_nps,
             core_classes: job.core_classes,
             numa_nodes: job.numa_nodes,
+            pinned,
+            efficiency_core_share: efficiency_core_share(
+                comparison
+                    .samples
+                    .iter()
+                    .map(|sample| sample.measurement.cpu_time),
+            ),
         });
     }
     let report = match summarize_nps_scaling(hash_policy, inputs) {
@@ -1061,11 +1124,27 @@ pub(crate) async fn run_nps_scaling(
     if machine {
         print_json(&MachineOutput::NpsScaling { report });
     } else {
+        if !pinned {
+            println!(
+                "not pinned: the system chose the cores of every thread; {}",
+                unpinned_text(
+                    &report
+                        .points
+                        .iter()
+                        .map(|point| point.input.efficiency_core_share)
+                        .collect::<Vec<_>>()
+                )
+            );
+        }
         for point in &report.points {
             println!(
-                "{} threads / {} cores / {} MiB Hash: {:.3} NPS, {:.3}x speedup, {:.2}% efficiency",
+                "{} threads / {} / {} MiB Hash: {:.3} NPS, {:.3}x speedup, {:.2}% efficiency",
                 point.input.threads,
-                point.input.pinned_physical_cores,
+                if pinned {
+                    format!("{} cores", point.input.pinned_physical_cores)
+                } else {
+                    "not pinned".into()
+                },
                 point.input.hash_mb,
                 point.input.median_nps,
                 point.speedup,
@@ -1076,7 +1155,83 @@ pub(crate) async fn run_nps_scaling(
     ExitCode::SUCCESS
 }
 
-/// CPU pool of a scaling sweep: one logical CPU per physical core, because SMT
+/// The cores a scaling sweep may use.
+#[derive(Debug)]
+enum ScalingPool {
+    Pinned {
+        cores: Vec<PhysicalCore>,
+        characteristics: CpuCharacteristics,
+    },
+    /// This many fast cores, wherever the system puts the threads.
+    Unpinned { fast_cores: usize },
+}
+
+impl ScalingPool {
+    fn size(&self) -> usize {
+        match self {
+            Self::Pinned { cores, .. } => cores.len(),
+            Self::Unpinned { fast_cores } => *fast_cores,
+        }
+    }
+
+    fn describe(&self) -> &'static str {
+        match self {
+            Self::Pinned { .. } => "allowed physical cores are",
+            Self::Unpinned { .. } => "fast cores are",
+        }
+    }
+
+    fn characteristics(&self) -> &[PhysicalCoreCharacteristics] {
+        match self {
+            Self::Pinned {
+                characteristics, ..
+            } => &characteristics.cores,
+            Self::Unpinned { .. } => &[],
+        }
+    }
+}
+
+fn scaling_pool(
+    host: &ReadHost,
+    cpus: &CpuAllocation,
+    headroom: usize,
+) -> Result<ScalingPool, String> {
+    let topology = host
+        .topology
+        .as_ref()
+        .map_err(|error| format!("scaling requires exact CPU topology: {error}"))?;
+    if let Some(reason) = host.pinning_unavailable() {
+        if *cpus != CpuAllocation::Unrestricted {
+            return Err(cannot_pin(reason));
+        }
+        let fast = host
+            .fast_cores()
+            .map_err(|reason| format!("scaling without pinning: {reason}"))?;
+        return Ok(ScalingPool::Unpinned {
+            fast_cores: fast.physical_cores.saturating_sub(headroom),
+        });
+    }
+    let allowed = detect_allowed_cpu_set(topology)
+        .map_err(|error| format!("scaling requires the allowed CPU set: {error}"))?;
+    let characteristics = detect_cpu_characteristics(topology)
+        .map_err(|error| format!("scaling requires CPU class/NUMA evidence: {error}"))?;
+    let placement = plan_cpu_placement(
+        topology,
+        &allowed,
+        &characteristics,
+        &scaling_placement_policy(headroom),
+    )
+    .map_err(|error| format!("cannot allocate scaling cores: {error}"))?;
+    let CpuPlacementPlan::WholePhysicalCores { cores, .. } = placement else {
+        return Err("scaling requires whole physical-core placement".into());
+    };
+    Ok(ScalingPool::Pinned {
+        cores,
+        characteristics,
+    })
+}
+
+/// CPU pool of a pinned scaling sweep: one logical CPU per physical core, because SMT
 /// siblings share one core's work and would hide the engine's own scaling.
 /// `headroom` keeps the lowest-numbered cores free, and with them CPU 0, which
 /// services most interrupts.
@@ -1279,6 +1434,7 @@ mod tests {
         let all = (0..16).map(Into::into).collect::<Vec<_>>();
         let load = |list: &[u32]| NpsLoad {
             cores: list.iter().map(|&cpu| vec![cpu.into()]).collect(),
+            pinned: true,
             counted_positions: 1,
         };
         let known = topology.cores().unwrap();

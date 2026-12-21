@@ -220,4 +220,6 @@ error. It is never silently changed to advisory placement or normal scheduling.
 The explicit `off` mode is different: it is a successful, recorded no-op and
 leaves scheduling to the operating system. Consequently, a clock match remains
 valid on macOS when placement is `off`; only a hard-placement request is
-rejected there.
+rejected there. The two speed reads that would pin their engines,
+`nps --loaded` and `nps --scale-threads`, run without it there and say so
+([speed](nps.md#without-pinning)).

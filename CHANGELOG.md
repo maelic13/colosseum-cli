@@ -52,6 +52,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--placement auto` does not use: with an older kernel, name the fast cores
   with `--placement` yourself. macOS gives the number of each type.
   See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
+- **`nps --scale-threads` without pinning** on macOS, which cannot pin a
+  process and refused the sweep before. It uses at most as many threads as there
+  are fast cores, and its output says that nothing was pinned.
+  See [docs/cli/nps.md](docs/cli/nps.md#without-pinning)
 
 ### Changed
 - **An `nps` engine with `--cores` is pinned before it starts** on Windows

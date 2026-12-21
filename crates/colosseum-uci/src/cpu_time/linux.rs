@@ -50,6 +50,7 @@ impl ProcessCpu {
                 + u64::try_from(time.tv_nsec).ok()?,
             kernel_ns: kernel_ticks.saturating_mul(1_000_000_000 / ticks_per_second.max(1)),
             page_faults,
+            efficiency_ns: None,
         })
     }
 }

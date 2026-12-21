@@ -69,6 +69,7 @@ impl ProcessCpu {
             cpu_ns: (cycles as f64 / rate * 1e9) as u64,
             kernel_ns: kernel_100ns.saturating_mul(100),
             page_faults: u64::from(memory.PageFaultCount),
+            efficiency_ns: None,
         })
     }
 }

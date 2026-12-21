@@ -595,10 +595,9 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 33 | — |
 | 34 | a Mac |
-| 35 | 33, a Mac |
-| 36 | 33, a Windows Arm64 PC |
+| 35 | a Mac |
+| 36 | a Windows Arm64 PC |
 | 37 | a run of the checks |
 
 ### History — CLOSED
@@ -886,7 +885,8 @@ it is, because Windows decides which real core a WSL process runs on.
   without evidence, a mixed processor the kernel does not split, a virtual
   machine; on the host itself every core is counted once. The macOS counts
   compile and have not run (step 35). No Linux host outside WSL has been read.
-- **33 Loaded and scaling reads without pinning — `R2`, then `I2`.** Apple
+- **33 Loaded and scaling reads without pinning — `R2`, then `I2`, DONE
+  2026-12-21.** Apple
   offers no hard pinning, so both reads are refused on macOS. They can run
   unpinned, with at most as many engines or threads as the host has
   performance cores, when the output, the JSON and the documents say that
@@ -897,6 +897,24 @@ it is, because Windows decides which real core a WSL process runs on.
   synthetic host both reads run unpinned on every platform with the right
   limits, labels and figures, `--cores` is refused where pinning is missing,
   and pinned reads and their hashes are unchanged.
+
+  **Settled (`R2`).** The limit is the number of fast cores, a hard one: the
+  system moves what exceeds it to slow cores, and the figure would be of
+  another processor. The schedule stays the same, so builds still rotate, but
+  the exchange of cores means nothing without pinning. Where the system can
+  pin, an unpinned read stays refused: it would be a worse read of the same
+  thing. No threshold judges the efficiency cores' share (S3).
+
+  **Done.** `composition/read_host.rs` describes the host by four readings:
+  pinning, the CPU clock, the topology and the core types. `NpsLoad` and a
+  scaling point carry `pinned`, written only when false, and
+  `efficiency_core_share`, which a session's CPU time gives where the platform
+  has it. Tests, on Windows and in WSL: the figures and shares on scripted
+  engines; both reads end to end on a host with pinning turned off by a hidden
+  flag, with the labels in text and JSON, too many engines or threads and
+  `--cores` refused. The dry runs of `nps` (single, pinned, session, loaded,
+  scaling), `match` and `sprt` are byte for byte those of `master` on both
+  systems, but for the loaded read that Linux used to refuse.
 - **34 End the engines when the CLI is killed on macOS — `I2`.** Windows ends
   them with a job object and Linux with a parent-death signal. macOS has
   neither, so an engine lives on until it notices that its input closed.

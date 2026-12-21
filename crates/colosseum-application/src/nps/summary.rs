@@ -775,6 +775,7 @@ pub(super) mod tests {
                         authoritative_nps: rate(design.nodes, ns),
                         engine_reported_time_ms: None,
                         engine_reported_nps: None,
+                        cpu_time: None,
                         best_move: "e2e4".into(),
                     },
                     schedule: entry,

@@ -242,6 +242,7 @@ mod tests {
             cpu_ns: cpu_ms * 1_000_000,
             kernel_ns: kernel_ms * 1_000_000,
             page_faults,
+            efficiency_ns: None,
         }
     }
 

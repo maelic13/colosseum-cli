@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use colosseum_application::CpuAllocation;
+use colosseum_application::{CpuAllocation, ProcessCpuTime};
 use colosseum_core::UciOption;
 
 use crate::cpu_time::ProcessSample;
@@ -589,8 +589,20 @@ impl EngineProcess {
 
     /// CPU time the process has used so far, where a search's can be read.
     #[must_use]
-    pub fn cpu_time_ns(&self) -> Option<u64> {
-        self.process_sample().map(|sample| sample.cpu_ns)
+    pub fn cpu_time(&self) -> Option<ProcessCpuTime> {
+        self.process_sample().map(ProcessSample::cpu_time)
+    }
+
+    /// CPU time over the last answered search.
+    #[must_use]
+    pub fn search_cpu_time(&self) -> Option<ProcessCpuTime> {
+        let timing = self.last_timing.as_ref()?;
+        Some(
+            timing
+                .process_at_answer?
+                .cpu_time()
+                .since(timing.process_at_go?.cpu_time()),
+        )
     }
 
     fn process_sample(&self) -> Option<ProcessSample> {

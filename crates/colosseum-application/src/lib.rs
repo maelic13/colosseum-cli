@@ -33,7 +33,8 @@ pub use nps::{
     NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsInterval,
     NpsLoad, NpsMeasuredSample, NpsNodeCounts, NpsProgress, NpsReport, NpsRequest, NpsRunOutcome,
     NpsScalingInput, NpsScalingPoint, NpsScalingReport, NpsScheduleEntry, NpsStatePolicy, RunNps,
-    nps_pass_schedule, scaling_hash_mb, summarize_nps, summarize_nps_scaling,
+    efficiency_core_share, nps_pass_schedule, scaling_hash_mb, summarize_nps,
+    summarize_nps_scaling,
 };
 pub use pair_commit::{CompletePair, PairCommitError, PairCommitQueue};
 pub use ports::*;

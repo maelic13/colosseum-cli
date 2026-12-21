@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 33** (`R2`, then `I2`): Loaded and scaling reads without pinning.
+**Now: 34** (`I2`): End the engines when the CLI is killed on macOS. Waits for a Mac.
 
 ## History — CLOSED
 
@@ -26,7 +26,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **30** Pin an engine before its first instruction on Linux — DONE 2026-12-21
 - [x] **31** CPU time of an engine on Linux — DONE 2026-12-21
 - [x] **32** Which cores are fast — DONE 2026-12-21
-- [ ] **33** Loaded and scaling reads without pinning — **R2, then I2**
+- [x] **33** Loaded and scaling reads without pinning — DONE 2026-12-21
 - [ ] **34** End the engines when the CLI is killed on macOS — **I2**
 - [ ] **35** The readings of macOS — **V, then I2**
 - [ ] **36** The readings of Windows Arm64 — **V, then I2**

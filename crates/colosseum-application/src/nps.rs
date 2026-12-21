@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    ApplicationError, EngineSessionFactory, PortFuture, RuntimeParticipant, SearchLimit,
-    SearchObservation, SearchRequest,
+    ApplicationError, EngineSessionFactory, PortFuture, ProcessCpuTime, RuntimeParticipant,
+    SearchLimit, SearchObservation, SearchRequest,
 };
 
 mod loaded;
@@ -48,6 +48,9 @@ pub struct NpsReport {
     pub engine_reported_time_ms: Option<u64>,
     pub engine_reported_nps: Option<u64>,
     pub best_move: String,
+    /// Not written with the search: a scaling sweep sums it.
+    #[serde(skip)]
+    pub cpu_time: Option<ProcessCpuTime>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,11 +156,42 @@ pub enum NpsHashPolicy {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NpsScalingInput {
     pub threads: u32,
+    /// Zero when the engine was not pinned.
     pub pinned_physical_cores: u32,
     pub hash_mb: u64,
     pub median_nps: f64,
     pub core_classes: Vec<String>,
     pub numa_nodes: Vec<String>,
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub pinned: bool,
+    /// The share of the engine's CPU time that efficiency cores gave it, where
+    /// the system tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_core_share: Option<f64>,
+}
+
+/// The default of a `pinned` field, which is written only when it is false.
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// The efficiency cores' share of these CPU times together; `None` unless
+/// every one tells its part.
+#[must_use]
+pub fn efficiency_core_share(
+    times: impl IntoIterator<Item = Option<ProcessCpuTime>>,
+) -> Option<f64> {
+    let (mut total, mut efficiency) = (0_u64, 0_u64);
+    for time in times {
+        let time = time?;
+        total += time.total_ns;
+        efficiency += time.efficiency_ns?;
+    }
+    (total > 0).then(|| efficiency as f64 / total as f64)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,7 +282,8 @@ pub fn summarize_nps_scaling(
         return Err(NpsError::InvalidScalingThreads);
     }
     for input in &inputs {
-        if input.pinned_physical_cores != input.threads {
+        let expected = if input.pinned { input.threads } else { 0 };
+        if input.pinned_physical_cores != expected {
             return Err(NpsError::ScalingCoreMismatch {
                 threads: input.threads,
             });
@@ -343,6 +378,7 @@ fn report(requested_nodes: u64, observation: SearchObservation) -> Result<NpsRep
         engine_reported_time_ms: observation.reported_time_ms,
         engine_reported_nps: observation.reported_nps,
         best_move: observation.best_move,
+        cpu_time: observation.cpu_time,
     })
 }
 
@@ -364,7 +400,27 @@ mod tests {
             reported_nps: Some(reported_nps),
             harness_elapsed_ns: 500_000_000,
             diagnostics: Vec::new(),
+            cpu_time: None,
         }
+    }
+
+    #[test]
+    fn the_efficiency_share_is_of_all_the_cpu_time_or_not_given() {
+        let time = |total_ns, efficiency_ns| {
+            Some(ProcessCpuTime {
+                total_ns,
+                efficiency_ns,
+            })
+        };
+        let long = time(900, Some(90));
+        // A mean of the two shares would give 0.3.
+        assert_eq!(
+            efficiency_core_share([long, time(100, Some(50))]),
+            Some(0.14)
+        );
+        assert_eq!(efficiency_core_share([long, time(100, None)]), None);
+        assert_eq!(efficiency_core_share([long, None]), None);
+        assert_eq!(efficiency_core_share([]), None);
     }
 
     #[test]
@@ -412,6 +468,8 @@ mod tests {
             median_nps,
             core_classes: vec!["performance".into()],
             numa_nodes: vec!["0:0".into()],
+            pinned: true,
+            efficiency_core_share: None,
         };
         let report = summarize_nps_scaling(
             NpsHashPolicy::FixedTotal,
@@ -423,6 +481,15 @@ mod tests {
         assert_eq!(report.points[1].parallel_efficiency, 0.9);
         assert_eq!(report.points[2].speedup, 3.0);
         assert_eq!(report.points[2].parallel_efficiency, 0.75);
+
+        // A sweep without pinning has the same arithmetic, and cannot claim
+        // cores.
+        let mut free = input(1, 100.0);
+        free.pinned = false;
+        let claimed = summarize_nps_scaling(NpsHashPolicy::FixedTotal, vec![free.clone()]);
+        assert_eq!(claimed, Err(NpsError::ScalingCoreMismatch { threads: 1 }));
+        free.pinned_physical_cores = 0;
+        assert!(summarize_nps_scaling(NpsHashPolicy::FixedTotal, vec![free]).is_ok());
         assert_eq!(scaling_hash_mb(NpsHashPolicy::FixedTotal, 128, 4), Ok(128));
         assert_eq!(scaling_hash_mb(NpsHashPolicy::PerThread, 128, 4), Ok(512));
         assert_eq!(

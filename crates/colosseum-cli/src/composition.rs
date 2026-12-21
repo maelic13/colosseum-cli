@@ -38,6 +38,7 @@ mod engine;
 mod host_load_command;
 mod match_command;
 pub(crate) mod nps;
+mod read_host;
 mod self_test_command;
 pub(crate) mod shared;
 mod sprt;

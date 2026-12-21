@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use colosseum_application::{
     ApplicationError, CpuAllocation, EngineInspection, EngineSession, EngineSessionFactory,
-    PortFuture, RuntimeParticipant, SearchLimit, SearchObservation, SearchRequest, UciOptionSchema,
+    PortFuture, ProcessCpuTime, RuntimeParticipant, SearchLimit, SearchObservation, SearchRequest,
+    UciOptionSchema,
 };
 use colosseum_core::{ParticipantId, UciOption};
 
@@ -199,7 +200,8 @@ impl EngineSession for UciSession {
         Box::pin(async move {
             let position = position(request.position, request.moves);
             let limits = search_limits(request.limit);
-            let output = process?
+            let process = process?;
+            let output = process
                 .search(
                     &position,
                     &limits,
@@ -208,7 +210,9 @@ impl EngineSession for UciSession {
                 )
                 .await
                 .map_err(|error| engine_error(id, error))?;
-            Ok(observation(output))
+            let mut observation = observation(output);
+            observation.cpu_time = process.search_cpu_time();
+            Ok(observation)
         })
     }
 
@@ -257,8 +261,8 @@ impl EngineSession for UciSession {
         })
     }
 
-    fn cpu_time_ns(&mut self) -> Option<u64> {
-        self.process.as_ref()?.cpu_time_ns()
+    fn cpu_time(&mut self) -> Option<ProcessCpuTime> {
+        self.process.as_ref()?.cpu_time()
     }
 }
 
@@ -293,6 +297,7 @@ fn observation(output: SearchOutput) -> SearchObservation {
         reported_nps: output.reported_nps,
         harness_elapsed_ns: output.elapsed.as_nanos().try_into().unwrap_or(u64::MAX),
         diagnostics: Vec::new(),
+        cpu_time: None,
     }
 }
 
