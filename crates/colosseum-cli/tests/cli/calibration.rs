@@ -3,16 +3,15 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-/// The documented exit status of a run that stopped cleanly on request.
+/// Exit status of a run stopped cleanly on request.
 const CANCELLED: i32 = 6;
 
 fn fixture() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
 
-/// A calibration of the fixture against itself. Both sides play the same
-/// legal line to the move cap, so every game is a draw and the run has zero
-/// variance: inconclusive by construction.
+/// The fixture against itself on one legal line up to the move cap: every game
+/// is a draw, so the variance is zero and the result inconclusive.
 fn calibration(run: &Path, tolerance_nelo: f64, stop_after_units: Option<u64>) -> Command {
     let mut command = crate::cli_command();
     if let Some(units) = stop_after_units {

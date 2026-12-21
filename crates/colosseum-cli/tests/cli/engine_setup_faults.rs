@@ -1,9 +1,6 @@
-//! Both engines of a game are prepared at once; a setup failure still belongs
-//! to the side that failed.
-//!
-//! Engine B fails its handshake (an over-long protocol line) while engine A
-//! prepares normally. B is Black in game 1 and White in game 2, so the fault
-//! must name Black, then White, and each game's forensic must be B's.
+//! Both engines of a game are set up at once, and a setup failure belongs to
+//! the side that failed. Engine B's handshake sends an over-long line; B is
+//! Black in game 1 and White in game 2.
 
 use std::path::Path;
 

@@ -1,10 +1,7 @@
-//! Progress blocks: what the commands print, log and show through `status`.
-//!
-//! When a block is due is `ProgressSchedule`'s unit tests, driven by instants
-//! they choose, and what each command's block says is the unit test of that
-//! command's block function. These cases cover only what needs a real run:
-//! the final block, the log and `status` agreeing, the reporting options
-//! staying out of the run identity, and each command's closing report.
+//! Progress blocks that need a real run: the final block, its copies in the log
+//! and in `status`, the reporting options outside the run identity, and each
+//! command's closing report. When a block is due and what it says are
+//! unit-tested in `src/`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -19,8 +16,7 @@ fn engine() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_colosseum-cli"))
 }
 
-/// An ordinary UCI executable that answers every search with `e2e4`, legal
-/// only from the initial position.
+/// Answers every search with `e2e4`, legal only in the initial position.
 fn one_move_engine() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
@@ -29,7 +25,6 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// The progress blocks in an output stream, each as its own text.
 fn blocks(text: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     for line in text.lines() {
@@ -46,7 +41,6 @@ fn blocks(text: &str) -> Vec<String> {
     blocks
 }
 
-/// A match of `games` games between two conforming stubs.
 fn stub_match(run: &Path, games: u32, progress: &[&str]) -> Output {
     cli()
         .arg("match")
@@ -75,11 +69,9 @@ fn stub_match(run: &Path, games: u32, progress: &[&str]) -> Output {
         .unwrap()
 }
 
-/// Termination prints the last block, `run.log` keeps every block the run
-/// printed, and `status` prints the one the console last showed.
-///
-/// Whether the floor withholds a boundary block depends on how fast the games
-/// ran, so the run prints one block or two; every assertion holds for either.
+/// `run.log` keeps every block the run printed and `status` prints the last.
+/// The run prints one block or two, depending on whether the minimum interval
+/// withholds the first, and every assertion holds for both.
 #[test]
 fn status_prints_the_last_block_and_the_log_keeps_them_all() {
     let root = tempfile::tempdir().unwrap();
@@ -108,9 +100,8 @@ fn status_prints_the_last_block_and_the_log_keeps_them_all() {
     ] {
         assert!(last.contains(field), "{field} missing from:\n{last}");
     }
-    // A finished run has nothing left to wait for.
     assert!(last.contains("time remaining  0s"), "{last}");
-    // One rule between blocks, and one before whatever follows them.
+    // One rule after each block.
     assert_eq!(
         text.lines()
             .filter(|line| !line.is_empty() && line.chars().all(|c| c == '-'))
@@ -135,7 +126,6 @@ fn status_prints_the_last_block_and_the_log_keeps_them_all() {
         "status did not print the last block:\n{shown}"
     );
 
-    // The same block, machine-readable, for a caller that does not parse text.
     let machine = cli()
         .arg("status")
         .arg(&run)
@@ -148,8 +138,7 @@ fn status_prints_the_last_block_and_the_log_keeps_them_all() {
     assert_eq!(block["unit"], "games");
     assert_eq!(block["done"], 2);
     assert_eq!(block["total"], 2);
-    // The schedule is recorded, which is what `status` reads to say when the
-    // first block is due before one has been printed.
+    // `status` needs the recorded schedule to say when the first block is due.
     assert_eq!(
         record["record"]["workflow"]["progress"],
         serde_json::json!({"every": 1, "unit": "games", "min_secs": 1}),
@@ -157,13 +146,12 @@ fn status_prints_the_last_block_and_the_log_keeps_them_all() {
     );
 }
 
-/// Both flags are diagnostics, so neither is part of the run identity and a
-/// resumed run may be told to report differently.
+/// Reporting options are not part of the run identity, so a resume may change
+/// them.
 #[test]
 fn neither_progress_flag_enters_the_hashed_configuration() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
-    // The same conditions twice; only the reporting options differ.
     let stopped = stub_match(
         &run,
         2,
@@ -189,9 +177,7 @@ fn neither_progress_flag_enters_the_hashed_configuration() {
     );
 }
 
-/// A capped sequential test closes with a block of its sample and a report
-/// naming the hypotheses it tested, what it concluded and how long it took.
-/// What the block says is `sprt_progress_block`'s unit test.
+/// The closing report names the hypotheses, the conclusion and the duration.
 #[test]
 fn a_capped_sprt_reports_its_hypotheses_verdict_and_duration() {
     let root = tempfile::tempdir().unwrap();
@@ -235,10 +221,10 @@ fn a_capped_sprt_reports_its_hypotheses_verdict_and_duration() {
         .arg(&book)
         .arg("--dir")
         .arg(&run)
-        // Human mode, because the closing report is what this test reads.
+        // Without `--json`, since the test reads the closing report.
         .output()
         .unwrap();
-    // Two pairs without a boundary is a capped inconclusive result.
+    // Two pairs without a boundary: the cap makes the result inconclusive.
     assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
     let text = stderr(&output);
     let last = blocks(&text).pop().expect("a final block");
@@ -257,7 +243,7 @@ fn a_capped_sprt_reports_its_hypotheses_verdict_and_duration() {
         "{report}"
     );
     assert!(report.contains("official sample: 4 games"), "{report}");
-    // Pairing is how the games are played, not what the report counts.
+    // The report counts games, so it does not mention pairs.
     let counted = report
         .lines()
         .filter(|line| !line.starts_with("results: ") && !line.starts_with("artifacts: "));
@@ -265,8 +251,7 @@ fn a_capped_sprt_reports_its_hypotheses_verdict_and_duration() {
     for line in counted {
         assert!(!line.contains("pair"), "{report}");
     }
-    // The end-of-run results are in the run directory, and the report names
-    // the file rather than printing them.
+    // The report names the results file and does not print it.
     assert!(
         report
             .lines()
@@ -280,8 +265,7 @@ fn a_capped_sprt_reports_its_hypotheses_verdict_and_duration() {
     assert!(report.contains("Total Time: "), "{report}");
 }
 
-/// A tune's console block reports where it stands and what has moved; its
-/// per-iteration trajectory is recorded rather than printed.
+/// The per-iteration trajectory is recorded and not printed.
 #[test]
 fn a_tune_block_reports_progress_and_records_its_trajectory() {
     let root = tempfile::tempdir().unwrap();
@@ -338,8 +322,8 @@ fn a_tune_block_reports_progress_and_records_its_trajectory() {
             .contains("time remaining"),
         "time remaining is the last line of:\n{last}"
     );
-    // The trajectory is not on the console, and a rail line appears only
-    // when a centre is at one.
+    // The console has no trajectory, and a rail line only when a centre is at a
+    // rail.
     for absent in [
         "last mini-match",
         "perturbation scale",
@@ -349,7 +333,7 @@ fn a_tune_block_reports_progress_and_records_its_trajectory() {
         assert!(!last.contains(absent), "{absent} was printed:\n{last}");
     }
 
-    // It is in the log, under the same block.
+    // `run.log` has the trajectory in the block's detail.
     let log = std::fs::read_to_string(run.join("run.log")).unwrap();
     let recorded = log
         .lines()
@@ -379,7 +363,7 @@ fn a_tune_block_reports_progress_and_records_its_trajectory() {
         "{recorded}"
     );
 
-    // And `spsa status` prints it.
+    // `spsa status` prints it.
     let status = cli().args(["spsa", "status"]).arg(&run).output().unwrap();
     assert!(status.status.success(), "{}", stderr(&status));
     let shown = String::from_utf8_lossy(&status.stdout).into_owned();
@@ -387,7 +371,7 @@ fn a_tune_block_reports_progress_and_records_its_trajectory() {
         assert!(shown.contains(line), "{line} missing from:\n{shown}");
     }
 
-    // The final report is one table and a footer, with no per-parameter list.
+    // The final report is one table and a footer.
     let report = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
         report.contains("SPSA finished: 1 of 1 iterations"),
@@ -410,15 +394,13 @@ fn a_tune_block_reports_progress_and_records_its_trajectory() {
     assert!(!report.contains("setoption name"), "{report}");
 }
 
-/// A fixed match's final report carries both estimates and counts the games
-/// that ended badly instead of listing them. The count's wording is
-/// `abnormal_games`'s unit test.
+/// The report has both Elo estimates and counts the games that ended abnormally
+/// without listing them.
 #[test]
 fn a_match_report_carries_both_estimates_and_counts_its_abnormal_games() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
-    // The stub runs out of canned moves and forfeits, so every game is
-    // abnormal.
+    // The stub runs out of moves and forfeits, so every game is abnormal.
     let output = cli()
         .arg("match")
         .arg(engine())
@@ -442,7 +424,7 @@ fn a_match_report_carries_both_estimates_and_counts_its_abnormal_games() {
         .output()
         .unwrap();
     let report = String::from_utf8_lossy(&output.stdout).into_owned();
-    // A fixed match is pair-scheduled, so its report carries both estimates.
+    // Fixed-match games are paired, so the report also has a pentanomial.
     assert!(report.contains("nElo"), "{report}");
     assert!(report.contains("Ptnml: "), "{report}");
     assert!(
@@ -450,15 +432,14 @@ fn a_match_report_carries_both_estimates_and_counts_its_abnormal_games() {
         "{report}"
     );
     assert!(!report.contains("game 1:"), "{report}");
-    // Every result is still in the export beside it.
+    // The PGN has every result.
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     assert_eq!(pgn.matches("[Result ").count(), 2, "{pgn}");
 }
 
-/// A tune asked to stop before its horizon reports the time to that stop
-/// beside the time to the end, in the block, its `run.log` line and
-/// `spsa status`; a resume with a new stop reports the new one, and a resume
-/// without one reports as before.
+/// With a stop point the block, its `run.log` line and `spsa status` report the
+/// time to that stop beside the time to the end. A resume may name another stop
+/// or none.
 #[test]
 fn a_tune_with_a_stop_point_reports_the_time_to_it() {
     let root = tempfile::tempdir().unwrap();
@@ -493,7 +474,7 @@ fn a_tune_with_a_stop_point_reports_the_time_to_it() {
                 "1",
                 "--progress-min-secs",
                 "1",
-                // Instant in-process games: the stop is the driver's.
+                // Instant synthetic games: only the driver is tested.
                 "--__synthetic-games",
                 "--dir",
             ])
@@ -585,7 +566,7 @@ fn a_tune_with_a_stop_point_reports_the_time_to_it() {
         );
     }
 
-    // Without a stop the tune runs to its end and reports as before.
+    // Without a stop only the time to the end is reported.
     let output = tune_until(None);
     assert!(output.status.success(), "{}", stderr(&output));
     let last = blocks(&stderr(&output)).pop().expect("a final block");

@@ -1,18 +1,14 @@
-//! A stop request that lands on a boundary must not cost the run its outcome.
-//!
-//! The shape of the defect these guard against is treating "a stop was asked
-//! for" as "the run did not finish", which turns a completed match into a
-//! cancellation, or lets a repeated staged stop play one more unit each time.
-//! When a stop cancels an SPRT is `sprt_runner`'s unit tests, and which status
-//! a fixed match or a tournament reports is `match_runner`'s and
-//! `tournament_driver`'s.
+//! A stop request on a boundary keeps the run's outcome: a match whose last
+//! game is done is completed, and a repeated staged stop plays nothing more.
+//! The statuses are unit-tested in `sprt_runner`, `match_runner` and
+//! `tournament_driver`.
 
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
 
-/// The documented exit status of a run that stopped cleanly on request.
+/// Exit status of a run stopped cleanly on request.
 const CANCELLED: i32 = 6;
 
 fn cli() -> Command {
@@ -23,8 +19,8 @@ fn engine() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-cli"))
 }
 
-/// A small ordinary UCI executable with a `Hash` option, for a tune whose
-/// games are synthetic and whose engine is only probed and hashed.
+/// An engine with a `Hash` option. A tune with synthetic games only probes and
+/// hashes it.
 fn probed_engine() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
@@ -58,8 +54,7 @@ fn stub_pair(command: &mut Command) {
     ]);
 }
 
-/// An interrupt that arrives while the last game is being joined still leaves
-/// every requested game played, and that is a completed match.
+/// The stop arrives when the last requested game is done.
 #[test]
 fn a_match_whose_last_game_was_scored_reports_completed_not_cancelled() {
     let root = tempfile::tempdir().unwrap();
@@ -90,7 +85,6 @@ fn a_match_whose_last_game_was_scored_reports_completed_not_cancelled() {
     assert_eq!(record["status"], "completed");
 }
 
-/// A tournament takes the same rule as a match.
 #[test]
 fn a_tournament_whose_last_game_was_scored_reports_completed_not_cancelled() {
     let root = tempfile::tempdir().unwrap();
@@ -122,8 +116,8 @@ fn a_tournament_whose_last_game_was_scored_reports_completed_not_cancelled() {
     assert_eq!(record["status"], "completed");
 }
 
-/// The staged limit counts committed iterations cumulatively, so repeating the
-/// command after a stop at N plays nothing instead of one more each time.
+/// The limit counts the iterations committed by all invocations, so repeating
+/// the command at the limit plays nothing.
 #[test]
 fn stop_after_iteration_is_cumulative_across_resumes() {
     let root = tempfile::tempdir().unwrap();
@@ -158,7 +152,7 @@ fn stop_after_iteration_is_cumulative_across_resumes() {
                 "7",
                 "--stop-after-iteration",
                 "1",
-                // Instant in-process games: the limit is the driver's.
+                // Instant synthetic games: only the driver is tested.
                 "--__synthetic-games",
                 "--dir",
             ])
@@ -177,7 +171,6 @@ fn stop_after_iteration_is_cumulative_across_resumes() {
         1
     );
 
-    // Repeating the identical command must be a no-op, not another iteration.
     let again = invoke();
     assert_eq!(again.status.code(), Some(CANCELLED));
     let again = json(&again);

@@ -1,7 +1,6 @@
-//! What `--dir` would do with an existing run, said before anything is
-//! written: a dry run reports start, resume, restart or refusal, and a
-//! refusal for a changed configuration names every field that changed, as
-//! the live refusal does.
+//! A dry run on an existing `--dir` reports start, resume, restart or refusal
+//! and writes nothing. For a changed configuration it names every changed
+//! field, as the refusal of a real run does.
 
 use std::path::Path;
 
@@ -54,7 +53,7 @@ fn a_dry_run_says_what_its_directory_would_do_and_names_changed_fields() {
     assert_eq!(fresh["outcome"], "start", "{fresh}");
     assert!(!run.exists(), "a dry run writes nothing");
 
-    // Stopped after its first game: the same command resumes it.
+    // Stopped after its first game, so the same command resumes it.
     let stopped = match_command(&run, &["--__stop-after-units", "1"])
         .output()
         .unwrap();
@@ -68,7 +67,7 @@ fn a_dry_run_says_what_its_directory_would_do_and_names_changed_fields() {
     assert_eq!(resume["outcome"], "resume", "{resume}");
     assert_eq!(resume["status"], "cancelled", "{resume}");
 
-    // A changed option is refused, field by field.
+    // A changed option is refused.
     let changed = dry_run(&run, &["--a-option", "Hash=32"]);
     assert_eq!(changed["outcome"], "refused", "{changed}");
     let differences = changed["differences"].as_array().unwrap();
@@ -83,7 +82,7 @@ fn a_dry_run_says_what_its_directory_would_do_and_names_changed_fields() {
         "restart"
     );
 
-    // The live refusal names the same fields.
+    // The real run's refusal names the same field.
     let refused = match_command(&run, &["--a-option", "Hash=32"])
         .output()
         .unwrap();
@@ -94,7 +93,7 @@ fn a_dry_run_says_what_its_directory_would_do_and_names_changed_fields() {
     assert!(stderr.contains(pointer), "{stderr}");
     assert!(stderr.contains("--restart"), "{stderr}");
 
-    // Finished, it is refused as complete.
+    // A finished run is refused as complete.
     let finished = match_command(&run, &[]).output().unwrap();
     assert!(
         finished.status.success(),

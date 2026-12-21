@@ -1,5 +1,5 @@
-//! Regression tests for the games a run records but cannot score, and for the
-//! versioned refusals that had stopped naming a version.
+//! Games that a run records but cannot score, and refusals of old artifacts by
+//! their schema version.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,13 +50,9 @@ fn tune(root: &Path) -> PathBuf {
     path
 }
 
-/// A run that abandoned a game reports the same sample from either evidence.
-///
-/// The gauntlet's seed meets the second engine first and plays its encounter
-/// out, then meets an executable that does not exist. That game is written —
-/// it is the evidence for the abort — with a result it only has because the
-/// PGN shape needs one. The checkpoint has always left it out; now the PGN
-/// says so too.
+/// The gauntlet's seed plays one encounter and then meets an executable that
+/// does not exist. That game is written as evidence for the abort, with a
+/// result only because PGN needs one, and is outside the sample.
 #[test]
 fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
     let root = tempfile::tempdir().unwrap();
@@ -82,7 +78,7 @@ fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
         .arg("--json")
         .output()
         .unwrap();
-    // An infrastructure fault is exit 3, and the report is still a report.
+    // An infrastructure error exits with 3 and still reports.
     assert_eq!(played.status.code(), Some(3));
     let report = &json(&played)["report"];
     assert_eq!(report["status"], "infrastructure-error");
@@ -96,7 +92,7 @@ fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
         1,
         "{pgn_text}"
     );
-    // The two games that counted are left exactly as they were written.
+    // The two scored games have no sample tag.
     assert_eq!(pgn_text.matches("[ColosseumSample ").count(), 1);
 
     let directory = replay(&run);
@@ -119,8 +115,7 @@ fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
             "{field} differs between the checkpoint and its own PGN"
         );
     }
-    // Two games played, one pair, and the third game accounted for rather
-    // than quietly dropped.
+    // Two games and one pair count, and the third game is reported as excluded.
     assert_eq!(directory["games"], 2);
     assert_eq!(directory["complete_pairs"], 1);
     assert_eq!(directory["unpaired_games"], 0);
@@ -144,11 +139,8 @@ fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
     }
 }
 
-/// A stale schedule artifact is refused by its version.
-///
-/// The artifact denies unknown fields, so deserializing before asking for the
-/// version reported the field that a version bump had renamed and never named
-/// the version. The refusal has to come first.
+/// The version is checked before the fields: an unknown field of an old version
+/// would hide the reason for the refusal.
 #[test]
 fn an_old_spsa_schedule_is_refused_by_its_version_and_not_by_a_field() {
     let root = tempfile::tempdir().unwrap();
@@ -158,8 +150,7 @@ fn an_old_spsa_schedule_is_refused_by_its_version_and_not_by_a_field() {
         let mut command = cli();
         command
             .arg("spsa")
-            // Synthetic games: the engine is only probed and hashed, so the
-            // small fixture serves.
+            // Synthetic games: the engine is only probed and hashed.
             .arg(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
             .arg("--tune")
             .arg(&tune)
@@ -187,15 +178,14 @@ fn an_old_spsa_schedule_is_refused_by_its_version_and_not_by_a_field() {
         command.output().unwrap()
     };
 
-    // Stop the run with iterations left, so resuming reads the stored
-    // schedule instead of refusing a finished run.
+    // Stopped with an iteration left, so the resume reads the stored schedule.
     let stopped = command(Some("1"));
     assert_eq!(stopped.status.code(), Some(6));
 
     let path = run.join("spsa-schedule.json");
     let current: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(current["schema_version"], 2);
-    // Exactly what version 1 wrote: the same numbers under the name it used.
+    // Version 1 had the same number under another field name.
     let mut stale = current.clone();
     let object = stale.as_object_mut().unwrap();
     let rng_version = object.remove("rng_version").unwrap();
@@ -216,13 +206,13 @@ fn an_old_spsa_schedule_is_refused_by_its_version_and_not_by_a_field() {
     );
 }
 
-/// The same rule for a tune result offered to `sprt --apply`.
+/// The same for a tune result given to `sprt --apply`.
 #[test]
 fn an_old_spsa_result_is_refused_by_its_version_and_not_by_a_field() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("old-result.json");
-    // Version 2 of the result carried `stats_version`, which this build
-    // denies. Reaching the refusal must not depend on any other field.
+    // `stats_version` of version 2 is an unknown field now. The refusal must
+    // not depend on any other field.
     std::fs::write(
         &path,
         r#"{"tuned_result":{"schema_version":2,"stats_version":1}}"#,
@@ -261,7 +251,6 @@ fn an_old_spsa_result_is_refused_by_its_version_and_not_by_a_field() {
     );
 }
 
-/// The plan report's own schema version moved with the field it renamed.
 #[test]
 fn the_spsa_plan_report_names_the_rng_version_under_its_own_schema_version() {
     let root = tempfile::tempdir().unwrap();

@@ -1,9 +1,6 @@
-//! A slot keeps its two engine processes from game to game.
-//!
-//! The fixture engine logs every command it receives with its process
-//! identifier, so the tests read from the engines' side what the harness did:
-//! how many processes each side ran, which options each process was sent and
-//! how often a new game was announced.
+//! Engine processes kept per slot from game to game. The fixture logs every
+//! command with its process identifier: that shows how many processes each side
+//! ran, the options each received and the `ucinewgame` count.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -56,7 +53,6 @@ fn succeeded(output: &Output) {
     );
 }
 
-/// The logged commands: `(process identifier, command)`.
 fn commands(log: &Path) -> Vec<(u32, String)> {
     std::fs::read_to_string(log)
         .unwrap_or_default()
@@ -68,9 +64,8 @@ fn commands(log: &Path) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// How many processes wrote a log: each shakes hands once, before anything
-/// else. Their identifiers do not tell, because the system may give a new
-/// process the identifier of one that has exited.
+/// Processes that wrote a log, counted by handshake: the system may reuse the
+/// identifier of a process that has exited.
 fn processes(log: &[(u32, String)]) -> usize {
     count(log, "uci")
 }
@@ -108,8 +103,7 @@ fn a_slot_keeps_its_engines_for_the_whole_match_and_resends_only_changed_options
     };
 
     let (a, b) = play("kept", "per-slot");
-    // One process per side for three games, each told of every new game; the
-    // option set once, not again for games whose value did not change.
+    // One process per side for three games, and the option sent only once.
     assert_eq!((processes(&a), processes(&b)), (1, 1));
     assert_eq!(count(&a, "uci"), 1);
     assert_eq!(count(&a, "ucinewgame"), 3);
@@ -120,7 +114,6 @@ fn a_slot_keeps_its_engines_for_the_whole_match_and_resends_only_changed_options
     assert_eq!((processes(&a), processes(&b)), (3, 3));
     assert_eq!(count(&a, "setoption name Hash value 32"), 3);
 
-    // The mode is part of the resolved configuration.
     let resolved: Value = serde_json::from_slice(
         &std::fs::read(root.path().join("kept").join("resolved-config.json")).unwrap(),
     )
@@ -146,8 +139,7 @@ fn an_engine_that_faults_is_replaced_and_its_opponent_is_kept() {
     succeeded(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["report"]["faults"]["engine_b"], 2, "{report}");
-    // B crashed in every game and was started again for the next one; A,
-    // which never faulted, played both in one process.
+    // B crashed in every game and was replaced; A played both in one process.
     assert_eq!(processes(&commands(&b_log)), 2);
     assert_eq!(processes(&commands(&a_log)), 1);
 }
@@ -156,12 +148,8 @@ fn read_pid(path: &Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-/// Killing the harness outright takes its engines with it, whether the slot
-/// keeps them or each game starts its own.
-///
-/// Engine A never answers a search and the clock would give it ten minutes,
-/// so both processes are certainly still running — and still the harness's —
-/// when it is killed: nothing but the kill can end them.
+/// Engine A never answers its search and has a ten-minute move time, so only
+/// the kill can end the two processes.
 #[test]
 fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
     let root = tempfile::tempdir().unwrap();
@@ -189,9 +177,8 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-        // Each engine writes its pid file as it starts. How long a busy host
-        // takes to start them is not what this test claims, so this is only a
-        // guard against a hung run; a match that ends early fails at once.
+        // Each engine writes its pid file as it starts. The deadline only
+        // guards against a hung run.
         let deadline = Instant::now() + Duration::from_secs(600);
         let pids = loop {
             if let [Some(a), Some(b)] = pid_files.each_ref().map(|path| read_pid(path)) {
@@ -209,9 +196,8 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
         };
         child.kill().unwrap();
         child.wait().unwrap();
-        // The operating system ends them; wait for it to have done so. Engine
-        // A never answers its search, so an engine the kill missed would live
-        // on indefinitely: two minutes tells the two apart on any host.
+        // The operating system ends them after the kill. An engine it missed
+        // would never exit, so two minutes is enough on any host.
         let deadline = Instant::now() + Duration::from_secs(120);
         while pids.iter().any(|pid| colosseum_uci::process_is_alive(*pid)) {
             assert!(
@@ -223,8 +209,8 @@ fn engines_are_reaped_when_the_harness_is_killed_whether_kept_or_per_game() {
     }
 }
 
-/// A tournament of `participants` fixture engines, each logging the commands
-/// it receives to its own file, `games_per_pair` games per encounter.
+/// A tournament of `participants` fixture engines, each with its own command
+/// log.
 fn tournament_command(
     root: &Path,
     name: &str,
@@ -286,8 +272,7 @@ fn a_tournament_slot_keeps_its_engines_across_games_unless_asked_not_to() {
         logs.iter().map(|log| commands(log)).collect::<Vec<_>>()
     };
 
-    // Six games, colours alternating: one process per participant, told of
-    // every new game.
+    // Six games with alternating colours, one process per participant.
     for log in play("per-slot") {
         assert_eq!(processes(&log), 1);
         assert_eq!(count(&log, "uci"), 1);
@@ -307,29 +292,26 @@ fn a_tournament_slot_keeps_its_engines_across_games_unless_asked_not_to() {
 #[test]
 fn a_tournament_slot_hands_each_participant_its_own_kept_engine() {
     let root = tempfile::tempdir().unwrap();
-    // Three participants whose launches differ, two games per encounter on one
-    // slot: an encounter's second game reuses both engines of its first, and
-    // a participant playing two encounters in a row keeps its engine between
-    // them, whichever colour it has.
+    // On one slot an encounter's second game reuses both engines, and a
+    // participant in two consecutive encounters keeps its engine whatever its
+    // colour.
     let (mut command, logs) = tournament_command(root.path(), "run", 3, 2, 1, "per-slot");
     let output = command.output().unwrap();
     succeeded(&output);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let mut started = 0;
     for log in logs.iter().map(|log| commands(log)) {
-        // Each participant plays two encounters of two games.
         assert_eq!(count(&log, "ucinewgame"), 4, "{report}");
         assert!(processes(&log) <= 2, "{log:?}");
         started += processes(&log);
     }
-    // Three encounters in a row on one slot: at most one participant sits
-    // one out between its two, so at most four processes in all.
+    // Of three consecutive encounters at most one participant misses the middle
+    // one, so at most four processes start.
     assert!(started <= 4, "{started} processes for 12 engine-games");
 }
 
-/// Engines of several slots log to one file, and tests read that log to know
-/// what each engine was sent; a line written in pieces would interleave with
-/// another engine's and hide a command. Every line must stay whole.
+/// Engines of several slots log to one file. A line written in pieces would
+/// interleave with another engine's.
 #[test]
 fn engines_logging_to_one_file_keep_every_line_whole() {
     use std::io::Write;
@@ -348,7 +330,7 @@ fn engines_logging_to_one_file_keep_every_line_whole() {
                 .unwrap()
         })
         .collect::<Vec<_>>();
-    // Every engine is sent all its commands at once, so they log together.
+    // All commands are sent at once, so the engines log at the same time.
     let script = format!(
         "{}quit\n",
         "position startpos moves e2e4\n".repeat(COMMANDS)

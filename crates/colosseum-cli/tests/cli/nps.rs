@@ -13,9 +13,8 @@ fn fixture() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
 
-/// A copy of the fixture with `tag` appended: the same engine, other bytes,
-/// as a second build of one source is. Copied first, so the copy keeps the
-/// fixture's permission to run.
+/// The fixture with `tag` appended: the same engine with other bytes, as a
+/// second build of one source. A copy keeps the permission to execute.
 fn build_copy(directory: &Path, tag: &str) -> PathBuf {
     use std::io::Write;
     let name = format!("{tag}{}", std::env::consts::EXE_SUFFIX);
@@ -101,9 +100,9 @@ fn cold_restarts_each_sample_while_warm_reuses_one_session_per_arm() {
     );
 }
 
-/// A positions file's digest and count are in the read's identity, its path
-/// is not; per-arm options and each build's SHA-256 are in it, and the cycle
-/// count is not.
+/// The identity of a read covers the digest and count of its positions file,
+/// each arm's options and each build's SHA-256, but neither the file's path nor
+/// the cycle count.
 #[test]
 fn a_positions_files_digest_and_count_are_in_the_resolved_configuration() {
     let root = tempfile::tempdir().unwrap();
@@ -142,7 +141,7 @@ fn a_positions_files_digest_and_count_are_in_the_resolved_configuration() {
         "32"
     );
 
-    // The same read with more cycles, its file elsewhere: the same identity.
+    // More cycles and another path give the same identity.
     let moved = root.path().join("moved");
     std::fs::create_dir(&moved).unwrap();
     let copy = moved.join("cohort.jsonl");
@@ -173,7 +172,7 @@ fn the_same_bytes_twice_in_one_arm_are_refused() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("arm A holds the same bytes twice"));
 }
 
-/// A durable read of two builds an arm, at one position and two cycles.
+/// A durable read of two builds per arm.
 fn durable_read(directory: &Path, builds: &[PathBuf], positions: &Path) -> Command {
     let mut command = cli();
     command
@@ -202,7 +201,7 @@ fn builds(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The schedule's key of each search: what was searched, by whom, when.
+/// The schedule key of each search: cycle, order, build and position.
 fn keys(samples: &Value) -> Vec<(u64, u64, u64, u64)> {
     samples
         .as_array()
@@ -220,8 +219,8 @@ fn keys(samples: &Value) -> Vec<(u64, u64, u64, u64)> {
         .collect()
 }
 
-/// A read stopped mid-cycle keeps its searches in the journal, counts none
-/// of them, and runs that cycle again whole when resumed.
+/// The searches of the unfinished cycle stay in the journal but do not count,
+/// and the resume runs the whole cycle again.
 #[test]
 fn a_read_stopped_mid_cycle_replays_that_cycle_whole_on_resume() {
     let root = tempfile::tempdir().unwrap();
@@ -252,7 +251,7 @@ fn a_read_stopped_mid_cycle_replays_that_cycle_whole_on_resume() {
     );
     assert_eq!(resumed["report"]["cycles"], 2);
     assert_eq!(resumed["abandoned_searches"], 5);
-    // 2 cycles × 3 positions × 4 builds, each build once a position.
+    // 2 cycles × 3 positions × 4 builds.
     assert_eq!(resumed["report"]["samples"].as_array().unwrap().len(), 24);
     let sessions = resumed["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 2);
@@ -263,7 +262,7 @@ fn a_read_stopped_mid_cycle_replays_that_cycle_whole_on_resume() {
             .iter()
             .all(|cycle| cycle["session"] == 2)
     );
-    // Cycle 1 replayed whole is cycle 1 as the first session began it.
+    // The replayed cycle 1 has the schedule of the first session's.
     let first = journal
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -273,9 +272,9 @@ fn a_read_stopped_mid_cycle_replays_that_cycle_whole_on_resume() {
     assert_eq!(keys(&Value::Array(first)), replayed[..5].to_vec());
 }
 
-/// A completed read given more cycles runs only the new ones; the same
-/// count again runs nothing, and fewer are refused. `status` computes the
-/// same figures from the run directory.
+/// A higher cycle count runs only the new cycles, the same count runs nothing
+/// and a lower one is refused. `status` computes the same figures from the run
+/// directory.
 #[test]
 fn a_completed_read_extends_without_repeating_a_cycle() {
     let root = tempfile::tempdir().unwrap();
@@ -336,9 +335,9 @@ fn a_completed_read_extends_without_repeating_a_cycle() {
     );
 }
 
-/// A search that changes its move or count on one position shows in the
-/// divergence counts; a count short of the budget is a figure, never a
-/// refusal.
+/// A search whose move or node count varies on one position shows in the
+/// divergence counts. A count short of the budget is reported, and the read
+/// goes on.
 #[test]
 fn varying_searches_and_short_counts_are_figures() {
     let root = tempfile::tempdir().unwrap();
@@ -385,7 +384,6 @@ fn varying_searches_and_short_counts_are_figures() {
     assert_eq!(report["node_reports"]["short"], 0);
 }
 
-/// Each process's commands, in order, from the fixture's log.
 fn commands_by_process(log: &Path) -> BTreeMap<u32, Vec<String>> {
     let mut processes = BTreeMap::<u32, Vec<String>>::new();
     for line in std::fs::read_to_string(log).unwrap().lines() {
@@ -398,9 +396,8 @@ fn commands_by_process(log: &Path) -> BTreeMap<u32, Vec<String>> {
     processes
 }
 
-/// A cold start warms its tables with `go depth D` before the charged
-/// search and never inside it; a session sends `ucinewgame` once and keeps
-/// the file's order.
+/// A cold start fills the engine's tables with `go depth D` before the charged
+/// search. A session sends `ucinewgame` once and keeps the file's order.
 #[test]
 fn cold_init_and_session_states_send_their_commands_in_order() {
     let root = tempfile::tempdir().unwrap();

@@ -16,7 +16,7 @@ struct RecordedFixture {
     cores: Vec<RecordedCore>,
     allowed: Vec<[u32; 2]>,
     game_slots: usize,
-    /// Cores each engine gets separately; absent selects the shared mode.
+    /// Cores of each engine on its own; absent selects the shared mode.
     #[serde(default)]
     cores_per_engine: Option<usize>,
     /// Cores the two engines of a game share; absent means one.
@@ -25,7 +25,7 @@ struct RecordedFixture {
     /// Whole physical cores `auto` leaves free.
     #[serde(default)]
     headroom_physical_cores: usize,
-    /// The logical CPUs `auto` selects before any slot is carved out of them.
+    /// The logical CPUs `auto` selects, before slots are allocated.
     expected_pool: Vec<[u32; 2]>,
     expected: Vec<ExpectedSlot>,
 }

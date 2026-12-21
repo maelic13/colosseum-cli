@@ -1,14 +1,12 @@
-//! Explicitly opt-in UCI interoperability smoke coverage.
-//!
-//! Cargo compiles this target only with `real-engine-smoke`; it requires
-//! `COLOSSEUM_SMOKE_ENGINE` and is never part of required CI or release evidence.
+//! Smoke test of the UCI session with a real engine. It is built only with the
+//! `real-engine-smoke` feature, needs `COLOSSEUM_SMOKE_ENGINE`, and is neither
+//! run by CI nor release evidence.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use colosseum_uci::{EngineProcess, GoLimits, SpawnOptions, UciPosition};
 
-/// Resolve an explicitly supplied UCI executable for this opt-in test target.
 fn smoke_engine_path() -> PathBuf {
     let path = PathBuf::from(
         std::env::var("COLOSSEUM_SMOKE_ENGINE")
@@ -22,7 +20,8 @@ fn smoke_engine_path() -> PathBuf {
     path
 }
 
-/// Copy the engine into a fresh temp dir; returns the guard (kept alive) and the path.
+/// Copy the engine into a temporary directory that lives as long as the
+/// returned guard.
 fn copy_to_temp(src: &Path) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("create temp dir");
     let dest = dir.path().join(src.file_name().expect("engine file name"));
@@ -39,7 +38,6 @@ async fn an_engine_completes_a_full_session() {
         .await
         .expect("spawn engine");
 
-    // Handshake: name + options must be discovered.
     engine
         .handshake(Duration::from_secs(5))
         .await
@@ -58,7 +56,6 @@ async fn an_engine_completes_a_full_session() {
     );
     assert!(option_names.iter().any(|n| n == "Hash"), "no Hash option");
 
-    // Configure and ready.
     engine.set_option("Threads", Some("1")).await.unwrap();
     engine.set_option("Hash", Some("16")).await.unwrap();
     engine.is_ready(Duration::from_secs(5)).await.unwrap();
@@ -67,7 +64,6 @@ async fn an_engine_completes_a_full_session() {
 
     let startpos = UciPosition::StartPos { moves: vec![] };
 
-    // A normal 100ms search yields a legal-looking first move and a score.
     let out = engine
         .search(
             &startpos,
@@ -85,7 +81,7 @@ async fn an_engine_completes_a_full_session() {
     );
     assert!(out.score.is_some(), "no score reported");
 
-    // The critical fast path: 10ms/move must work and stay within the deadline.
+    // Fast games need a 10 ms search to work too.
     let fast = engine
         .search(
             &startpos,
@@ -97,7 +93,6 @@ async fn an_engine_completes_a_full_session() {
         .expect("search 10ms");
     assert!(!fast.best_move.is_empty());
 
-    // Continuing from a move list also works.
     let after_e4 = UciPosition::StartPos {
         moves: vec!["e2e4".into()],
     };

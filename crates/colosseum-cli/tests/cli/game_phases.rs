@@ -1,9 +1,5 @@
-//! A game's wall time is accounted for by phase.
-//!
-//! A real game journals its per-game phases, play is its charged time plus
-//! the uncharged part, and `stats` reports the distribution of every phase.
-//! Which stretch of a game lands in which phase is unit-tested on the phase
-//! clock in `colosseum_engine::runner`, with synthetic instants.
+//! Per-game phases, the parts of a game's wall time, in the journal and in
+//! `stats`. Their boundaries are unit-tested in `colosseum_engine::runner`.
 
 use std::path::Path;
 
@@ -30,8 +26,8 @@ fn a_game_journals_its_phases_and_stats_reports_every_phase() {
             "7",
             "--placement",
             "off",
-            // Teardown here is the fresh processes' exit, which kept engines
-            // never reach between games.
+            // Teardown is the engines' exit, which kept engines skip between
+            // games.
             "--engine-processes",
             "per-game",
             "--json",
@@ -62,8 +58,8 @@ fn a_game_journals_its_phases_and_stats_reports_every_phase() {
     for name in ["startup_ns", "teardown_ns"] {
         phase(name);
     }
-    // Play is charged time and the uncharged part, exactly, and the three
-    // parts of uncharged play are parts of it.
+    // Play is charged plus uncharged time, exactly, and the three parts lie
+    // within the uncharged time.
     let uncharged = phase("uncharged_play_ns");
     assert_eq!(
         phase("play_ns"),

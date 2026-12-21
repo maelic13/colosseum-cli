@@ -3,9 +3,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
-/// A durable run reports its progress on standard error, so "quiet" means
-/// nothing there but progress blocks and the rules between them: no warning,
-/// no diagnostic, no error.
+/// Whether standard error holds only progress blocks and their rules: no
+/// warning or error.
 fn only_progress(output: &std::process::Output) -> bool {
     String::from_utf8_lossy(&output.stderr).lines().all(|line| {
         line.is_empty()
@@ -224,8 +223,8 @@ c_end = 1.0
     assert!(stderr.contains("starts at 1, but the engine advertises default 16"));
     assert!(stderr.contains("starts on its lower rail"));
     let output: Value = serde_json::from_slice(&output.stdout).unwrap();
-    // The result adds what the tune found once it ran: a seed on its rail
-    // clamps the arm below it.
+    // The result adds what the run found: a seed on its rail clamps the arm
+    // below it.
     let kinds = output["report"]["tune_audit"]["warnings"]
         .as_array()
         .unwrap()
@@ -240,7 +239,7 @@ c_end = 1.0
             "arms-clamped-at-range-end"
         ]
     );
-    // The record keeps the audit the tune started with.
+    // The run record keeps the audit made at the start.
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(
@@ -353,8 +352,6 @@ fn the_tail_window_estimator_is_opt_in_and_recorded() {
     assert_eq!(estimator["samples_used"], 1);
     assert_eq!(value["report"]["tuned_result"]["completed_iterations"], 2);
     assert_eq!(value["report"]["tuned_result"]["schema_version"], 3);
-    // The selected estimator is frozen into the run record exactly as the
-    // default is, so a reader knows which one produced the vector.
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(record["workflow"]["final_window_percent"], 50);
@@ -380,14 +377,13 @@ fn stop_after_iteration_stops_on_a_boundary_and_leaves_the_horizon_alone() {
             .len(),
         1
     );
-    // The stored horizon is untouched by the stop request.
     assert_eq!(value["report"]["driver"]["settings"]["iterations"], 2);
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(record["status"], "cancelled");
     assert_eq!(record["workflow"]["settings"]["iterations"], 2);
     assert_eq!(record["workflow"]["stop_after_iteration"], 1);
-    // A clean stop still produces an on-demand gate candidate.
+    // A stopped tune still gives a candidate.
     assert_eq!(value["report"]["tuned_result"]["estimator"]["iteration"], 0);
 
     let status = cli()
@@ -399,7 +395,7 @@ fn stop_after_iteration_stops_on_a_boundary_and_leaves_the_horizon_alone() {
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(status["record"]["status"], "cancelled");
 
-    // Observing a stopped tune changes none of its files.
+    // Reading a stopped tune changes none of its files.
     let before_status = run_files(&run);
     let spsa_status = cli()
         .args(["spsa", "status"])
@@ -420,8 +416,7 @@ fn stop_after_iteration_stops_on_a_boundary_and_leaves_the_horizon_alone() {
     assert_eq!(run_files(&run), before_status);
     let durable_journal = std::fs::read(run.join("games.jsonl")).unwrap();
 
-    // Resuming continues to the stored horizon, whatever the command line
-    // now asks for.
+    // A resume keeps the stored horizon, whatever the command line asks for.
     let resumed = multi_iteration_command(&tune, &run, "9")
         .arg("--json")
         .output()
@@ -445,7 +440,7 @@ fn stop_after_iteration_stops_on_a_boundary_and_leaves_the_horizon_alone() {
     assert_eq!(completed.len(), 2);
     assert_eq!(completed[0]["games"]["first"], 1);
     assert_eq!(completed[0]["games"]["last"], 2);
-    // The resume appended to the durable journal and changed none of it.
+    // The resume only appended to the journal.
     assert!(
         std::fs::read(run.join("games.jsonl"))
             .unwrap()
@@ -486,9 +481,8 @@ fn complete_mini_match_is_one_durable_gradient_commit() {
             .len(),
         1
     );
-    // The result carries a summary per iteration and names the journal for
-    // its games: one pair, games 1 and 2. What the schedule gives again (arm
-    // vectors, signs, gains, the centres before) is not stored.
+    // The result has a summary per iteration and names the journal for its
+    // games. What the schedule can recompute is left out.
     assert_eq!(value["report"]["schema_version"], 4);
     assert_eq!(value["report"]["games"], "games.jsonl");
     let iteration = &value["report"]["driver"]["completed_iterations"][0];
@@ -515,8 +509,7 @@ fn complete_mini_match_is_one_durable_gradient_commit() {
     ] {
         assert!(run.join(artifact).is_file(), "missing {artifact}");
     }
-    // Without --final-window-percent the default estimator is the final
-    // completed centre vector, not an average over a tail window.
+    // The default estimator is the last completed centre vector.
     assert_eq!(
         value["report"]["tuned_result"]["estimator"]["kind"],
         "final-center"
@@ -537,17 +530,17 @@ fn complete_mini_match_is_one_durable_gradient_commit() {
             .unwrap()
             .contains("[engine.options]")
     );
-    // The checkpoint is aggregates: how far the tune got and where it stands.
+    // The checkpoint holds only aggregates.
     let checkpoint = checkpoint_payload(&run);
     assert_eq!(checkpoint["completed_iterations"], 1);
     assert!(checkpoint["invalid_iteration"].is_null());
     assert_eq!(checkpoint["centers"].as_array().unwrap().len(), 1);
-    // The games are in the journal, one line each, with their iteration.
+    // The journal has one line per game, with its iteration.
     let journal = journal_lines(&run);
     assert_eq!(journal.len(), 2);
     assert!(journal.iter().all(|line| line["game"]["iteration"] == 0));
-    // The result names the journal, so `stats` on it reads the run it belongs
-    // to, exactly as `stats` on the directory does.
+    // The result names the journal, so `stats` reads the same run from the file
+    // as from the directory.
     let stats = |path: &std::path::Path| {
         let output = cli().arg("stats").arg(path).arg("--json").output().unwrap();
         assert!(
@@ -589,7 +582,7 @@ fn complete_mini_match_is_one_durable_gradient_commit() {
     assert_eq!(status["report"]["diagnostics"]["percent_complete"], 100.0);
     let knob = &status["report"]["diagnostics"]["knobs"][0];
     assert_eq!(status["report"]["diagnostics"]["schema_version"], 2);
-    // One iteration: a contact share and a movement, but no thirds yet.
+    // One iteration is too few for the movement by thirds.
     assert!(knob["bound_contact_share"].is_number(), "{knob}");
     assert!(knob["net_movement_share_of_range"].is_number(), "{knob}");
     assert!(knob["latest_third_span_share_of_range"].is_null(), "{knob}");
@@ -670,7 +663,7 @@ fn sprt_apply_consumes_the_unedited_spsa_result_and_refuses_other_executables() 
         "verified"
     );
 
-    // A different executable is refused unless the override is prominent.
+    // A different executable is refused without the explicit override.
     let different = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
 
     let refused = cli()
@@ -742,7 +735,7 @@ fn engine_fault_commits_invalid_evidence_but_never_a_gradient() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     let run = root.path().join("invalid");
-    // A strict limit: the first fault voids the iteration and the tune.
+    // A limit of zero: the first fault invalidates the iteration and the tune.
     let output = cli()
         .arg("spsa")
         .arg(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
@@ -803,9 +796,8 @@ fn engine_fault_commits_invalid_evidence_but_never_a_gradient() {
     assert_eq!(record["official_sample"]["committed_units"], 0);
 }
 
-/// Under the default allowance a forfeit is a result: the iteration it lands in
-/// is scored and committed, and the tune goes on until the faults outrun the
-/// larger of 3 and 0.5% of the games played.
+/// Under the default allowance a forfeit is scored as a loss. The tune goes on
+/// until its faults exceed the larger of 3 and 0.5% of the games.
 #[test]
 fn a_rare_forfeit_is_scored_into_the_gradient_until_the_allowance_is_exceeded() {
     let root = tempfile::tempdir().unwrap();
@@ -840,8 +832,8 @@ fn a_rare_forfeit_is_scored_into_the_gradient_until_the_allowance_is_exceeded() 
     let value: Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
     let driver = &value["report"]["driver"];
-    // Iteration 0: two faults in two games, within the floor of three. It is
-    // committed with its forfeits scored as the losses they are.
+    // Iteration 0 has two faults, within the minimum of three, so it is
+    // committed with its forfeits scored.
     let completed = driver["completed_iterations"].as_array().unwrap();
     assert_eq!(completed.len(), 1, "{driver}");
     let score = &completed[0]["score"];
@@ -852,7 +844,7 @@ fn a_rare_forfeit_is_scored_into_the_gradient_until_the_allowance_is_exceeded() 
         2
     );
     assert!(completed[0].get("centers_after").is_some());
-    // Its summary counts the two forfeits; the games are in the journal.
+    // Its summary counts the forfeits, and the journal has the games.
     let faults = &completed[0]["faults"];
     assert_eq!(
         faults["engine_a"].as_u64().unwrap() + faults["engine_b"].as_u64().unwrap(),
@@ -866,7 +858,7 @@ fn a_rare_forfeit_is_scored_into_the_gradient_until_the_allowance_is_exceeded() 
             .all(|line| line.contains("\"fault\"")),
         "{journal}"
     );
-    // Iteration 1 takes the count to four in four games: over the allowance.
+    // Iteration 1 takes the count to four, over the allowance.
     assert_eq!(driver["status"], "invalid");
     assert_eq!(driver["invalid_iteration"]["iteration"], 1);
     assert_eq!(output.status.code(), Some(5));
@@ -874,12 +866,11 @@ fn a_rare_forfeit_is_scored_into_the_gradient_until_the_allowance_is_exceeded() 
         value["report"]["fault_policy"]["rate"]["per_mille"], 5,
         "{value}"
     );
-    // The count, its rate and the allowance are in the progress block.
+    // The progress block shows the count and the allowance.
     let log = std::fs::read_to_string(run.join("run.log")).unwrap();
     assert!(log.contains("4 of 3 allowed"), "{log}");
 }
 
-/// Every complete journal line, parsed.
 fn journal_lines(run: &std::path::Path) -> Vec<Value> {
     std::fs::read_to_string(run.join("games.jsonl"))
         .unwrap_or_default()
@@ -897,8 +888,8 @@ fn run_files(run: &std::path::Path) -> BTreeMap<std::ffi::OsString, Vec<u8>> {
         .collect()
 }
 
-/// A budget in games derives the iteration count, is stored in the resolved
-/// configuration, and cannot be given together with an iteration count.
+/// A budget in games sets the iteration count. It must be a multiple of the
+/// games per iteration and excludes `--iterations`.
 #[test]
 fn a_game_budget_sets_the_horizon_and_is_refused_when_it_does_not_divide() {
     let root = tempfile::tempdir().unwrap();
@@ -944,9 +935,8 @@ fn a_game_budget_sets_the_horizon_and_is_refused_when_it_does_not_divide() {
     assert_eq!(both.status.code(), Some(2));
 }
 
-/// `spsa history` rebuilds the centre vector after every iteration from the
-/// journal: its rows are the centres the tune committed, in knob order, as
-/// JSON, CSV or a table, thinned with `--every`.
+/// `spsa history` rebuilds the centre after every iteration from the journal.
+/// `--every` thins the rows and keeps the last.
 #[test]
 fn spsa_history_prints_the_centres_the_tune_committed_after_every_iteration() {
     let root = tempfile::tempdir().unwrap();
@@ -1034,8 +1024,8 @@ fn spsa_history_prints_the_centres_the_tune_committed_after_every_iteration() {
     assert_eq!(both.status.code(), Some(2));
 }
 
-/// A synthetic two-knob tune in `run`, run to its end or stopped after one
-/// iteration. The stub engine advertises both knobs.
+/// A synthetic tune of two knobs that the stub advertises, run to its end or
+/// stopped after one iteration.
 fn synthetic_two_knob_tune(root: &std::path::Path, run: &std::path::Path, stop: bool) {
     let tune = write_tune_contents(
         root,
@@ -1111,8 +1101,7 @@ fn seeded_dry_run(
         .unwrap()
 }
 
-/// A seeded tune starts from the completed tune's rounded final values on its
-/// surface, and records where they came from.
+/// The configuration also records the source of the start values.
 #[test]
 fn a_seeded_tune_starts_from_a_completed_tunes_rounded_final_values() {
     let root = tempfile::tempdir().unwrap();
@@ -1147,7 +1136,8 @@ fn a_seeded_tune_starts_from_a_completed_tunes_rounded_final_values() {
         64
     );
 
-    // A tune file with the same names replaces the surface and keeps the seed.
+    // A tune file with the same names sets the ranges and keeps the seeded
+    // values.
     let narrowed = root.path().join("narrowed.toml");
     std::fs::write(
         &narrowed,
@@ -1168,7 +1158,7 @@ fn a_seeded_tune_starts_from_a_completed_tunes_rounded_final_values() {
     assert_eq!(parameters[1]["c_end"], 0.5);
 }
 
-/// Only a completed tune seeds another, and a tune file must name the seeded
+/// Only a completed tune seeds another, and a tune file must name the same
 /// parameters in the same order.
 #[test]
 fn seed_from_refuses_an_unfinished_tune_and_a_tune_file_with_other_names() {
@@ -1201,10 +1191,9 @@ fn seed_from_refuses_an_unfinished_tune_and_a_tune_file_with_other_names() {
     );
 }
 
-/// A knob seeded on its minimum: its arm `centre - c` leaves the range from
-/// the first iteration on. The dry run names it before anything is played,
-/// the result's audit counts the iterations that clamped it, and `spsa
-/// history` shows the running count. None of it changes what is played.
+/// A knob seeded on its minimum: its arm `centre - c` is clamped from the first
+/// iteration. The dry run warns, the result's audit counts the clamped
+/// iterations and `spsa history` shows the running count.
 #[test]
 fn arms_clamped_at_a_range_end_are_warned_counted_and_shown_in_history() {
     let root = tempfile::tempdir().unwrap();
@@ -1301,8 +1290,7 @@ fn arms_clamped_at_a_range_end_are_warned_counted_and_shown_in_history() {
     let table = String::from_utf8(table.stdout).unwrap();
     assert!(table.lines().nth(4).unwrap().ends_with(" <3"), "{table}");
 
-    // `spsa status` reports the same counts, which bound contact alone does
-    // not show.
+    // `spsa status` has the same counts.
     let status = cli()
         .args(["--json", "spsa", "status"])
         .arg(&run)

@@ -1,8 +1,7 @@
 use std::process::Command;
 
-/// A durable run reports its progress on standard error, so "quiet" means
-/// nothing there but progress blocks and the rules between them: no warning,
-/// no diagnostic, no error.
+/// Whether standard error holds only progress blocks and their rules: no
+/// warning or error.
 fn only_progress(output: &std::process::Output) -> bool {
     String::from_utf8_lossy(&output.stderr).lines().all(|line| {
         line.is_empty()
@@ -16,10 +15,8 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
-/// `--version` is the package version, then the commit the binary was built
-/// from, and `dirty` when its sources differed from it: what identifies a
-/// build checked before a release. `capabilities` and the run record carry
-/// the same.
+/// The package version, then the commit of the build and `dirty` when its
+/// sources differed from that commit.
 #[test]
 fn version_reports_cli_package_version_and_its_commit() {
     let output = cli().arg("--version").output().unwrap();
@@ -258,8 +255,8 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
         serde_json::json!([0, 0, 2, 0, 0])
     );
 
-    // A corrupt final result falls back to the journal, the structured record
-    // of every game; a checkpoint holds aggregates and is no source of games.
+    // Without a readable result the games come from the journal. A checkpoint
+    // holds only aggregates.
     std::fs::write(run.join("result.json"), "not json").unwrap();
     let journal = cli().arg("stats").arg(&run).arg("--json").output().unwrap();
     assert!(journal.status.success());
@@ -282,8 +279,7 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
     assert!(pgn.status.success());
     let pgn: serde_json::Value = serde_json::from_slice(&pgn.stdout).unwrap();
     assert_eq!(pgn["report"]["authority"], "pgn-export");
-    // The export carries its own schedule identity, so falling back to it
-    // keeps the pairs rather than losing them with the checkpoint.
+    // The PGN tags carry the schedule, so its pairs survive.
     assert_eq!(pgn["report"]["pairing"], "paired");
     assert_eq!(pgn["report"]["complete_pairs"], 2);
     assert_eq!(pgn["report"]["unpaired_games"], 0);
@@ -292,8 +288,8 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
         serde_json::json!([0, 0, 2, 0, 0])
     );
 
-    // Strip the identity and the pairs are gone, not guessed back from the
-    // order games happen to appear in.
+    // Without those tags the games are unpaired: file order is no evidence of a
+    // pair.
     let games = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     let stripped = games
         .lines()
@@ -675,8 +671,8 @@ fn nps_comparison_records_seeded_warm_schedule_and_robust_summaries() {
     assert_eq!(value["type"], "nps-comparison");
     assert_eq!(value["report"]["design"]["seed"], 42);
     assert_eq!(value["report"]["design"]["state_policy"], "warm");
-    // Two measured cycles of one position, each build once a cycle, in
-    // pairs; the warm-up pass is run and counted nowhere.
+    // Two measured cycles of one position, each build once per cycle. The
+    // warm-up pass is not counted.
     assert_eq!(value["report"]["cycles"], 2);
     let samples = value["report"]["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 4);
@@ -753,8 +749,7 @@ fn calibration_persists_a_degenerate_identical_binary_run_as_inconclusive() {
 fn calibration_is_invalid_only_past_its_engine_fault_allowance() {
     let root = tempfile::tempdir().unwrap();
     let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    // The default allowance is 1% of the scheduled games and at least five,
-    // so the fixture's one fault leaves the evidence to decide.
+    // Default allowance: 1% of the scheduled games, at least five.
     let output = cli()
         .arg("calibrate")
         .arg(fixture)
@@ -778,7 +773,6 @@ fn calibration_is_invalid_only_past_its_engine_fault_allowance() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(" of 5 allowed"), "{stderr}");
-    // A limit of zero makes the same fault invalidate the calibration.
     let output = cli()
         .arg("calibrate")
         .arg(fixture)
@@ -939,9 +933,8 @@ fn sprt_live_exit_distinguishes_invalid_and_infrastructure_error() {
     assert_eq!(invalid.status.code(), Some(5));
     let value: serde_json::Value = serde_json::from_slice(&invalid.stdout).unwrap();
     assert_eq!(value["report"]["status"], "invalid");
-    // The fixture forfeits every game. The first pair's two faults are within
-    // the allowance of three; the second pair's take the count to four,
-    // above the larger of 3 and 0.5% of four games.
+    // Every game is forfeited. The second pair takes the count to four, above
+    // the allowance of three (the larger of 3 and 0.5% of the games).
     assert_eq!(value["report"]["schedule"]["invalid_pair"], 2);
     let faults = &value["report"]["schedule"]["faults"];
     assert_eq!(
@@ -949,7 +942,6 @@ fn sprt_live_exit_distinguishes_invalid_and_infrastructure_error() {
         4
     );
 
-    // An explicit limit of zero restores strict invalidation.
     let strict = cli()
         .arg("sprt")
         .arg(fixture)
@@ -1027,7 +1019,6 @@ fn fixed_match_default_allowance_tolerates_a_few_engine_faults() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["report"]["status"], "completed");
     assert_eq!(value["report"]["faults"]["engine_b"], 1);
-    // Five engine faults, time losses among them; the report says so.
     assert_eq!(value["report"]["fault_policy"]["max_engine_faults"], 5);
     assert_eq!(value["report"]["fault_policy"]["max_time_losses"], 5);
     assert!(output.status.success());
@@ -1131,8 +1122,7 @@ fn fixed_match_drives_the_uci_ponder_protocol() {
     assert_eq!(value["report"]["faults"]["engine_b"], 0);
 }
 
-/// An adjudication parameter without its enabling flag is a visible refusal,
-/// never a silently ignored setting.
+/// Without its enabling flag an adjudication parameter would do nothing.
 #[test]
 fn adjudication_parameters_require_their_enabling_flag() {
     for (command, arguments) in [
@@ -1355,19 +1345,10 @@ fn capabilities_text_is_human_readable() {
     assert!(output.stderr.is_empty());
 }
 
-/// Run an executable this process has just written, tolerating `ETXTBSY`.
-///
-/// Linux refuses to `execve` a file that any process still holds open for
-/// writing. `cargo test` runs these tests on threads of one process, so a
-/// thread that spawns a child while another thread is copying inherits that
-/// copy's write descriptor and keeps the file busy until it execs. Our own
-/// copy is complete and closed before we get here; the descriptor keeping it
-/// busy belongs to someone else and is gone within moments.
-///
-/// So this waits the condition out rather than treating it as a failure, and
-/// gives up loudly if it never clears. Only tests that execute a file they
-/// just wrote need it — an engine a user points us at is not being written by
-/// us, and `ETXTBSY` there is a real spawn fault to report.
+/// Run an executable this process has just written, retrying on `ETXTBSY`.
+/// Linux refuses to execute a file that is open for writing, and a child
+/// spawned by another test thread during the copy inherits its write descriptor
+/// until it execs.
 fn run_freshly_copied(command: impl Fn() -> Command) -> std::process::Output {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut attempts = 0_u32;
@@ -1424,8 +1405,7 @@ fn copied_executable_passes_headless_self_test_in_isolated_directory() {
     assert_eq!(value["report"]["checks"].as_array().unwrap().len(), 5);
 }
 
-/// `--ponder` reaches the configuration and every engine's `Ponder` option on
-/// the commands no golden file runs with it, and is the only way to set it.
+/// Covers the commands that no golden file runs with `--ponder`.
 #[test]
 fn ponder_is_recorded_by_every_command_and_set_by_its_flag_alone() {
     let root = tempfile::tempdir().unwrap();

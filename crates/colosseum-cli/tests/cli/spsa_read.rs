@@ -1,7 +1,6 @@
-//! `spsa read` on the run directory a tune leaves behind: the window, the
-//! schema, the integrity check against the run's own records, mid-run reads
-//! and the failures. The figures themselves are pinned in the core, against
-//! the engine projects' reference on recorded tunes.
+//! `spsa read` on a run directory: the window, the schema, the check against
+//! the run's own records, the read of an unfinished tune and the refusals. The
+//! figures are tested in `colosseum-core`, against an independent reader.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -12,8 +11,7 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
-/// A synthetic two-knob tune of `iterations`, stopped after `stop` of them
-/// when given one.
+/// A synthetic tune of two knobs, stopped after `stop` iterations if given.
 fn tune(root: &Path, run: &Path, iterations: u32, stop: Option<u32>) {
     let tune = root.join("tune.toml");
     std::fs::write(
@@ -114,13 +112,13 @@ fn a_finished_tune_reads_its_whole_run_and_matches_its_own_records() {
     let read = report(&spsa_read(&run, &[]));
     assert_eq!(read["schema"], "colosseum-spsa-read-v1");
     assert_eq!(read["run_status"], "completed");
-    // Fewer than 1,000 completed: the window is the whole run.
+    // With fewer than 1,000 completed iterations the window is the whole run.
     assert_eq!(read["window"], serde_json::json!([0, 40]));
     assert_eq!(read["completed_iterations"], 40);
     assert_eq!(read["planned_iterations"], 40);
     assert_eq!(read["coordinate_count"], 2);
     assert_eq!(read["games_per_iteration"], 2);
-    // Figures only: no line, verdict, rail or forecast.
+    // The read gives figures and no verdict.
     for verdict in ["live", "familywise_line", "over_line", "rails", "forecast"] {
         assert!(read.get(verdict).is_none(), "{verdict}: {read}");
     }
@@ -130,7 +128,7 @@ fn a_finished_tune_reads_its_whole_run_and_matches_its_own_records() {
         read["gain"]["since_start"]["span"],
         serde_json::json!([0, 40])
     );
-    // The replay is the run's own centres, the checkpoint's and result.json's.
+    // The replay matches the centres of the checkpoint and `result.json`.
     let integrity = &read["integrity"];
     assert_eq!(integrity["worst_deviation"], 0.0, "{integrity}");
     assert_eq!(
@@ -139,7 +137,7 @@ fn a_finished_tune_reads_its_whole_run_and_matches_its_own_records() {
         "{integrity}"
     );
     assert_eq!(read["faults"]["engine_a"], 0);
-    // Each coordinate's centre and start are the history's.
+    // The centres are those of `spsa history`.
     let rows = history(&run);
     let coordinates = read["coordinates"].as_array().unwrap();
     assert_eq!(coordinates[0]["name"], "Hash");
@@ -153,7 +151,7 @@ fn a_finished_tune_reads_its_whole_run_and_matches_its_own_records() {
         assert!(coordinate["distance_to_bound"].is_number());
     }
 
-    // A window inside the run, and the same text read.
+    // A window inside the run.
     let window = report(&spsa_read(&run, &["--from", "10", "--to", "30"]));
     assert_eq!(window["window"], serde_json::json!([10, 30]));
     assert_eq!(
@@ -192,7 +190,7 @@ fn a_tune_read_while_it_runs_reads_only_its_completed_iterations() {
     assert_eq!(read["planned_iterations"], 40);
     assert_eq!(read["window"], serde_json::json!([0, 12]));
     assert_eq!(read["integrity"]["worst_deviation"], 0.0);
-    // Past the completed iterations is a usage error.
+    // A window past the completed iterations, or an empty one, is refused.
     assert_eq!(spsa_read(&run, &["--to", "13"]).status.code(), Some(2));
     assert_eq!(
         spsa_read(&run, &["--from", "8", "--to", "8"]).status.code(),
@@ -229,8 +227,7 @@ fn a_journal_or_seed_that_is_not_the_runs_is_refused() {
     let run = root.path().join("run");
     tune(root.path(), &run, 20, None);
 
-    // A game's result changed after the checkpoint: the journal no longer
-    // matches it.
+    // A result changed after the checkpoint, so the journal does not match it.
     let journal = run.join("games.jsonl");
     let original = std::fs::read_to_string(&journal).unwrap();
     let tampered = original.replacen("\"WhiteWin\"", "\"BlackWin\"", 1);
@@ -247,7 +244,7 @@ fn a_journal_or_seed_that_is_not_the_runs_is_refused() {
     std::fs::write(&journal, &original).unwrap();
     report(&spsa_read(&run, &[]));
 
-    // Another seed in the schedule: it no longer is the run's.
+    // A schedule with another seed is not the run's.
     let schedule = run.join("spsa-schedule.json");
     let mut artifact: Value = serde_json::from_slice(&std::fs::read(&schedule).unwrap()).unwrap();
     let seed = artifact["perturbations"]["master_seed"].as_u64().unwrap();

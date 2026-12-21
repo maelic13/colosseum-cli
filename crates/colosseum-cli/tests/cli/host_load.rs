@@ -1,13 +1,8 @@
-//! Host load: the reading before a run's first game, each game's figure and
-//! each slot group's over the run, kept in the run record, the `--json`
-//! output and `status`; and the read-only `host-load` query.
-//!
-//! The figures themselves depend on whatever else the host runs (other tests
-//! included), so these tests hold them to their definitions and ranges, and
-//! the query to a load planted on purpose. That a slot's figure shows a load
-//! on its CPUs or free siblings and not the run's own engines is tested
-//! against scripted counters beside the sampler (`colosseum-engine`,
-//! `host_load`).
+//! Host load: the reading at a run's start, the figure per game and per slot
+//! group in the run record, the `--json` output and `status`, and the
+//! `host-load` query. The figures depend on what else the host runs, so they
+//! are checked for range only, and the query against a planted load. What a
+//! slot's figure counts is unit-tested in `colosseum_engine::host_load`.
 
 use std::path::Path;
 use std::process::{Child, Output};
@@ -37,8 +32,8 @@ fn share(value: &Value) -> f64 {
     share
 }
 
-/// A match of fixture engines that burn CPU on every search, so that each
-/// game lasts more than two 500 ms sampling intervals.
+/// A match of fixtures that burn CPU on every search, so that a game lasts more
+/// than two 500 ms sampling intervals.
 fn busy_match(directory: &Path, extra: &[&str]) -> Output {
     let fixture = fixture().to_string_lossy().into_owned();
     crate::cli_command()
@@ -58,8 +53,7 @@ fn busy_match(directory: &Path, extra: &[&str]) -> Output {
         .unwrap()
 }
 
-/// One run, stopped after two games and resumed: the start reading, each
-/// game's figure and each group's, over the whole run and in every output.
+/// One run stopped after two games and resumed.
 #[test]
 fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     let root = tempfile::tempdir().unwrap();
@@ -76,7 +70,7 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     let before = &record["host_load"];
     assert_eq!(before["interval_ms"], 500);
 
-    // The start: every covered CPU's busy share over the window.
+    // The start reading: each covered CPU's busy share over the window.
     assert_eq!(before["starts"].as_array().unwrap().len(), 1);
     assert_eq!(before["starts"][0]["window_secs"], 0.5);
     let cpus = before["starts"][0]["cpus"].as_array().unwrap();
@@ -88,7 +82,7 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     let intervals = before["groups"][0]["intervals"].as_u64().unwrap();
     assert!(intervals > 0, "{before}");
 
-    // The resume skips its reading; the record still says it started.
+    // The resume skips its own reading and keeps the first one.
     let output = json(&busy_match(&run, &[]));
     let host_load = &output["host_load"];
     assert_eq!(host_load["starts"][0], before["starts"][0]);
@@ -101,8 +95,8 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
             .all(|cpu| cpu["mean"].is_null())
     );
 
-    // Engines not confined: one group of every CPU and both slots, its
-    // figures over the intervals of all four games.
+    // Unconfined engines form one group of every CPU and both slots, over the
+    // intervals of all four games.
     let groups = host_load["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1, "{host_load}");
     assert_eq!(groups[0]["slots"], serde_json::json!([0, 1]));
@@ -121,7 +115,7 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     );
     assert!(mean <= max && p95 <= max, "{host_load}");
 
-    // Each game longer than two intervals carries its slot's highest one.
+    // Each game longer than two intervals has its slot's highest share.
     let journal = std::fs::read_to_string(run.join("games.jsonl")).unwrap();
     let mut measured = 0;
     for line in journal.lines() {
@@ -136,7 +130,6 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     }
     assert!(measured > 0, "no game lasted two intervals: {journal}");
 
-    // The run record keeps what the run printed, and `status` says it.
     let status = |format: &[&str]| {
         let output = crate::cli_command()
             .args(format)
@@ -155,7 +148,7 @@ fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     assert!(text.contains("not read (--idle-window 0)"), "{text}");
 }
 
-/// A process spinning on one CPU (macOS cannot pin it) until killed.
+/// A process spinning on one CPU until killed. macOS cannot pin it.
 fn spinner(cpu: u64) -> Child {
     std::process::Command::new(fixture())
         .args(["--spin-ms=20000", &format!("--spin-cpu={cpu}")])
@@ -192,8 +185,7 @@ fn the_query_reads_a_planted_busy_cpu() {
         .iter()
         .map(|cpu| share(&cpu["mean"]))
         .sum::<f64>();
-    // One CPU's worth: on the planted CPU itself where it is pinned, over
-    // the whole host on macOS.
+    // One CPU's worth: on the planted CPU, or over the whole host on macOS.
     assert!(busy >= 0.8, "the planted CPU read {busy}: {report}");
     assert!(report.get("groups").is_none());
 }
@@ -227,7 +219,7 @@ fn the_query_reads_the_slots_of_a_command_line_or_run_file() {
     assert_eq!(groups[0]["slots"], serde_json::json!([0, 1]));
     share(&groups[0]["mean"]);
 
-    // A run file after `--` is the command's, not the query's.
+    // A run file after `--` belongs to the queried command.
     let root = tempfile::tempdir().unwrap();
     let run_file = root.path().join("run.toml");
     std::fs::write(

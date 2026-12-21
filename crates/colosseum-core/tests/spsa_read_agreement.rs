@@ -1,9 +1,8 @@
-//! `spsa read` against an independent reader on five recorded tunes.
-//!
-//! Each fixture holds a tune's schedule, start, scores and recorded centres,
-//! with the reader's figures; `tools/spsa_read_fixtures.py` exports them. The
-//! null SDs come from each reader's own random stream, so they agree within
-//! sampling error only.
+//! `spsa read` against an independent reader on five recorded tunes. A fixture
+//! holds a tune's schedule, start, scores and recorded centres, with the
+//! reader's figures; `tools/spsa_read_fixtures.py` exports them. The null SDs
+//! come from different random streams, so they agree only within sampling
+//! error.
 
 use colosseum_core::spsa_read::{
     MOVE_TOLERANCE, SpsaRead, SpsaReadOptions, SpsaReadRun, read, worst_move_deviation,
@@ -11,8 +10,8 @@ use colosseum_core::spsa_read::{
 use colosseum_core::{SpsaKnob, SpsaScheduleArtifact, prepare_iteration, update_centers};
 use serde_json::Value;
 
-/// How far, in unit moves, a re-derived centre may be from the recorded one:
-/// room for another platform's `powf`, whose last bit moves it about 1e-14.
+/// Allowed deviation of a replayed centre from the recorded one, in unit moves.
+/// Another platform's `powf` differs in the last bit, about 1e-14.
 const REPLAY_TOLERANCE: f64 = 1e-9;
 
 const FIXTURES: [(&str, &str); 5] = [
@@ -38,8 +37,8 @@ const FIXTURES: [(&str, &str); 5] = [
     ),
 ];
 
-/// Our null SDs, since the start and over the window, for each tune's two
-/// reads: 40 re-draws from seed 1.
+/// Our null SDs, since the start and over the window, for both reads of each
+/// tune: 40 redraws from seed 1.
 const CLI_NULL_SDS: [(&str, [[f64; 2]; 2]); 5] = [
     (
         "tune-1",
@@ -79,7 +78,7 @@ const CLI_NULL_SDS: [(&str, [[f64; 2]; 2]); 5] = [
 ];
 
 /// Three standard errors of the difference of two independent null SDs, each
-/// with a relative standard error of `1 / sqrt(2 x 39)` at 40 re-draws.
+/// with a relative standard error of `1 / sqrt(2 x 39)` at 40 redraws.
 const NULL_SD_TOLERANCE: f64 = 0.481;
 
 struct Fixture {
@@ -106,7 +105,7 @@ fn fixture(text: &str) -> Fixture {
         .iter()
         .map(|score| i32::try_from(score.as_i64().unwrap()).unwrap())
         .collect::<Vec<_>>();
-    // The runner's own update, from the start, over every score.
+    // Replay the runner's own update over every score.
     let mut centres = vec![
         value["start"]
             .as_array()
@@ -192,7 +191,6 @@ fn read_window(fixture: &Fixture, window: &Value) -> SpsaRead {
     .unwrap()
 }
 
-/// `ours` rounds to the reference's figure at `places` decimals.
 #[track_caller]
 fn agrees(label: &str, ours: f64, reference: &Value, places: i32) {
     let reference = reference
@@ -258,8 +256,8 @@ fn five_recorded_tunes_read_as_the_reference_reads_them() {
                     at("null SD")
                 );
             }
-            // The read gives figures and no verdict; the reference's lines
-            // applied to them give the reference's verdicts.
+            // The read gives no verdict. The reference's lines applied to our
+            // figures must give the reference's verdicts.
             let line = expected["familywise_line"].as_f64().unwrap();
             let over = ours
                 .coordinates

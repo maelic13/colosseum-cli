@@ -1,9 +1,6 @@
-//! With a node budget, the end of a run says how each side kept to it: its
-//! largest reported node count and how many of its moves reported more than
-//! its budget, in `results.txt`, the run record's telemetry and `stats`.
-//!
-//! The fixture engine reports whatever node count it is told to, so one side
-//! ignores its budget and the other keeps to it.
+//! Node budget: `results.txt`, the run record and `stats` report each side's
+//! largest node count and its moves over the budget. The fixture reports
+//! whatever node count it is told to.
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +10,8 @@ fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
 
-/// A four-game match at 1,000 nodes a move for both sides; `a_nodes` and
-/// `b_nodes` are the node counts each side's searches report.
+/// Four games at 1,000 nodes a move, where each side's searches report
+/// `a_nodes` or `b_nodes`.
 fn budgeted_match(run: &Path, a_nodes: u64, b_nodes: u64) -> Value {
     let output = crate::cli_command()
         .arg("match")
@@ -55,7 +52,6 @@ fn budgeted_match(run: &Path, a_nodes: u64, b_nodes: u64) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// The telemetry of the engine named `name`.
 fn engine<'a>(telemetry: &'a Value, name: &str) -> &'a Value {
     telemetry["engines"]
         .as_array()
@@ -81,7 +77,7 @@ fn an_engine_that_ignores_its_node_budget_is_named_with_its_moves_over() {
             "max_nodes": 5000, "over_budget": 8
         })
     );
-    // Exactly the budget is within it.
+    // A count equal to the budget is within it.
     let beta = &engine(telemetry, "Beta")["node_budget"];
     assert_eq!(beta["max_nodes"], 1000, "{beta}");
     assert_eq!(beta["over_budget"], 0, "{beta}");
@@ -98,7 +94,6 @@ fn an_engine_that_ignores_its_node_budget_is_named_with_its_moves_over() {
         "{text}"
     );
 
-    // The run record and `stats` read the same from the directory.
     let record: Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(record["results"]["telemetry"], *telemetry);

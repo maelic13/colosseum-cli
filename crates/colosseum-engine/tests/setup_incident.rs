@@ -1,10 +1,6 @@
-//! An engine that spawns but never speaks UCI must be reported as a setup
-//! crash *and* leave a forensic incident file — the gap that hid Deep Junior's
-//! 17 startup crashes.
-//!
-//! The incident directory is a process-wide, set-once setting, so this test
-//! sets it for its own test binary and finds its report by the name the error
-//! message gives.
+//! An engine that starts but never speaks UCI is a setup crash and leaves an
+//! incident file. The incident directory can be set once per process, so this
+//! test has a binary of its own.
 
 use std::time::Duration;
 
@@ -12,9 +8,8 @@ use colosseum_core::{AdjudicationConfig, EngineId, GameId, GameResult, TimeContr
 use colosseum_engine::runner::{EngineGameSpec, GameSpec, run_game};
 use colosseum_uci::SpawnOptions;
 
-/// A repository-owned process that starts and exits at once without writing
-/// anything: the affinity fixture given no gate argument. The handshake sees
-/// its pipes close.
+/// The affinity fixture without its gate argument exits at once and leaves
+/// standard output empty, so the handshake sees its pipes close.
 fn silent_process() -> SpawnOptions {
     SpawnOptions::new(env!("CARGO_BIN_EXE_colosseum-affinity-fixture"))
 }
@@ -49,7 +44,7 @@ async fn setup_failure_writes_incident() {
         ponder: false,
         white_time_margin: Duration::from_secs(2),
         black_time_margin: Duration::from_secs(2),
-        // Generous: the pipes close at once, so this only bounds a hang.
+        // The pipes close at once, so this only bounds a hang.
         handshake_timeout: Duration::from_secs(60),
         identity: None,
         slot: None,
@@ -65,7 +60,7 @@ async fn setup_failure_writes_incident() {
         game.white_time_control,
     );
     let report = run_game(game, live).await;
-    // White takes precedence when both fail → Black wins by White's crash.
+    // Both engines fail, and White's crash decides the game.
     assert_eq!(report.result, GameResult::BlackWin);
     let error = report.error.expect("a setup crash is reported");
     let (_, file) = error

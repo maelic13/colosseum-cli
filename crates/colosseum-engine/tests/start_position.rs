@@ -1,6 +1,6 @@
-//! A start position that does not parse is refused, never replaced by the
-//! standard one: the engines would be sent the given FEN while the harness
-//! judged a game from the standard start.
+//! A start position that does not parse is refused. If the standard one took
+//! its place, the engines would get the given FEN while the harness judged
+//! another game.
 
 use std::time::Duration;
 
@@ -8,8 +8,8 @@ use colosseum_core::{AdjudicationConfig, EngineId, GameId, TimeControl};
 use colosseum_engine::runner::{EngineGameSpec, GameFault, GameSpec, run_game};
 use colosseum_uci::SpawnOptions;
 
-/// An executable that does not exist: a game that tried to start its engines
-/// would fail with `engine-spawn`, so the refusal is shown to come first.
+/// An executable that does not exist: a game that started its engines before
+/// checking the position would fail with `engine-spawn`.
 fn absent_engine(name: &str) -> EngineGameSpec {
     EngineGameSpec {
         id: EngineId::from_uuid(uuid::Uuid::new_v4()),
@@ -48,9 +48,8 @@ fn game(round: u32, fen: &str) -> GameSpec {
 #[tokio::test]
 async fn an_unparsable_start_position_is_an_error_naming_the_game_and_the_fen() {
     let invalid = [
-        // Not a FEN at all.
         "not a position",
-        // A FEN whose position is not legal: White has no king.
+        // White has no king.
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w kq - 0 1",
     ];
     for (round, fen) in (3..).zip(invalid) {
