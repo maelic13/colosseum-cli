@@ -117,6 +117,21 @@ cores with all their siblings, an explicit CPU list is used exactly as given,
 and the resolved configuration names the rule when it applies, as
 `"siblings": "one-logical-cpu-per-core"` in the placement policy.
 
+An engine set to more threads than its slot has logical CPUs shares them
+between its threads. Under `auto` the dry run and the run warn of each such
+engine on standard error:
+
+```text
+warning: Basilisk 1.7.0 has 2 threads but its game slot gives it 1 logical CPU; --cores-per-game or --cores-per-engine gives it more
+```
+
+It is a warning, not a refusal, because it can be what you want. The JSON of
+`--dry-run` lists the engines as `thread_warnings`, each with its `engine`,
+`threads` and `logical_cpus`, and has no such field when there is none; the
+run record keeps each as a `threads-over-cpus` anomaly. A tournament checks
+every participant, and an SPSA tune takes a tuned thread count at its largest
+value. `--placement off` and an explicit CPU list warn of nothing.
+
 The selected pool is divided into disjoint concurrent game slots, and each
 slot's cores carry the logical CPUs `auto` kept for them. How a slot's
 cores are divided between its two engines is the allocation mode:

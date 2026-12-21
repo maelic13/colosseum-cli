@@ -25,7 +25,7 @@ use crate::composition::durable::ResumeFacts;
 use crate::composition::spsa::{
     SpsaHistoryReport, SpsaRailWarning, SpsaReadReport, SpsaReport, SpsaStatusOutput,
 };
-use crate::match_runner::{FaultPolicy, MatchFaultCounts, record_fault};
+use crate::match_runner::{FaultPolicy, MatchFaultCounts, ThreadsOverCpus, record_fault};
 use crate::progress::ProgressBlock;
 use crate::run_writer::RunWriter;
 use crate::stats_replay::UNSCORABLE_SAMPLE;
@@ -504,6 +504,10 @@ pub(crate) enum MachineOutput<'a> {
         /// range; empty when none does.
         #[serde(skip_serializing_if = "Option::is_none")]
         rail_warnings: Option<Vec<SpsaRailWarning>>,
+        /// Every engine with more threads than its slot has logical CPUs;
+        /// absent when there is none.
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        thread_warnings: &'a [ThreadsOverCpus],
         /// With `--dir`: whether the run would start there, resume, extend,
         /// restart or be refused, and the fields a changed configuration
         /// differs in.
@@ -1004,7 +1008,21 @@ pub(crate) fn preview_run_directory(
     run_directory.map(|path| crate::RunDirectory::preview(path, resolved, restart))
 }
 
+/// Say on standard error, in every output mode, which engines have more
+/// threads than their slot has logical CPUs.
+pub(crate) fn print_thread_warnings(warnings: &[ThreadsOverCpus]) {
+    for warning in warnings {
+        eprintln!("warning: {}", warning.message());
+    }
+}
+
 pub(crate) fn print_output(output: &MachineOutput<'_>, machine: bool) {
+    if let MachineOutput::DryRun {
+        thread_warnings, ..
+    } = output
+    {
+        print_thread_warnings(thread_warnings);
+    }
     if machine {
         print_json(output);
     } else {

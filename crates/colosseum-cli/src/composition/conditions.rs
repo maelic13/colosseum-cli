@@ -131,7 +131,7 @@ impl SharedFlags<'_> {
 
     /// The same, for slots that host every engine in `hosted` in turn, as a
     /// tournament's do: the placement policy follows any of them that runs
-    /// more than one thread.
+    /// more than one thread, and each is checked against its slot's CPUs.
     pub(crate) fn execution_hosting(
         &self,
         a: &EngineLaunchSpec,
@@ -150,6 +150,7 @@ impl SharedFlags<'_> {
             placement,
             self.memory_budget_mb,
         )
+        .map(|plan| plan.hosting(hosted))
         .map_err(|error| error.to_string())
     }
 

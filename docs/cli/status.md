@@ -17,7 +17,8 @@ directory is initialized. It is the official status source and contains:
 - the [host load](host-load.md): the game CPUs' busy share before each
   start, and each slot's share of work outside the run over the games;
 - an OS/architecture/visible-CPU and capability summary;
-- structured anomalies, including invalidation or unexpected owner loss.
+- structured anomalies, including invalidation, unexpected owner loss, or an
+  engine with [more threads than its slot has CPUs](cpu-topology.md).
 
 The workflow owns a recorder guard. Completing, cancelling or invalidating the
 run writes the explicit terminal state. If ownership ends without one, the

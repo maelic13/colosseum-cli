@@ -199,7 +199,8 @@ detected topology, or provide an explicit logical CPU pool such as
 `--placement 0-7`. When either engine is set to more than one thread
 (`--b-option Threads=4`), `auto` gives each slot one logical CPU per physical
 core and no SMT sibling, so give the slot as many cores as threads with
-`--cores-per-game 4` ([CPU topology](cpu-topology.md)).
+`--cores-per-game 4`; with fewer, the dry run and the run warn
+([CPU topology](cpu-topology.md)).
 
 Each slot keeps its two engine processes from game to game by default
 (`--engine-processes per-slot`). Before a game a kept engine is sent the

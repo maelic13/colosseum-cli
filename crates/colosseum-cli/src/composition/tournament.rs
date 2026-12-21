@@ -19,7 +19,8 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, shared_flags};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    begin_host_load, log_stop, open_run, publish_final, record_run_results, settle, with_progress,
+    begin_host_load, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
+    settle, with_progress,
 };
 use crate::composition::shared::{
     BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
@@ -377,6 +378,7 @@ pub(crate) async fn run_tournament_command(
                 wave_shape: None,
                 overlap_shape: None,
                 rail_warnings: None,
+                thread_warnings: &execution.threads_over_cpus,
                 run_directory: preview_run_directory(
                     command.run_directory.as_deref(),
                     &resolved,
@@ -453,6 +455,9 @@ pub(crate) async fn run_tournament_command(
         Some(scheduled_games),
     );
     announce_resume(&writer, resume);
+    if let Err(failure) = note_thread_warnings(&execution, &mut recorder) {
+        return failure.exit();
+    }
     let host_load =
         match begin_host_load(&command.host_load, &execution, &mut recorder, machine).await {
             Ok(run) => run,

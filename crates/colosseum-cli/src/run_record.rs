@@ -357,16 +357,20 @@ impl RunRecorder {
         self.persist()
     }
 
-    #[cfg(test)]
+    /// Keep an anomaly, once: a resumed run that meets it again adds nothing.
     pub fn add_anomaly(
         &mut self,
         code: impl Into<String>,
         message: impl Into<String>,
     ) -> Result<(), RunRecordError> {
-        self.record.anomalies.push(Anomaly {
+        let anomaly = Anomaly {
             code: code.into(),
             message: message.into(),
-        });
+        };
+        if self.record.anomalies.contains(&anomaly) {
+            return Ok(());
+        }
+        self.record.anomalies.push(anomaly);
         self.touch();
         self.persist()
     }
@@ -684,6 +688,29 @@ mod tests {
                 build.text()
             )
         );
+    }
+
+    #[test]
+    fn an_anomaly_a_resumed_run_meets_again_is_kept_once() {
+        let root = tempfile::tempdir().unwrap();
+        let run = RunDirectory::create_unique(root.path(), "match", &config(root.path()))
+            .unwrap()
+            .directory;
+        let mut recorder = RunRecorder::begin(&run, "match").unwrap();
+        recorder.add_anomaly("threads-over-cpus", "two").unwrap();
+        recorder.finish(RunStatus::Cancelled).unwrap();
+        let mut recorder = RunRecorder::resume(&run).unwrap();
+        recorder.add_anomaly("threads-over-cpus", "two").unwrap();
+        recorder.add_anomaly("threads-over-cpus", "four").unwrap();
+        recorder.finish(RunStatus::Completed).unwrap();
+        let record = RunRecord::read(&run.paths().root).unwrap();
+        let kept = record
+            .anomalies
+            .iter()
+            .filter(|anomaly| anomaly.code == "threads-over-cpus")
+            .map(|anomaly| anomaly.message.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(kept, ["two", "four"]);
     }
 
     #[test]

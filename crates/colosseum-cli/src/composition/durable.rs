@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use crate::composition::shared::{PROGRESS_POLL, log_event};
+use crate::composition::shared::{PROGRESS_POLL, log_event, print_thread_warnings};
 use crate::composition::stats::{RESULTS_FILE, run_results_lines};
 use crate::host_load::{HostLoadArgs, HostLoadRun};
 use crate::journal::{self, GameRecord, JournalAnchor, JournalResume, LoadMode, LoadedJournal};
@@ -550,6 +550,27 @@ impl OpenedRun {
             recorder,
         })
     }
+}
+
+/// Say which of the run's engines have more threads than their slot has
+/// logical CPUs, and keep each in the run record as an anomaly.
+pub(crate) fn note_thread_warnings(
+    execution: &match_runner::MatchExecutionPlan,
+    recorder: &mut RunRecorder,
+) -> Result<(), StartFailure> {
+    print_thread_warnings(&execution.threads_over_cpus);
+    for warning in &execution.threads_over_cpus {
+        recorder
+            .add_anomaly(
+                match_runner::ThreadsOverCpus::ANOMALY_CODE,
+                warning.message(),
+            )
+            .map_err(|error| StartFailure {
+                message: format!("run record failed: {error}"),
+                code: 3,
+            })?;
+    }
+    Ok(())
 }
 
 /// Read the run's game CPUs over the start window and start its host-load

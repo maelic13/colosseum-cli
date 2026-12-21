@@ -587,7 +587,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 27 | — |
 | 23 | — |
 | 24 | — |
 | 25 | step 23 |
@@ -653,8 +652,8 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
   not granted is an error, never a silent fallback; the priority is
   recorded with the run. **Exit:** decided, then implemented with a test per
   platform, or refused with its reason.
-- **27 A warning when an engine's threads outnumber its CPUs — `I1`.**
-  Found in the 0.6.0 adoption review (2026-12-16): with `Threads=2` and the
+- **27 A warning when an engine's threads outnumber its CPUs — `I1`, DONE
+  2026-12-21.** Found in the 0.6.0 adoption review (2026-12-16): with `Threads=2` and the
   default one core per game, `--placement auto` gives each engine one
   logical CPU and says nothing, so a two-thread engine runs on one CPU
   unless `--cores-per-game` or `--cores-per-engine` gives it more. The dry
@@ -664,6 +663,21 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
   choice. **Exit:** the warning in the dry run, on the run's standard error
   and in its record, with a test each; none at or below the slot's CPUs,
   with `--placement off`, or with an explicit CPU list.
+
+  **Done.** The five commands that place games (`match`, `sprt`,
+  `calibrate`, `spsa`, `tournament run`) warn on standard error in the dry
+  run and at the start of the run; the dry run's JSON lists the engines as
+  `thread_warnings`, absent when there is none, and the run record keeps
+  each once, over resumes too, as a `threads-over-cpus` anomaly. The
+  warnings stay out of the resolved configuration, so no configuration hash
+  changes. A tournament checks every participant; a tuned thread count is
+  taken at its largest value, as its slots are planned. Tests: the dry run
+  of all five commands, and a run's standard error and record, silent at one
+  thread and with `off` (`tests/cli/cpu_allocation.rs`, on Windows and
+  Linux, since macOS cannot resolve `auto`); on a synthetic SMT host, every
+  platform, the shared and disjoint slots, a third participant, and silence
+  at and below the slot's CPUs, with the option unset, with `off` and with
+  an explicit list (`match_runner`).
 - **28 A bestmove sent while pondering — `I1`.** Basilisk's request P1 in
   the 0.6.0 adoption (2026-12-17): an engine that sends `bestmove` before
   `ponderhit` or `stop` breaks the UCI protocol, and 0.6.0 hides it. The
