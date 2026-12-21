@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 34 | a Mac |
 | 35 | a Mac |
 | 36 | a Windows Arm64 PC |
 | 37 | a run of the checks |
@@ -916,24 +915,29 @@ it is, because Windows decides which real core a WSL process runs on.
   `--cores` refused. The dry runs of `nps` (single, pinned, session, loaded,
   scaling), `match` and `sprt` are byte for byte those of `master` on both
   systems, but for the loaded read that Linux used to refuse.
-- **34 End the engines when the CLI is killed on macOS — `I2`.** Windows ends
+- **34 End the engines when the CLI is killed on macOS — `I2`, DONE
+  2026-12-21.** Windows ends
   them with a job object and Linux with a parent-death signal. macOS has
   neither, so an engine lives on until it notices that its input closed.
   **Exit:** on a Mac, a killed CLI leaves no engine behind, even one that
   ignores the end of its input, and an ordinary stop still works.
 
-  **Written, not run on a Mac.** `engine_guard.rs` forks a small process before
-  the first engine. It holds the read end of a pipe and a list of the engines'
-  process groups; the system closes the CLI's end when the CLI dies, and the
-  guard kills the groups still listed. It is out of the terminal's reach, holds
-  none of the CLI's files and ends with it. An engine started in the instant
-  before the CLI is killed can miss the list, and then ends with its input as
-  before. The guard compiles for tests on Linux too, where its test passes in
-  WSL. The test that kills the CLI now uses engines that ignore a closed input,
-  so on a Mac it tests the guard (`engines_are_reaped_when_the_harness_is_killed`
-  in `engine_processes.rs`); before, they ended by themselves. Each fails with
-  its behaviour broken. Missing: a run of both tests on a Mac, and a look at an
-  ordinary run and Ctrl-C there.
+  **Done.** `engine_guard.rs` forks a small process before the first engine. It
+  holds the read end of a pipe and a list of the engines' process groups; the
+  system closes the CLI's end when the CLI dies, and the guard kills the groups
+  still listed. It is out of the terminal's reach, holds none of the CLI's files
+  and ends with it. An engine started in the instant before the CLI is killed can
+  miss the list, and then ends with its input as before. The test that kills the
+  CLI uses engines that ignore a closed input
+  (`engines_are_reaped_when_the_harness_is_killed` in `engine_processes.rs`).
+
+  *On a Mac, 2026-12-21* (Apple M4, macOS 27.3): both tests pass, and each fails
+  with its bug planted, engines never registered and a guard that kills nothing.
+  By hand, Basilisk 1.11.0 against Rarog 2.7.0, two games at once: after the
+  ordinary end, Ctrl-C from a terminal, `kill -9` of the CLI and the terminal's
+  closing, no engine and no guard was left, and a pipe reading the CLI's output
+  closed, within 1 ms of the kill. While the match ran, the guard held its own
+  pipe open and nothing else, and had used 0.01 s of CPU time.
 - **35 The readings of macOS — `V`, then `I2`.** The CPU time, page faults
   and efficiency-core time of a process, and the counts of performance and
   efficiency cores, written from Apple's published headers and not yet run.
