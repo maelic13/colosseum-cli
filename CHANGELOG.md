@@ -32,6 +32,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ponderhit`s with the smallest and the median gap.
   See [docs/cli/stats.md](docs/cli/stats.md)
 
+- **Speed under load.** `nps --loaded N` runs N one-thread engines at once,
+  half for each arm, each on a physical core of its own, so both arms meet the
+  memory traffic and shared cache of a real test. Each engine is timed by its
+  process's CPU time. The arms exchange cores every cycle, `--count-positions`
+  says how many positions count, and an engine that is done keeps searching
+  until the last one is. Everything else works as in other reads, `--dir`
+  included. It needs x86-64 Windows and `--state session`.
+  See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
+
+### Changed
+- **An `nps` engine with `--cores` is pinned before it starts** on Windows,
+  where it ran its first instructions on any CPU before.
+
 ### Fixed
 - **A run's `--json` output and its record hold the same host load.** The
   output could count one more half-second interval, which closed after

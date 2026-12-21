@@ -595,7 +595,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 25 | — |
 
 ### History — CLOSED
 
@@ -627,7 +626,7 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   Basilisk's request C3a. Two reads, A against B and A against C, give both
   contrasts at the same precision, and one read would save host time only.
   Neither project needs it; Basilisk's last 21 reads had two arms each.
-- **25 A loaded NPS read — `R2`, then `I2`.** Basilisk's request C3b, as it
+- **25 A loaded NPS read — `R2`, then `I2`, DONE 2026-12-21.** Basilisk's request C3b, as it
   narrowed it on 2026-12-21: many one-thread engines search at once, so both
   arms meet the memory traffic and shared cache of a full gate. It decides
   Basilisk's memory items, and `nps` cannot do it today. Rarog has no use
@@ -664,6 +663,39 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   read resumes; a loaded null read of one real engine holds zero in its
   interval by CPU time; ordinary reads are unchanged. Basilisk then
   compares it with its own reader on the same pools.
+
+  **Settled (`R2`), with Basilisk's session, 2026-12-21.** The cores in the
+  order given form neighbouring pairs, one core per arm. In cycle `c` from 0
+  the arms exchange the pair's cores with `c`'s parity, and pair `k` holds
+  build `(k + c/2) mod n` of an arm of `n` builds, so two cycles are an exact
+  exchange and `2n` put every build on every pair, on both sides. Pools may
+  differ in size; an arm has at most N/2 builds, so each runs in every cycle.
+  An interrupted cycle runs again whole, as in other reads. The wall time
+  covers the CPU time's span. The calibration takes each end of its 20 ms as
+  the tightest of 50 readings: over 100 calibrations on an idle and on a fully
+  busy host its error stayed below 5e-6, against up to 2e-5 before.
+
+  **Done.** `nps --loaded N --cores <list> --count-positions K`, with the
+  schedule `nps-loaded-v1`; an ordinary read's configuration and hash are as
+  before. Every engine is ready before the first `go`; the engines are polled
+  together, and one that has counted its positions searches on until the last
+  has. The cycle's checkpoint keeps each engine's CPU and wall time, from which
+  `status` computes the same figures. An engine is pinned while its process is
+  still suspended, in every `nps` read with `--cores`, and the CLI moves to the
+  cores that are not measured. Tests: on scripted engines the layout, the
+  common start, the counted limit, the load after it, a stop, a fault and every
+  figure against hand arithmetic (`nps/loaded.rs`); on fixture processes a
+  stopped read that resumes, its figures recomputed from its checkpoint, the
+  refusals and the pin before the start (`tests/cli/nps.rs`). Each of eight
+  planted bugs fails one.
+
+  *Null read:* Basilisk 1.12.0 against itself, four copies an arm that differ
+  in appended bytes, 14 engines on CPUs 4 to 30, 200 positions at 150,000
+  nodes, six cycles in 90 s: −0.13%, Welch −1.14% to +0.88%, no search
+  differing. The interval is wide because the desktop was in use: CPUs 4 and
+  12, whose siblings carried its work, ran 7.9% and 3.7% slow in every cycle.
+  With each core cancelled over its 21 complete exchanges the difference is
+  +0.04% ± 0.21%.
 - **26 Engine processes at a raised priority — `R2`, REJECTED 2026-12-21.**
   Basilisk's request C3c. Neither project has a reading that shows priority
   changes a result. Reads pin their engines and record the outside load.

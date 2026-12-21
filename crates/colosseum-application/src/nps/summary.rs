@@ -1,7 +1,8 @@
 //! A read's figures, computed from its measured searches alone, so a resumed
 //! run gets the same ones from the journal.
 //!
-//! Build rate in a cycle: requested nodes over summed harness time. Arm level:
+//! Build rate in a cycle: requested nodes over summed harness time, or in a
+//! loaded read over its engines' summed CPU time. Arm level:
 //! the mean over builds of each build's median cycle rate. The Student-t
 //! intervals take one value per build, so they include the fixed speed offset
 //! between builds of one source, which more cycles of one build cannot show.
@@ -13,6 +14,7 @@ use colosseum_core::student_t::student_t_quantile;
 use colosseum_core::{NamedRng, rng::stream_names};
 use serde::{Deserialize, Serialize};
 
+use super::loaded::{NpsEngineCycle, NpsEngineFigures};
 use super::schedule::arms;
 use super::{
     NodeReport, NpsError, NpsExperimentDesign, NpsExperimentParticipant, NpsMeasuredSample,
@@ -63,6 +65,10 @@ pub struct NpsBuildCycle {
     pub searches: u64,
     pub nodes: u64,
     pub harness_ns: u64,
+    /// The CPU time of the build's engines, in a loaded read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_ns: Option<u64>,
+    /// `nodes` over `cpu_ns` where there is one, else over `harness_ns`.
     pub rate_nps: f64,
     pub node_reports: NpsNodeCounts,
 }
@@ -88,8 +94,10 @@ pub struct NpsBuildSummary {
     pub build: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// The rates behind `median_nps`: single searches, or in a loaded read
+    /// each engine's CPU-time rate in each cycle.
     pub samples: usize,
-    /// Median rate of single searches, all positions pooled.
+    /// Median of those rates, all positions pooled.
     pub median_nps: f64,
     /// Median over cycles of the build's cycle rates.
     pub cycle_median_nps: f64,
@@ -100,7 +108,7 @@ pub struct NpsBuildSummary {
 pub struct NpsArmSummary {
     pub arm: String,
     pub samples: usize,
-    /// Median rate of single searches, all positions and builds pooled.
+    /// Median of the same rates over all builds.
     pub median_nps: f64,
     /// The highest `median_nps` of its builds.
     pub best_of_nps: f64,
@@ -190,15 +198,20 @@ pub struct NpsExperimentReport {
     pub cycle_table: Vec<NpsCycleRow>,
     pub node_reports: NpsNodeCounts,
     pub divergence: NpsDivergence,
+    /// Each engine in each cycle of a loaded read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engines: Vec<NpsEngineFigures>,
     pub samples: Vec<NpsMeasuredSample>,
 }
 
-/// Warm-up searches in `samples` are ignored. Without a measured search there
+/// Warm-up searches in `samples` are ignored. `engines` are those of a loaded
+/// read's cycles. Without a measured search there
 /// are no arms and no contrast.
 pub fn summarize_nps(
     design: &NpsExperimentDesign,
     participants: &[NpsExperimentParticipant],
     samples: &[NpsMeasuredSample],
+    engines: &[NpsEngineCycle],
     bootstrap_samples: u32,
 ) -> Result<NpsExperimentReport, NpsError> {
     if bootstrap_samples == 0 {
@@ -229,6 +242,7 @@ pub fn summarize_nps(
                 searches: 0,
                 nodes: 0,
                 harness_ns: 0,
+                cpu_ns: None,
                 rate_nps: 0.0,
                 node_reports: NpsNodeCounts::default(),
             });
@@ -237,9 +251,34 @@ pub fn summarize_nps(
         cell.harness_ns += sample.measurement.harness_elapsed_ns;
         cell.node_reports.add(sample);
     }
-    for cell in cells.values_mut() {
-        cell.rate_nps = rate(cell.nodes, cell.harness_ns);
+    for engine in engines {
+        if let Some(cell) = cells.get_mut(&(engine.cycle, engine.participant_index)) {
+            cell.cpu_ns = Some(cell.cpu_ns.unwrap_or(0) + engine.cpu_ns);
+        }
     }
+    for ((cycle, _), cell) in &mut cells {
+        if design.loaded.is_some() && cell.cpu_ns.is_none() {
+            return Err(NpsError::LoadedWithoutCpuTime(cycle + 1));
+        }
+        cell.rate_nps = rate(cell.nodes, cell.cpu_ns.unwrap_or(cell.harness_ns));
+    }
+    // What the pooled medians are over, by participant.
+    let observed = if design.loaded.is_some() {
+        engines
+            .iter()
+            .map(|engine| (engine.participant_index, rate(engine.nodes, engine.cpu_ns)))
+            .collect::<Vec<_>>()
+    } else {
+        samples
+            .iter()
+            .map(|sample| {
+                (
+                    sample.schedule.participant_index,
+                    sample.measurement.authoritative_nps,
+                )
+            })
+            .collect()
+    };
 
     let mut arm_rates = BTreeMap::<&str, Vec<(u32, f64)>>::new();
     for &cycle in &cycles {
@@ -298,9 +337,10 @@ pub fn summarize_nps(
         if arm_samples.is_empty() {
             continue;
         }
-        let values = arm_samples
+        let values = observed
             .iter()
-            .map(|sample| sample.measurement.authoritative_nps)
+            .filter(|(index, _)| members.contains(index))
+            .map(|(_, rate)| *rate)
             .collect::<Vec<_>>();
         let mut node_reports = NpsNodeCounts::default();
         for sample in &arm_samples {
@@ -327,16 +367,16 @@ pub fn summarize_nps(
                 .collect::<Vec<_>>();
             let cycle_median_nps = median(&cycle_rates);
             medians.push(cycle_median_nps);
+            let rates = observed
+                .iter()
+                .filter(|(participant, _)| *participant == index)
+                .map(|(_, rate)| *rate)
+                .collect::<Vec<_>>();
             builds.push(NpsBuildSummary {
                 build: participants[index].build.clone(),
                 sha256: participants[index].sha256.clone(),
-                samples: build_samples.len(),
-                median_nps: median(
-                    &build_samples
-                        .iter()
-                        .map(|sample| sample.measurement.authoritative_nps)
-                        .collect::<Vec<_>>(),
-                ),
+                samples: rates.len(),
+                median_nps: median(&rates),
                 cycle_median_nps,
                 node_reports: counts,
             });
@@ -399,11 +439,12 @@ pub fn summarize_nps(
         cycle_table,
         node_reports: overall,
         divergence,
+        engines: engines.iter().map(NpsEngineCycle::figures).collect(),
         samples,
     })
 }
 
-fn rate(nodes: u64, nanoseconds: u64) -> f64 {
+pub(super) fn rate(nodes: u64, nanoseconds: u64) -> f64 {
     if nanoseconds == 0 {
         0.0
     } else {
@@ -542,7 +583,7 @@ fn same_settings_in_order(
     })
 }
 
-fn sets_threads_above_one(participants: &[NpsExperimentParticipant]) -> bool {
+pub(super) fn sets_threads_above_one(participants: &[NpsExperimentParticipant]) -> bool {
     participants.iter().any(|participant| {
         participant
             .participant
@@ -709,6 +750,7 @@ pub(super) mod tests {
             seed: 42,
             cold_init_depth: None,
             schedule: NPS_SCHEDULE_VERSION.into(),
+            loaded: None,
         }
     }
 
@@ -765,7 +807,7 @@ pub(super) mod tests {
             };
             (base as f64 * slow / f64::from(arm)) as u64
         });
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         // 2,000 nodes over 4 ms.
         close(report.cycle_table[0].builds[0].rate_nps, 500_000.0);
         close(report.cycle_table[1].builds[0].rate_nps, 500_000.0 / 1.1);
@@ -836,7 +878,7 @@ pub(super) mod tests {
                 sample.measurement.reported_nodes = Some(1_000 + u64::from(sample.schedule.cycle));
             }
         }
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         let arm = |name: &str| {
             report
                 .divergence
@@ -860,7 +902,7 @@ pub(super) mod tests {
             .launch
             .options
             .insert("Threads".into(), UciOptionValue::String("4".into()));
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         assert!(!report.divergence.tree_check);
     }
 
@@ -878,7 +920,7 @@ pub(super) mod tests {
                 };
             }
         }
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         let b = &report.arms[1].node_reports;
         assert_eq!((b.reached, b.short, b.missing), (0, 2, 2));
         close(b.reported_over_requested.unwrap(), 0.75);
@@ -897,7 +939,7 @@ pub(super) mod tests {
         let samples = samples(&participants, &design, 2, |entry| {
             1_000_000 + 10_000 * entry.participant_index as u64
         });
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         let contrast = &report.contrasts[0];
         assert!(contrast.self_pair_median_difference_percent.is_some());
         assert!(contrast.estimate.paired.is_some());
@@ -908,7 +950,7 @@ pub(super) mod tests {
             .launch
             .options
             .insert("LazyMargin".into(), UciOptionValue::String("2000".into()));
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         assert!(
             report.contrasts[0]
                 .self_pair_median_difference_percent
@@ -934,7 +976,7 @@ pub(super) mod tests {
                 b[cycle]
             };
         }
-        let report = summarize_nps(&design, &participants, &samples, 10).unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &[], 10).unwrap();
         assert_eq!(report.arms[0].median_nps, 10.0);
         assert_eq!(report.arms[1].median_nps, 10.0);
     }

@@ -8,6 +8,7 @@ use crate::{
     SearchLimit, SearchRequest,
 };
 
+use super::loaded::{NpsEngineCycle, run_loaded_pass};
 use super::schedule::{nps_pass_schedule, validate};
 use super::summary::summarize_nps;
 use super::{
@@ -31,10 +32,12 @@ pub trait NpsProgress: Send + Sync {
     ) -> PortFuture<'_, Result<(), ApplicationError>>;
 
     /// Called after the last search of a pass, so not for a stopped one.
+    /// `engines` holds the engines of a loaded read, and is empty otherwise.
     fn pass_completed(
         &self,
         warmup: bool,
         cycle: u32,
+        engines: &[NpsEngineCycle],
     ) -> PortFuture<'_, Result<(), ApplicationError>>;
 
     fn stop_requested(&self) -> bool {
@@ -124,6 +127,15 @@ async fn run_pass(
     (warmup, cycle): (bool, u32),
     progress: &dyn NpsProgress,
 ) -> Result<bool, ApplicationError> {
+    if let Some(load) = &design.loaded {
+        progress.pass_started(warmup, cycle).await?;
+        let pass = (warmup, cycle);
+        let engines = run_loaded_pass(sessions, participants, design, load, pass, progress).await?;
+        if let Some(engines) = &engines {
+            progress.pass_completed(warmup, cycle, engines).await?;
+        }
+        return Ok(engines.is_some());
+    }
     let schedule = nps_pass_schedule(participants, design, warmup, cycle).map_err(domain_error)?;
     progress.pass_started(warmup, cycle).await?;
     let mut session_processes = Vec::<Box<dyn EngineSession>>::new();
@@ -147,10 +159,10 @@ async fn run_pass(
                 .await
             }
             NpsStatePolicy::Warm => {
-                measure(warm[entry.participant_index].as_mut(), design, entry, true).await
+                measure_ready(warm[entry.participant_index].as_mut(), design, entry, true).await
             }
             NpsStatePolicy::Session => {
-                measure(
+                measure_ready(
                     session_processes[entry.participant_index].as_mut(),
                     design,
                     entry,
@@ -181,14 +193,14 @@ async fn run_pass(
         (Ok(complete), None) => complete,
     };
     if complete {
-        progress.pass_completed(warmup, cycle).await?;
+        progress.pass_completed(warmup, cycle, &[]).await?;
     }
     Ok(complete)
 }
 
 /// Every participant's process, configured and ready. `new_game` sends the one
 /// `ucinewgame` of a `session` pass.
-async fn open_all(
+pub(super) async fn open_all(
     factory: &dyn EngineSessionFactory,
     participants: &[NpsExperimentParticipant],
     new_game: bool,
@@ -221,7 +233,9 @@ async fn open_all(
     Ok(open)
 }
 
-async fn shutdown_all(sessions: &mut Vec<Box<dyn EngineSession>>) -> Option<ApplicationError> {
+pub(super) async fn shutdown_all(
+    sessions: &mut Vec<Box<dyn EngineSession>>,
+) -> Option<ApplicationError> {
     let mut first = None;
     while let Some(mut session) = sessions.pop() {
         if let Err(error) = session.shutdown().await
@@ -277,7 +291,7 @@ async fn measure_cold(
                 })
                 .await?;
         }
-        measure(session.as_mut(), design, entry, true).await
+        measure_ready(session.as_mut(), design, entry, true).await
     }
     .await;
     let shutdown = session.shutdown().await;
@@ -287,9 +301,9 @@ async fn measure_cold(
     }
 }
 
-/// The timed search. `new_game` is false under `session`, where the hash table
+/// Readies the engine for the timed search. `new_game` is false under `session`, where the hash table
 /// carries over from the position before.
-async fn measure(
+async fn measure_ready(
     session: &mut dyn EngineSession,
     design: &NpsExperimentDesign,
     entry: &NpsScheduleEntry,
@@ -299,6 +313,15 @@ async fn measure(
         session.new_game().await?;
     }
     session.is_ready().await?;
+    measure(session, design, entry).await
+}
+
+/// The timed search of an engine that is ready.
+pub(super) async fn measure(
+    session: &mut dyn EngineSession,
+    design: &NpsExperimentDesign,
+    entry: &NpsScheduleEntry,
+) -> Result<NpsReport, ApplicationError> {
     let observation = session
         .search(SearchRequest {
             position: design.positions[entry.position_index].clone(),
@@ -325,15 +348,14 @@ impl CompareNps {
         Box::pin(async move {
             let memory = MemoryProgress::default();
             RunNps::execute(sessions, participants, &design, 0..cycles, &memory).await?;
-            let samples =
-                memory
-                    .samples
-                    .into_inner()
-                    .map_err(|_| ApplicationError::InfrastructureFault {
-                        operation: "nps-samples".into(),
-                        message: "sample store lock is poisoned".into(),
-                    })?;
-            summarize_nps(&design, participants, &samples, bootstrap_samples).map_err(domain_error)
+            let poisoned = || ApplicationError::InfrastructureFault {
+                operation: "nps-samples".into(),
+                message: "sample store lock is poisoned".into(),
+            };
+            let samples = memory.samples.into_inner().map_err(|_| poisoned())?;
+            let engines = memory.engines.into_inner().map_err(|_| poisoned())?;
+            summarize_nps(&design, participants, &samples, &engines, bootstrap_samples)
+                .map_err(domain_error)
         })
     }
 }
@@ -341,6 +363,7 @@ impl CompareNps {
 #[derive(Default)]
 struct MemoryProgress {
     samples: Mutex<Vec<NpsMeasuredSample>>,
+    engines: Mutex<Vec<NpsEngineCycle>>,
 }
 
 impl NpsProgress for MemoryProgress {
@@ -363,7 +386,15 @@ impl NpsProgress for MemoryProgress {
         })
     }
 
-    fn pass_completed(&self, _: bool, _: u32) -> PortFuture<'_, Result<(), ApplicationError>> {
+    fn pass_completed(
+        &self,
+        warmup: bool,
+        _: u32,
+        engines: &[NpsEngineCycle],
+    ) -> PortFuture<'_, Result<(), ApplicationError>> {
+        if !warmup && let Ok(mut kept) = self.engines.lock() {
+            kept.extend_from_slice(engines);
+        }
         Box::pin(async { Ok(()) })
     }
 }

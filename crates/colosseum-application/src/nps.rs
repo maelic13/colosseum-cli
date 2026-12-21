@@ -13,12 +13,14 @@ use crate::{
     SearchObservation, SearchRequest,
 };
 
+mod loaded;
 mod run;
 mod schedule;
 mod summary;
 
+pub use loaded::{NpsEngineCycle, NpsEngineFigures, NpsLoad};
 pub use run::{CompareNps, NpsProgress, NpsRunOutcome, RunNps};
-pub use schedule::{NPS_SCHEDULE_VERSION, nps_pass_schedule};
+pub use schedule::{NPS_LOADED_SCHEDULE_VERSION, NPS_SCHEDULE_VERSION, nps_pass_schedule};
 pub use summary::{
     NpsArmCycle, NpsArmDivergence, NpsArmSummary, NpsBuildCycle, NpsBuildSummary, NpsContrast,
     NpsCycleRow, NpsDivergence, NpsEstimate, NpsExperimentReport, NpsInterval, NpsNodeCounts,
@@ -107,9 +109,12 @@ pub struct NpsExperimentDesign {
     /// search, so lazily built tables are not charged to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cold_init_depth: Option<u32>,
-    /// [`NPS_SCHEDULE_VERSION`] of the read.
+    /// [`NPS_SCHEDULE_VERSION`] of the read, or [`NPS_LOADED_SCHEDULE_VERSION`].
     #[serde(default = "schedule::default_version")]
     pub schedule: String,
+    /// Set when all engines search at once; see [`NpsLoad`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<NpsLoad>,
 }
 
 /// One search of a warm-up pass or measured cycle. All counts start at zero.
@@ -127,6 +132,9 @@ pub struct NpsScheduleEntry {
     /// arm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pair: Option<u32>,
+    /// The engine that runs it, in a loaded read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -184,6 +192,26 @@ pub enum NpsError {
     ColdInitOutsideCold,
     #[error("the read's schedule is {found}; this version runs {expected}")]
     ScheduleVersion { found: String, expected: String },
+    #[error("a loaded read runs in --state session")]
+    LoadedOutsideSession,
+    #[error("a loaded read needs an even number of engines, half for each arm, not {0}")]
+    LoadedEngines(usize),
+    #[error(
+        "a loaded read counts at least one and at most all {positions} positions, not {counted}"
+    )]
+    LoadedPositions { counted: usize, positions: usize },
+    #[error(
+        "arm {arm} holds {builds} builds, but only {places} engines: every build must run in every cycle"
+    )]
+    LoadedBuilds {
+        arm: String,
+        builds: usize,
+        places: usize,
+    },
+    #[error("a loaded read times one-thread engines; an option sets more than one thread")]
+    LoadedThreads,
+    #[error("the engines of a loaded read's cycle {0} have no CPU time")]
+    LoadedWithoutCpuTime(u32),
     #[error("scaling sweep requires a one-thread baseline and positive unique thread counts")]
     InvalidScalingThreads,
     #[error("scaling point for {threads} threads is not pinned to {threads} physical cores")]

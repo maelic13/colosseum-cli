@@ -94,6 +94,26 @@ pub fn install_process_tree_guard() -> Result<(), UciError> {
     install_process_tree_guard_platform()
 }
 
+/// Why [`EngineProcess::spawn_with`] gave no engine.
+#[derive(Debug)]
+pub enum SpawnError {
+    Process(UciError),
+    /// The caller's step before the start failed.
+    BeforeStart(String),
+}
+
+impl From<UciError> for SpawnError {
+    fn from(error: UciError) -> Self {
+        Self::Process(error)
+    }
+}
+
+impl From<std::io::Error> for SpawnError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Process(error.into())
+    }
+}
+
 pub struct EngineProcess {
     containment: ProcessContainment,
     child: Child,
@@ -132,6 +152,21 @@ pub struct EngineProcess {
 
 impl EngineProcess {
     pub async fn spawn(options: SpawnOptions) -> Result<Self, UciError> {
+        Self::spawn_with(options, |_| Ok(()))
+            .await
+            .map_err(|error| match error {
+                SpawnError::Process(error) => error,
+                SpawnError::BeforeStart(message) => UciError::Protocol(message),
+            })
+    }
+
+    /// Spawns the engine and calls `before_start` with its process identifier.
+    /// On Windows the engine has not run an instruction yet, so a CPU mask set
+    /// there holds from its start; elsewhere it already runs.
+    pub async fn spawn_with(
+        options: SpawnOptions,
+        before_start: impl FnOnce(u32) -> Result<(), String>,
+    ) -> Result<Self, SpawnError> {
         let mut std_cmd = std::process::Command::new(&options.path);
         std_cmd
             .args(&options.args)
@@ -183,6 +218,7 @@ impl EngineProcess {
 
         let mut child = command.spawn()?;
         let containment = ProcessContainment::attach(&child)?;
+        before_start(child.id().ok_or(UciError::Terminated)?).map_err(SpawnError::BeforeStart)?;
         #[cfg(windows)]
         containment.resume(&child)?;
         let stdin = spawn_pipe_writer(child.stdin.take().ok_or(UciError::Terminated)?)?;
@@ -534,6 +570,12 @@ impl EngineProcess {
                 return Ok(());
             }
         }
+    }
+
+    /// CPU time the process has used so far, where a search's can be read.
+    #[must_use]
+    pub fn cpu_time_ns(&self) -> Option<u64> {
+        self.process_sample().map(|sample| sample.cpu_ns)
     }
 
     fn process_sample(&self) -> Option<ProcessSample> {

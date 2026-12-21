@@ -168,6 +168,38 @@ fn a_ponderhit_search_has_no_overhead_against_a_clock_started_at_go_ponder() {
     });
 }
 
+/// A loaded read gives up waiting for an uncounted search and then stops it.
+#[test]
+fn a_search_given_up_on_can_still_be_stopped() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut options = SpawnOptions::new(env!("CARGO_BIN_EXE_colosseum-cli"));
+        options.args = vec!["__uci-stub".into()];
+        let mut engine = EngineProcess::spawn(options).await.unwrap();
+        engine.handshake(Duration::from_secs(5)).await.unwrap();
+        // The stub searches this until it is stopped.
+        let position = UciPosition::StartPos { moves: Vec::new() };
+        let limits = GoLimits::MoveTime(ms(10_000));
+        tokio::select! {
+            biased;
+            _ = engine.search(&position, &limits, Duration::from_secs(60), |_| {}) => {
+                panic!("the search ended by itself");
+            }
+            () = tokio::task::yield_now() => {}
+        }
+        let output = engine
+            .stop_search(Duration::from_secs(5), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(output.best_move, "e2e4");
+        engine.is_ready(Duration::from_secs(5)).await.unwrap();
+        let _ = engine.quit(Duration::from_secs(1)).await;
+    });
+}
+
 /// One game with engine A as White.
 fn run_game(run: &Path, a_arguments: &[String], extra: &[&str]) -> std::process::Output {
     let mut command = crate::cli_command();

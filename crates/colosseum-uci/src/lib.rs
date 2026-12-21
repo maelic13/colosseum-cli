@@ -11,13 +11,13 @@ pub mod score;
 pub mod session;
 pub mod timing;
 
-pub use cpu_time::ProcessSample;
+pub use cpu_time::{ProcessSample, cpu_time_support};
 pub use error::UciError;
 pub use parse::{InfoLine, parse_bestmove, parse_info_line, parse_option_line};
 pub use position::{GoLimits, UciPosition};
 pub use process::{
     EngineProcess, HandshakeInfo, MAX_PROTOCOL_LINE_BYTES, MAX_STDERR_LINE_BYTES, SearchOutput,
-    SpawnOptions, install_process_tree_guard, process_is_alive,
+    SpawnError, SpawnOptions, install_process_tree_guard, process_is_alive,
 };
 pub use score::Score;
 pub use session::{AffinityUciSessionFactory, ProcessAffinityFn, SpawnObserver, UciSessionFactory};

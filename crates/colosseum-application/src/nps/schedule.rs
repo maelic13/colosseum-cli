@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use colosseum_core::NamedRng;
 
+use super::loaded::{NpsLoad, seats, validate_load};
+use super::summary::sets_threads_above_one;
 use super::{
     NpsError, NpsExperimentDesign, NpsExperimentParticipant, NpsScheduleEntry, NpsStatePolicy,
 };
@@ -13,6 +15,8 @@ use super::{
 /// The schedule algorithm. A resume under another one is refused, so a run
 /// never mixes two.
 pub const NPS_SCHEDULE_VERSION: &str = "nps-rotation-v1";
+/// The same for a loaded read, whose engines all search at once.
+pub const NPS_LOADED_SCHEDULE_VERSION: &str = "nps-loaded-v1";
 
 pub(super) fn default_version() -> String {
     NPS_SCHEDULE_VERSION.to_owned()
@@ -49,11 +53,25 @@ pub(super) fn validate(
     if design.cold_init_depth.is_some() && design.state_policy != NpsStatePolicy::Cold {
         return Err(NpsError::ColdInitOutsideCold);
     }
-    if design.schedule != NPS_SCHEDULE_VERSION {
+    let expected = if design.loaded.is_some() {
+        NPS_LOADED_SCHEDULE_VERSION
+    } else {
+        NPS_SCHEDULE_VERSION
+    };
+    if design.schedule != expected {
         return Err(NpsError::ScheduleVersion {
             found: design.schedule.clone(),
-            expected: NPS_SCHEDULE_VERSION.to_owned(),
+            expected: expected.to_owned(),
         });
+    }
+    if let Some(load) = &design.loaded {
+        if design.state_policy != NpsStatePolicy::Session {
+            return Err(NpsError::LoadedOutsideSession);
+        }
+        if sets_threads_above_one(participants) {
+            return Err(NpsError::LoadedThreads);
+        }
+        validate_load(participants, design, load)?;
     }
     Ok(())
 }
@@ -69,6 +87,9 @@ pub fn nps_pass_schedule(
     cycle: u32,
 ) -> Result<Vec<NpsScheduleEntry>, NpsError> {
     validate(participants, design)?;
+    if let Some(load) = &design.loaded {
+        return loaded_schedule(participants, design, load, warmup, cycle);
+    }
     let arms = arms(participants)?;
     let stream = format!(
         "{NPS_SCHEDULE_VERSION}/{}-{cycle}",
@@ -120,11 +141,43 @@ pub fn nps_pass_schedule(
                     arm: participant.arm.clone(),
                     build: participant.build.clone(),
                     pair: paired.then_some(pair),
+                    engine: None,
                 });
             }
             if paired {
                 pair += 1;
             }
+        }
+    }
+    Ok(output)
+}
+
+/// The counted searches of a loaded cycle: every engine searches the first
+/// positions in file order. An entry's `order` counts by position, then engine.
+pub(super) fn loaded_schedule(
+    participants: &[NpsExperimentParticipant],
+    design: &NpsExperimentDesign,
+    load: &NpsLoad,
+    warmup: bool,
+    cycle: u32,
+) -> Result<Vec<NpsScheduleEntry>, NpsError> {
+    validate_load(participants, design, load)?;
+    let seats = seats(participants, load, cycle)?;
+    let mut output = Vec::new();
+    for position_index in 0..load.counted_positions {
+        for (engine, &participant_index) in seats.iter().enumerate() {
+            let participant = &participants[participant_index];
+            output.push(NpsScheduleEntry {
+                warmup,
+                cycle,
+                order: u32::try_from(output.len()).unwrap_or(u32::MAX),
+                position_index,
+                participant_index,
+                arm: participant.arm.clone(),
+                build: participant.build.clone(),
+                pair: None,
+                engine: Some(engine as u32),
+            });
         }
     }
     Ok(output)

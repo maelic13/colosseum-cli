@@ -9,7 +9,9 @@ use colosseum_application::{
 };
 use colosseum_core::{ParticipantId, UciOption};
 
-use crate::{EngineProcess, GoLimits, SearchOutput, SpawnOptions, UciError, UciPosition};
+use crate::{
+    EngineProcess, GoLimits, SearchOutput, SpawnError, SpawnOptions, UciError, UciPosition,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct UciSessionFactory;
@@ -87,30 +89,25 @@ fn open_session(
                 "logical CPU allocation requires a composed affinity adapter".into(),
             ));
         }
-        let process = EngineProcess::spawn(SpawnOptions {
+        let options = SpawnOptions {
             path: launch.executable,
             args: launch.arguments,
             working_dir: launch.working_directory,
             env: launch.environment,
+        };
+        let process = EngineProcess::spawn_with(options, |process_id| {
+            apply_affinity.map_or(Ok(()), |apply| apply(process_id, &launch.allocated_cpus))
         })
         .await
-        .map_err(|error| engine_error(id, error))?;
+        .map_err(|error| match error {
+            SpawnError::Process(error) => engine_error(id, error),
+            SpawnError::BeforeStart(message) => ApplicationError::InfrastructureFault {
+                operation: "process-affinity".into(),
+                message,
+            },
+        })?;
         if let Some(observer) = &observer {
             observer(&process, &launch.allocated_cpus);
-        }
-        if let Some(apply) = apply_affinity {
-            let process_id = process
-                .id()
-                .ok_or_else(|| ApplicationError::InfrastructureFault {
-                    operation: "process-affinity".into(),
-                    message: "spawned engine has no process identifier".into(),
-                })?;
-            apply(process_id, &launch.allocated_cpus).map_err(|message| {
-                ApplicationError::InfrastructureFault {
-                    operation: "process-affinity".into(),
-                    message,
-                }
-            })?;
         }
         Ok(Box::new(UciSession {
             id,
@@ -258,6 +255,10 @@ impl EngineSession for UciSession {
                 .await
                 .map_err(|error| engine_error(id, error))
         })
+    }
+
+    fn cpu_time_ns(&mut self) -> Option<u64> {
+        self.process.as_ref()?.cpu_time_ns()
     }
 }
 
