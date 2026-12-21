@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 37** (`I1`): Tests on the three platforms that have none. Waits for a run of the checks.
+**Now:** no step in the order of work.
 
 ## History — CLOSED
 
@@ -30,7 +30,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **34** End the engines when the CLI is killed on macOS — DONE 2026-12-21
 - [x] **35** The readings of macOS — DONE 2026-12-21
 - [x] **36** The readings of Windows Arm64 — DONE 2026-12-21
-- [ ] **37** Tests on the three platforms that have none — **I1**
+- [x] **37** Tests on the three platforms that have none — DONE 2026-12-21
 - [x] **38** `--placement auto` without a choice between core types — DONE 2026-12-21
 <!-- end of generated board -->
 

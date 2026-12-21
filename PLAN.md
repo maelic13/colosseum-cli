@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 37 | a run of the checks |
 
 ### History — CLOSED
 
@@ -1057,21 +1056,25 @@ it is, because Windows decides which real core a WSL process runs on.
   The host load stays on its 15.6 ms ticks there. With a constant rate it could
   become exact, as on x64, if the idle cycles of a CPU count at the same rate,
   which was not measured.
-- **37 Tests on the three platforms that have none — `I1`.** Linux Arm64,
+- **37 Tests on the three platforms that have none — `I1`, DONE 2026-12-21.**
+  Linux Arm64,
   Windows Arm64 and macOS Intel get an archive and a smoke test but no test
   run. **Exit:** the suite runs on all three in every pull request within the
   8 minutes of S6, or the cheapest useful form does, with its cost recorded.
 
-  **Written, not run.** `ci.yml` runs the debug suite on `ubuntu-24.04-arm`,
-  `windows-11-arm` and `macos-15-intel` too. From the last six runs, where the
-  existing test jobs took 51 to 165 s and the archives 97 to 562 s, the new
-  jobs should take about 80 s, 2 to 3 minutes and 2 to 4 minutes. They run
-  beside the others, and the Intel archive stays the slowest job. The
-  repository is public, so its runners cost nothing. The macOS Intel job is
-  also the only test on real Intel Mac hardware. Missing: a first run, by a
-  pull request or by hand (`gh workflow run ci.yml --ref platform-gaps`), and
-  its times. A pondering test that failed in 2 of 60 runs on a crowded host, on
-  `master` too, now gives the harness 50 ms to read the early answer.
+  **Done.** `ci.yml` runs the debug suite on `ubuntu-24.04-arm`,
+  `windows-11-arm` and `macos-15-intel` too, beside the other jobs. The
+  repository is public, so its runners cost nothing, and the macOS Intel job is
+  the only test on real Intel Mac hardware. In the two runs of pull request #25
+  the new jobs took 43 s to 1 min 11 s (Linux Arm64), 2 min 5 s to 2 min 53 s
+  (Windows Arm64) and 2 min 25 s to 3 min 35 s (macOS Intel), against 52 s to
+  1 min 46 s for the old test jobs; the whole CI workflow of the green run,
+  `ece7087`, took 4 min 14 s, and its slowest jobs remain the archives, up to
+  3 min 59 s. The first run's macOS Intel job failed on a test of step 38's that
+  planned CPUs given by hand on the real host, which macOS now refuses; the test
+  was fixed on a Mac (`c97099f`). A pondering test that failed in 2 of 60 runs
+  on a crowded host, on `master` too, gives the harness 50 ms to read the early
+  answer.
 
 - **38 `--placement auto` without a choice between core types — `R2`, then
   `I2`, DONE 2026-12-21.** The maintainer's decision of 2026-12-21, after the
