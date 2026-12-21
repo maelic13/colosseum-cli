@@ -5,8 +5,6 @@
 
 use std::process::Command;
 
-use serde_json::Value;
-
 fn cli() -> Command {
     crate::cli_command()
 }
@@ -157,7 +155,7 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
             1,
             "{command:?}: {stderr}"
         );
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             value["thread_warnings"],
             serde_json::json!([{"engine": "two", "threads": 2, "logical_cpus": 1}]),
@@ -186,7 +184,7 @@ fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{name}: {stderr}");
-        let record: Value =
+        let record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
         let kept = record["anomalies"]
             .as_array()
