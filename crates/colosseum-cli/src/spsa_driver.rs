@@ -927,6 +927,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: crate::match_runner::OpeningAssignment {

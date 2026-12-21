@@ -537,6 +537,7 @@ pub(crate) async fn run_tournament_command(
                     return ExitCode::from(3);
                 }
             };
+            report.pondering = results.pondering.clone();
             report.results.standings_csv =
                 standings_csv_with_speeds(&report.results.standings, &results.telemetry);
             if let Err(error) = observer.finish(&report) {

@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::composition::shared::{fault_allowance_text, fault_counts_text};
 use crate::composition::spsa::SpsaRailWarning;
+use crate::run_analysis::EnginePondering;
 use crate::{match_runner, spsa_driver};
 
 pub(crate) fn print_spsa_rail_warning(warning: &SpsaRailWarning) {
@@ -44,6 +45,10 @@ pub(crate) struct SpsaReport {
     pub(crate) engine_time_control: match_runner::ConfiguredTimeControl,
     pub(crate) adjudication: AdjudicationConfig,
     pub(crate) ponder: bool,
+    /// Each arm's pondering over the committed iterations; `None` without
+    /// `--ponder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) pondering: Option<Vec<EnginePondering>>,
     pub(crate) execution: match_runner::MatchExecutionPlan,
     pub(crate) master_seed: u64,
     pub(crate) master_seed_generated: bool,

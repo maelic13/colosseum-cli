@@ -408,6 +408,8 @@ gate that measures it.
 both perturbation arms, is off by default and is frozen into the resolved run
 identity. It is rejected with movetime, fixed nodes or fixed depth so
 opportunistic opponent-time search cannot change the nominal fixed work.
+The tune's `result.json` and `stats` give the [pondering](stats.md#pondering)
+of the plus arm as `engine A`'s and of the minus arm as `engine B`'s.
 
 Before any game, `spsa-schedule.json` is written, read back and checked against
 the schedule derived from the resolved configuration. It records the exact RNG

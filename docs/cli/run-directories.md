@@ -74,7 +74,14 @@ than that, `kernel_ns`, the most kernel-mode CPU one search cost the process
 (in whole scheduler ticks of about 15.6 ms), and `page_faults`, the most page
 faults it took in one search. For an engine that reports only at the end of each iteration,
 `overhead_ns` also holds its own search time since that report; `held_ns`
-depends on nothing the engine says. Its `phases`
+depends on nothing the engine says. In a game played with `--ponder` it also
+has `white_ponder` and `black_ponder`, each with `early_bestmoves`, how many of
+that side's ponder searches sent `bestmove` before `ponderhit` or `stop`;
+when there were any, `early_bestmove_plies`, the half-move each of them was
+for, counted from 1 with the book moves; and `ponderhit_gaps_ns`, for each of
+its `ponderhit`s in order the time from the write of its `go ponder` to its own
+write ([fixed matches](match.md)). A search that answered early has no gap. Its
+`phases`
 say where the game's wall time went, in nanoseconds: `startup_ns` (to the
 first search), `play_ns` (first search to the end of the last), `charged_ns`
 (both clocks), `uncharged_play_ns` (play less charged), its parts
@@ -111,16 +118,18 @@ torn or fails its checksum, the previous generation is used. If neither
 validates, resume fails rather than inventing state.
 
 **`run.log`** is an append-only JSON-lines stream of what a person wants to
-read: the progress blocks as printed, each fault with the game it ended, and
-the stop, resume and finish of the run. A clean stop is a `stopped` event with
+read: the progress blocks as printed, each fault with the game it ended, each
+game with an early bestmove as an `early-bestmove` event with both sides'
+counts, and the stop, resume and finish of the run. A clean stop is a `stopped` event with
 the units completed and the exit code; a resume is a `resumed` event with the
 units completed and still to play. It does not repeat games; the journal has
 them.
 
 When the run finishes, `result.json` holds the final structured report,
 `results.txt` the run's results as text — a two-engine run's paired Elo, nElo
-and pentanomial, each engine's games by colour, how the games ended, the faults and each engine's search, or a tournament's
-standings and pairs — which the console report names rather than prints, and
+and pentanomial, each engine's games by colour, how the games ended, the
+faults, each engine's pondering and its search, or a tournament's standings and
+pairs — which the console report names rather than prints, and
 `failed-games/` keeps a forensic of every abnormal game: the round-trip stamps
 of each side's last five searches — when `go` was written, when the first and
 last `info` arrived with the time the engine reported, when `bestmove` arrived

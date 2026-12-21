@@ -79,6 +79,9 @@ pub struct RunResults {
     pub terminations: Option<TerminationReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faults: Option<FaultReport>,
+    /// Each engine's pondering; `None` without `--ponder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tournament: Option<TournamentAnalysis>,
     /// Why the journal's analysis is missing, when it is.
@@ -181,13 +184,14 @@ pub fn run_results(root: &Path, names: Option<[&str; 2]>) -> RunResults {
         Some(Err(error)) => (None, Some(error)),
         None => (None, Some("the run has no journal".to_owned())),
     };
-    let (terminations, faults, tournament) = match analysis {
+    let (terminations, faults, pondering, tournament) = match analysis {
         Some(analysis) => (
             Some(analysis.terminations),
             Some(analysis.faults),
+            analysis.pondering,
             analysis.tournament,
         ),
-        None => (None, None, None),
+        None => (None, None, None, None),
     };
     RunResults {
         paired,
@@ -195,6 +199,7 @@ pub fn run_results(root: &Path, names: Option<[&str; 2]>) -> RunResults {
         telemetry,
         terminations,
         faults,
+        pondering,
         tournament,
         analysis_unavailable,
     }

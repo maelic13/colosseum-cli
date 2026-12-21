@@ -19,6 +19,7 @@ use crate::match_runner::{
     MatchGame, OpeningPolicyReport, PairGameSettings, Slots, SlotsEnded, play_pair, record_fault,
     run_on_slots,
 };
+use crate::run_analysis::EnginePondering;
 
 pub trait PairObserver: Send + Sync {
     fn official_pair(&self, pair: &CompletePair<MatchGame>) -> Result<(), String>;
@@ -78,6 +79,10 @@ pub struct SprtReport {
     pub openings: OpeningPolicyReport,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apply: Option<SprtApplyRecord>,
+    /// Each engine's pondering over the official sample; `None` without
+    /// `--ponder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
     pub schedule: PairScheduleReport,
 }
 
@@ -395,6 +400,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: crate::match_runner::OpeningAssignment {

@@ -84,6 +84,29 @@ kind, when it happened (`setup` when neither side searched, `play`
 otherwise) and how it was scored (`loss`, `draw`, `win` or `not scored`), and
 `time_losses` counts each engine's games lost on time, zeros included.
 
+## Pondering
+
+For a run directory played with `--ponder`, `pondering` gives per engine the
+`games` of the official sample that recorded it; `early_bestmoves`, the ponder
+searches that sent `bestmove` before `ponderhit` or `stop`; `ponderhits`, how
+many it was sent; and `ponderhit_gap_min_ns` and `ponderhit_gap_median_ns`, the
+smallest and the median time from the write of `go ponder` to the write of its
+`ponderhit`, in nanoseconds:
+
+```text
+pondering:
+  candidate: 0 early bestmoves in 400 games; 9120 ponderhits, gap from go ponder 0.052 ms smallest, 71.350 ms median
+  baseline: 12 early bestmoves in 400 games; 8874 ponderhits, gap from go ponder 0.049 ms smallest, 70.918 ms median
+```
+
+A search that had already answered early has no gap and is not among the
+`ponderhits`. The median of an even number of gaps is the mean of the middle
+two. An engine without a `ponderhit` has neither gap figure. Every gap is in
+`games.jsonl` as `ponderhit_gaps_ns`, to count or plot by any rule of your own.
+
+A run without `--ponder` has no such field. Games journalled by a version that
+did not record it are not in `games`.
+
 ## Prospective experiment planning
 
 Planning is engine-free and requires the statistical assumptions on the

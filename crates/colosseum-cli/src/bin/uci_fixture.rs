@@ -25,6 +25,15 @@ struct FixtureArgs {
     /// Scripted games, one per line as `START | MOVE MOVE …`, where START is a
     /// FEN or `startpos`. The fixture plays the script's next move.
     script: Option<std::path::PathBuf>,
+    /// The replies a scripted engine predicts, as a script of the same form:
+    /// after each move it names this script's next one. It then ponders until
+    /// `ponderhit` or `stop`.
+    hints: Option<std::path::PathBuf>,
+    /// Answer `go ponder` at once, then add a line to this file.
+    early_bestmove: Option<std::path::PathBuf>,
+    /// Make the n-th answer only when the file of `early_bestmove` has n lines,
+    /// so the opponent's early `bestmove` is out before this engine moves.
+    after_early_bestmove: Option<std::path::PathBuf>,
     /// The node count a scripted or legal-sequence search reports, whatever its
     /// `go` allowed; one by default.
     reported_nodes: Option<u64>,
@@ -73,6 +82,12 @@ fn arguments() -> FixtureArgs {
             parsed.pid_file = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--script=") {
             parsed.script = Some(value.into());
+        } else if let Some(value) = argument.strip_prefix("--hints=") {
+            parsed.hints = Some(value.into());
+        } else if let Some(value) = argument.strip_prefix("--early-bestmove=") {
+            parsed.early_bestmove = Some(value.into());
+        } else if let Some(value) = argument.strip_prefix("--after-early-bestmove=") {
+            parsed.after_early_bestmove = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--reported-nodes=") {
             parsed.reported_nodes = Some(value.parse().expect("--reported-nodes needs an integer"));
         } else if let Some(value) = argument.strip_prefix("--spin-ms=") {
@@ -149,6 +164,7 @@ fn main() -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     let mut searching = false;
+    let mut pondering = false;
     let mut position = String::from("position startpos");
     let mut command_log = match &arguments.log_commands {
         Some(path) => Some(
@@ -161,6 +177,10 @@ fn main() -> std::io::Result<()> {
     };
     let mut searches = 0_u64;
     let script = match &arguments.script {
+        Some(path) => read_script(path)?,
+        None => Vec::new(),
+    };
+    let hints = match &arguments.hints {
         Some(path) => read_script(path)?,
         None => Vec::new(),
     };
@@ -192,6 +212,36 @@ fn main() -> std::io::Result<()> {
                 writeln!(stdout, "bestmove e2e4")?;
                 searching = false;
             }
+            "stop" | "ponderhit" if pondering => {
+                pondering = false;
+                searches += 1;
+                write_scripted_bestmove(
+                    &mut stdout,
+                    &arguments,
+                    [&script, &hints],
+                    &position,
+                    searches,
+                )?;
+            }
+            _ if line.starts_with("go ponder ") => match &arguments.early_bestmove {
+                Some(path) => {
+                    searches += 1;
+                    write_scripted_bestmove(
+                        &mut stdout,
+                        &arguments,
+                        [&script, &hints],
+                        &position,
+                        searches,
+                    )?;
+                    stdout.flush()?;
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)?;
+                    file.write_all(b"early\n")?;
+                }
+                None => pondering = true,
+            },
             _ if line.starts_with("position ") => position = line.to_owned(),
             _ if line.starts_with("go ") && line.contains("movetime 10000") => {
                 searching = true;
@@ -225,8 +275,13 @@ fn main() -> std::io::Result<()> {
                 } else if arguments.no_info {
                     writeln!(stdout, "bestmove e2e4")?;
                 } else if arguments.script.is_some() {
-                    writeln!(stdout, "info depth 1 nodes {nodes} score cp 0")?;
-                    writeln!(stdout, "bestmove {}", scripted_move(&script, &position))?;
+                    write_scripted_bestmove(
+                        &mut stdout,
+                        &arguments,
+                        [&script, &hints],
+                        &position,
+                        searches,
+                    )?;
                 } else if arguments.legal_sequence {
                     write_legal_bestmove(
                         &mut stdout,
@@ -307,7 +362,37 @@ fn script_start(start: &str) -> String {
         .join(" ")
 }
 
-fn scripted_move(script: &[ScriptedGame], position: &str) -> String {
+/// The script's next move, and the hint after it if there are hints. `answers`
+/// counts this one, for the wait of `after_early_bestmove`.
+fn write_scripted_bestmove(
+    output: &mut impl Write,
+    arguments: &FixtureArgs,
+    [script, hints]: [&[ScriptedGame]; 2],
+    position: &str,
+    answers: u64,
+) -> std::io::Result<()> {
+    if let Some(path) = &arguments.after_early_bestmove {
+        while std::fs::read_to_string(path).map_or(0, |text| text.lines().count() as u64) < answers
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let nodes = arguments.reported_nodes.unwrap_or(1);
+    writeln!(output, "info depth 1 nodes {nodes} score cp 0")?;
+    let best = scripted_move(script, position, 0);
+    if arguments.hints.is_some() {
+        writeln!(
+            output,
+            "bestmove {best} ponder {}",
+            scripted_move(hints, position, 1)
+        )
+    } else {
+        writeln!(output, "bestmove {best}")
+    }
+}
+
+/// The scripted move `ahead` half-moves after the next one.
+fn scripted_move(script: &[ScriptedGame], position: &str, ahead: usize) -> String {
     let rest = position.strip_prefix("position ").unwrap_or(position);
     let (start, moves) = rest.split_once(" moves ").unwrap_or((rest, ""));
     let start = script_start(start.strip_prefix("fen ").unwrap_or(start));
@@ -315,6 +400,6 @@ fn scripted_move(script: &[ScriptedGame], position: &str) -> String {
     script
         .iter()
         .find(|(scripted, _)| *scripted == start)
-        .and_then(|(_, moves)| moves.get(played).cloned())
+        .and_then(|(_, moves)| moves.get(played + ahead).cloned())
         .unwrap_or_else(|| "0000".into())
 }

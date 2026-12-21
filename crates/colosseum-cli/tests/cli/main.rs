@@ -32,6 +32,7 @@ mod node_budget;
 mod nps;
 mod pgn_annotations;
 mod pgn_replay;
+mod pondering;
 mod progress;
 mod resume_preview;
 mod run_files;

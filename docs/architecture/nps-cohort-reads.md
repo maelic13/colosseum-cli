@@ -249,7 +249,8 @@ printed with each completed cycle's progress line.
 
 **Later requests, not step 16:** more than two arms with named contrasts; a
 loaded read of many engines at once timed by process CPU time; raised engine
-process priority.
+process priority. On 2026-12-21 both projects needed only the loaded read
+(PLAN step 25); the other two are closed.
 
 ## As built (2026-12-16)
 

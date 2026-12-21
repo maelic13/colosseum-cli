@@ -23,8 +23,8 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    begin_host_load, log_stop, note_thread_warnings, open_run, pairs_from_journal, publish_final,
-    record_run_results, settle, with_progress,
+    begin_host_load, journal_pondering, log_stop, note_thread_warnings, open_run,
+    pairs_from_journal, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
@@ -405,6 +405,14 @@ pub(crate) async fn run_sprt(
     match outcome {
         Ok(schedule) => {
             let status = schedule.status();
+            let names = Some(players.distinct_names());
+            let pondering = match journal_pondering(&writer, command.ponder, names).await {
+                Ok(pondering) => pondering,
+                Err(error) => {
+                    eprintln!("SPRT output failed: {error}");
+                    return ExitCode::from(3);
+                }
+            };
             let report = sprt_runner::SprtReport {
                 status,
                 design,
@@ -417,6 +425,7 @@ pub(crate) async fn run_sprt(
                 master_seed_generated,
                 openings: openings_report,
                 apply: apply_record,
+                pondering,
                 schedule,
             };
             if let Err(error) = observer.finish(&report) {

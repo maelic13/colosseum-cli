@@ -66,6 +66,24 @@ change the requested fixed work. The flag, resolved engine options and final
 report all record the condition; use the flag rather than forwarding `Ponder`
 as a generic per-engine option.
 
+UCI lets a pondering engine send its `bestmove` only after `ponderhit` or
+`stop`. One that arrives before either was sent is an *early bestmove*. The
+game goes on as usual: if the opponent plays the predicted move, the early move
+is played and no time is charged for it, and otherwise it is dropped. Every one
+is counted for its engine, also when the game ends while the engine ponders,
+and the count is in the game's journal line, `results.txt`, `result.json`,
+[`stats`](stats.md#pondering) and `run.log`. The journal line also names the
+half-move each was for, so you can find it in the game. An early move that is played costs
+its engine no clock time, so a run with a non-zero count is not a clean
+strength result.
+
+Every `ponderhit` also keeps its *gap*: the time from the write of its
+`go ponder` to its own write. It is short when the opponent answered at once,
+so that the engine's clock started a moment after it began to ponder. A ponder
+search that had already answered early has no gap. The journal line holds every
+gap, and the results give the number of `ponderhit`s of each engine with the
+smallest and the median gap.
+
 Clocked searches use the recorded `go-write-to-bestmove-arrival` model
 version 2. The charged interval begins as the `go` command is written and ends
 at the instant the complete `bestmove` line arrived on the engine's output

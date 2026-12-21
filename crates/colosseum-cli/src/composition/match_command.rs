@@ -15,8 +15,8 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableOutput, DurableSession, ResultsFailure, ResumeFacts, RunAggregate, announce_resume,
-    begin_host_load, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
-    settle, with_progress,
+    begin_host_load, journal_pondering, log_stop, note_thread_warnings, open_run, publish_final,
+    record_run_results, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, Z95, fault_allowance_text,
@@ -228,7 +228,15 @@ pub(crate) async fn run_match(
         publish_progress(block, &writer, &mut recorder);
     });
     match outcome {
-        Ok(report) => {
+        Ok(mut report) => {
+            let names = Some(players.distinct_names());
+            match journal_pondering(&writer, command.ponder, names).await {
+                Ok(pondering) => report.pondering = pondering,
+                Err(error) => {
+                    eprintln!("match output failed: {error}");
+                    return ExitCode::from(3);
+                }
+            }
             if let Err(error) = observer.finish(&report) {
                 eprintln!("match output failed: {error}");
                 return ExitCode::from(3);
@@ -654,6 +662,8 @@ mod tests {
                 black_charged_elapsed: None,
                 white_round_trip: None,
                 black_round_trip: None,
+                white_ponder: None,
+                black_ponder: None,
                 phases: None,
             },
             opening: match_runner::OpeningAssignment {

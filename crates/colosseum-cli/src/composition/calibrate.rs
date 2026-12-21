@@ -23,8 +23,9 @@ use crate::cancellation::Cancellation;
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
-    DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load, log_stop,
-    note_thread_warnings, open_run, publish_final, record_run_results, settle, with_progress,
+    DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load,
+    journal_pondering, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
+    settle, with_progress,
 };
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
@@ -288,7 +289,7 @@ pub(crate) async fn run_calibration(
     publish_final(&mut schedule, &final_block, |block| {
         publish_progress(block, &writer, &mut recorder);
     });
-    let fixed_match = match outcome {
+    let mut fixed_match = match outcome {
         Ok(report) => report,
         Err(error) => {
             eprintln!("calibration failed: {error}");
@@ -330,6 +331,14 @@ pub(crate) async fn run_calibration(
             (status, interval, unavailable, exit_code)
         }
     };
+    let names = Some(players.distinct_names());
+    match journal_pondering(&writer, prepared.ponder, names).await {
+        Ok(pondering) => fixed_match.pondering = pondering,
+        Err(error) => {
+            eprintln!("calibration output failed: {error}");
+            return ExitCode::from(3);
+        }
+    }
     let report = CalibrationReport {
         status,
         design: prepared.design,

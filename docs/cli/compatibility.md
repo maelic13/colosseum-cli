@@ -22,6 +22,8 @@ for games must support:
 Pondering is off by default. With `--ponder`, the engine must advertise and
 accept the standard `Ponder` option and correctly handle `go ponder`,
 `ponderhit` and `stop`. Ponder is available only for base/increment clocks.
+Each `bestmove` sent before `ponderhit` or `stop` is counted for its engine;
+see [fixed matches](match.md).
 
 The `engine check` command reports handshake, readiness, requested-option
 schema validation, option command plus readiness, bounded legal search, stop,

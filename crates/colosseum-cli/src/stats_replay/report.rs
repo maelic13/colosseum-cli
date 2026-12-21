@@ -67,6 +67,10 @@ pub struct StatsReplayReport {
     /// A run directory's faulted games and time losses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faults: Option<FaultReport>,
+    /// Each engine's pondering in a run directory's games; `None` without
+    /// `--ponder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tournament: Option<TournamentAnalysis>,
 }
@@ -236,6 +240,7 @@ pub(super) fn build_report(
         by_colour,
         terminations: None,
         faults: None,
+        pondering: None,
         tournament: None,
     }
 }

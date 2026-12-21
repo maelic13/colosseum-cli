@@ -85,6 +85,7 @@ pub fn replay(path: &Path, subject: Option<&str>) -> Result<StatsReplayReport, S
             Some(Ok(analysis)) => {
                 report.terminations = Some(analysis.terminations);
                 report.faults = Some(analysis.faults);
+                report.pondering = analysis.pondering;
                 report.tournament = analysis.tournament;
             }
             Some(Err(error)) => report

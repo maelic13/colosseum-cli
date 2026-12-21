@@ -242,6 +242,82 @@ pub fn faults(records: &[GameRecord], participants: &Participants) -> FaultRepor
     }
 }
 
+/// One engine's pondering over the official sample.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EnginePondering {
+    pub engine: String,
+    /// The games that recorded it. An engine that failed its setup did not
+    /// ponder, and neither did games journalled before this was recorded.
+    pub games: u32,
+    /// Ponder searches that sent `bestmove` before `ponderhit` or `stop`.
+    pub early_bestmoves: u32,
+    /// The `ponderhit`s sent. A search that had already answered got none.
+    pub ponderhits: u32,
+    /// The smallest and the median time from the write of `go ponder` to the
+    /// write of its `ponderhit`; absent without a `ponderhit`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ponderhit_gap_min_ns: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ponderhit_gap_median_ns: Option<u64>,
+}
+
+/// The middle value, or the mean of the two middle ones, rounded down.
+fn median(sorted: &[u64]) -> Option<u64> {
+    let upper = *sorted.get(sorted.len() / 2)?;
+    if sorted.len().is_multiple_of(2) {
+        Some(u64::midpoint(sorted[sorted.len() / 2 - 1], upper))
+    } else {
+        Some(upper)
+    }
+}
+
+/// Every engine's pondering, in report order. `None` when no game recorded
+/// any, as in a run without `--ponder`.
+#[must_use]
+pub fn pondering(
+    records: &[GameRecord],
+    participants: &Participants,
+) -> Option<Vec<EnginePondering>> {
+    let engines = participants
+        .order
+        .iter()
+        .map(|(key, name)| {
+            let (mut games, mut early_bestmoves) = (0, 0);
+            let mut gaps = Vec::new();
+            for record in records
+                .iter()
+                .filter(|record| record.sample.eq_ignore_ascii_case(OFFICIAL))
+            {
+                for (side, report) in [
+                    (&record.white, &record.clock.white_ponder),
+                    (&record.black, &record.clock.black_ponder),
+                ] {
+                    if let Some(report) = report
+                        && side.eq_ignore_ascii_case(key)
+                    {
+                        games += 1;
+                        early_bestmoves += report.early_bestmoves;
+                        gaps.extend_from_slice(&report.ponderhit_gaps_ns);
+                    }
+                }
+            }
+            gaps.sort_unstable();
+            EnginePondering {
+                engine: name.clone(),
+                games,
+                early_bestmoves,
+                ponderhits: gaps.len() as u32,
+                ponderhit_gap_min_ns: gaps.first().copied(),
+                ponderhit_gap_median_ns: median(&gaps),
+            }
+        })
+        .collect::<Vec<_>>();
+    engines
+        .iter()
+        .any(|engine| engine.games > 0)
+        .then_some(engines)
+}
+
 /// What rating a tournament again needs, from its resolved configuration.
 #[derive(Debug, Clone)]
 pub struct TournamentInputs {
@@ -555,6 +631,8 @@ pub struct DirectoryAnalysis {
     pub terminations: TerminationReport,
     pub faults: FaultReport,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub pondering: Option<Vec<EnginePondering>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tournament: Option<TournamentAnalysis>,
 }
 
@@ -572,6 +650,7 @@ pub fn analyse_directory(
             Ok(DirectoryAnalysis {
                 terminations: terminations(&records, &participants),
                 faults: faults(&records, &participants),
+                pondering: pondering(&records, &participants),
                 tournament: Some(tournament_analysis(&records, &inputs)),
             })
         }
@@ -581,6 +660,7 @@ pub fn analyse_directory(
             Ok(DirectoryAnalysis {
                 terminations: terminations(&records, &participants),
                 faults: faults(&records, &participants),
+                pondering: pondering(&records, &participants),
                 tournament: None,
             })
         }
@@ -591,7 +671,7 @@ pub fn analyse_directory(
 mod tests {
     use super::*;
     use colosseum_core::GameResult::{BlackWin, Draw, WhiteWin};
-    use colosseum_engine::{ChargedElapsedSummary, EngineFaultKind};
+    use colosseum_engine::{ChargedElapsedSummary, EngineFaultKind, PonderReport};
 
     use crate::run_writer::tests::record;
 
@@ -691,6 +771,55 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Each engine keeps its figures over both colours, and only official games
+    /// count. Games played without pondering report nothing.
+    #[test]
+    fn pondering_is_summed_for_each_engine_over_the_official_games() {
+        let pondered = |number: u32, white: &str, sides: [(u32, &[u64]); 2]| {
+            let mut game = played(number, white, Draw);
+            let [white, black] = sides.map(|(early_bestmoves, gaps)| {
+                Some(PonderReport {
+                    early_bestmoves,
+                    ponderhit_gaps_ns: gaps.to_vec(),
+                    ..PonderReport::default()
+                })
+            });
+            game.clock.white_ponder = white;
+            game.clock.black_ponder = black;
+            game
+        };
+        let mut uncounted = pondered(3, "a", [(9, &[1]), (9, &[1])]);
+        uncounted.sample = "post-terminal".into();
+        let games = [
+            pondered(1, "a", [(2, &[70, 30]), (0, &[])]),
+            pondered(2, "b", [(1, &[]), (4, &[90, 41])]),
+            uncounted,
+            played(4, "b", Draw),
+        ];
+        let report = pondering(&games, &names()).unwrap();
+        assert_eq!(
+            report
+                .iter()
+                .map(|engine| (engine.engine.as_str(), engine.games, engine.early_bestmoves))
+                .collect::<Vec<_>>(),
+            [("Alpha", 2, 6), ("Beta", 2, 1)]
+        );
+        let gaps = |engine: &EnginePondering| {
+            (
+                engine.ponderhits,
+                engine.ponderhit_gap_min_ns,
+                engine.ponderhit_gap_median_ns,
+            )
+        };
+        // 30, 41, 70, 90: the median lies between the middle two.
+        assert_eq!(gaps(&report[0]), (4, Some(30), Some(55)));
+        assert_eq!(gaps(&report[1]), (0, None, None));
+        let odd = pondered(1, "a", [(0, &[70, 30, 41]), (0, &[])]);
+        let report = pondering(&[odd], &names()).unwrap();
+        assert_eq!(gaps(&report[0]), (3, Some(30), Some(41)));
+        assert_eq!(pondering(&games[3..], &names()), None);
     }
 
     /// One encounter of four games is two colour pairs. A fault-scored game
