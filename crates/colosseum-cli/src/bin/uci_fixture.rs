@@ -221,7 +221,6 @@ fn main() -> std::io::Result<()> {
                     [&script, &hints],
                     &position,
                     searches,
-                    line == "stop",
                 )?;
             }
             _ if line.starts_with("go ponder ") => match &arguments.early_bestmove {
@@ -233,7 +232,6 @@ fn main() -> std::io::Result<()> {
                         [&script, &hints],
                         &position,
                         searches,
-                        false,
                     )?;
                     stdout.flush()?;
                     let mut file = std::fs::OpenOptions::new()
@@ -283,7 +281,6 @@ fn main() -> std::io::Result<()> {
                         [&script, &hints],
                         &position,
                         searches,
-                        false,
                     )?;
                 } else if arguments.legal_sequence {
                     write_legal_bestmove(
@@ -366,19 +363,15 @@ fn script_start(start: &str) -> String {
 }
 
 /// The script's next move, and the hint after it if there are hints. `answers`
-/// counts this one, for the wait of `after_early_bestmove`, which a stopped
-/// search skips.
+/// counts this one, for the wait of `after_early_bestmove`.
 fn write_scripted_bestmove(
     output: &mut impl Write,
     arguments: &FixtureArgs,
     [script, hints]: [&[ScriptedGame]; 2],
     position: &str,
     answers: u64,
-    stopped: bool,
 ) -> std::io::Result<()> {
-    if let Some(path) = &arguments.after_early_bestmove
-        && !stopped
-    {
+    if let Some(path) = &arguments.after_early_bestmove {
         while std::fs::read_to_string(path).map_or(0, |text| text.lines().count() as u64) < answers
         {
             std::thread::sleep(Duration::from_millis(1));

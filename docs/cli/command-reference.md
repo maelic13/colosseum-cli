@@ -258,9 +258,6 @@ Options:
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
 
-      --fault-early-bestmove
-          Score a `bestmove` sent while pondering, before `ponderhit` or `stop`, as a loss by a protocol fault, also when the game ended while the engine pondered. Without this flag it is only counted
-
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
@@ -524,9 +521,6 @@ Options:
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
 
-      --fault-early-bestmove
-          Score a `bestmove` sent while pondering, before `ponderhit` or `stop`, as a loss by a protocol fault, also when the game ended while the engine pondered. Without this flag it is only counted
-
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
@@ -740,9 +734,6 @@ Options:
 
       --ponder
           Let both perturbation arms think on the opponent's clock. Both then search at once, so each needs its own cores
-
-      --fault-early-bestmove
-          Score a `bestmove` sent while pondering, before `ponderhit` or `stop`, as a loss by a protocol fault, also when the game ended while the engine pondered. Without this flag it is only counted
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault or an option set that changes by name) or starts fresh ones for every game (`per-game`)
@@ -1348,9 +1339,6 @@ Options:
 
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
-
-      --fault-early-bestmove
-          Score a `bestmove` sent while pondering, before `ponderhit` or `stop`, as a loss by a protocol fault, also when the game ended while the engine pondered. Without this flag it is only counted
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
@@ -2291,9 +2279,6 @@ Options:
 
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
-
-      --fault-early-bestmove
-          Score a `bestmove` sent while pondering, before `ponderhit` or `stop`, as a loss by a protocol fault, also when the game ended while the engine pondered. Without this flag it is only counted
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its engine processes from game to game (`per-slot`, restarting one after a fault or when the slot's next game needs a different engine) or starts fresh ones for every game (`per-game`)

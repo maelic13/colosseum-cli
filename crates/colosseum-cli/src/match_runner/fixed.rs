@@ -25,8 +25,6 @@ pub struct FixedMatchReport {
     pub engine_b_time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub fault_early_bestmove: bool,
     /// Each engine's pondering over the counted games; `None` without
     /// `--ponder`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,7 +47,6 @@ pub struct FixedMatchRequest {
     pub engine_b_time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
-    pub fault_early_bestmove: bool,
     pub engine_processes: EngineProcesses,
     pub fault_policy: FaultPolicy,
     pub execution: MatchExecutionPlan,
@@ -177,7 +174,6 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
         engine_b_time_control,
         adjudication,
         ponder,
-        fault_early_bestmove,
         engine_processes,
         fault_policy,
         execution,
@@ -220,7 +216,6 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
         engine_b_time_control,
         adjudication,
         ponder,
-        fault_early_bestmove,
         pondering: None,
         fault_policy,
         faults: MatchFaultCounts::default(),
@@ -276,7 +271,6 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
                 time_control_b: engine_b_time_control,
                 adjudication,
                 ponder,
-                fault_early_bestmove,
                 opening,
                 opening_assignment,
             })

@@ -21,8 +21,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   before `ponderhit` or `stop` breaks the UCI protocol, and nothing said so.
   Runs with `--ponder` now count it per engine in `games.jsonl`,
   `results.txt`, `result.json` and `stats`, and log it in `run.log`. Games are
-  played and scored as before. The new `--fault-early-bestmove` makes it a
-  loss by a `protocol` fault instead.
+  played and scored as before, so an early move that is played still costs no
+  clock time, and a run with a non-zero count is not a clean strength result.
   See [docs/cli/match.md](docs/cli/match.md)
 - **How soon each `ponderhit` came after its `go ponder`.** When the opponent
   answers at once, the engine's clock starts a moment after it began to

@@ -42,7 +42,6 @@ async fn setup_failure_writes_incident() {
         time_control_label: "movetime/20ms".into(),
         adjudication: AdjudicationConfig::default(),
         ponder: false,
-        fault_early_bestmove: false,
         white_time_margin: Duration::from_secs(2),
         black_time_margin: Duration::from_secs(2),
         // The pipes close at once, so this only bounds a hang.

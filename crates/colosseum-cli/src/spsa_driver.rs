@@ -1145,7 +1145,6 @@ mod tests {
                 engine_b_time_control: ConfiguredTimeControl::default(),
                 adjudication: colosseum_core::AdjudicationConfig::default(),
                 ponder: false,
-                fault_early_bestmove: false,
                 openings: resolve_openings(None, 0, 0, false, 7).unwrap(),
                 synthetic_games: true,
                 engines: None,

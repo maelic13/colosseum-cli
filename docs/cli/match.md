@@ -72,7 +72,9 @@ game goes on as usual: if the opponent plays the predicted move, the early move
 is played and no time is charged for it, and otherwise it is dropped. Every one
 is counted for its engine, also when the game ends while the engine ponders,
 and the count is in the game's journal line, `results.txt`, `result.json`,
-[`stats`](stats.md#pondering) and `run.log`.
+[`stats`](stats.md#pondering) and `run.log`. An early move that is played costs
+its engine no clock time, so a run with a non-zero count is not a clean
+strength result.
 
 Every `ponderhit` also keeps its *gap*: the time from the write of its
 `go ponder` to its own write. It is short when the opponent answered at once,
@@ -80,13 +82,6 @@ so that the engine's clock started a moment after it began to ponder. A ponder
 search that had already answered early has no gap. The journal line holds every
 gap, and the results give the number of `ponderhit`s of each engine with the
 smallest and the median gap.
-
-`--fault-early-bestmove` makes it an engine fault of kind `protocol` instead:
-the engine loses the game at its first early bestmove, and `failed-games/`
-keeps the forensic. If the game ended while that engine was still pondering,
-the fault replaces the result, unless the game had already ended on another
-fault. The flag needs `--ponder` and is part of the run's configuration, so a
-run started without it does not resume with it.
 
 Clocked searches use the recorded `go-write-to-bestmove-arrival` model
 version 2. The charged interval begins as the `go` command is written and ends

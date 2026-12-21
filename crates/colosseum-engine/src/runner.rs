@@ -160,9 +160,6 @@ pub struct GameSpec {
     pub adjudication: AdjudicationConfig,
     /// Engines think on the opponent's time (`go ponder`, `ponderhit`, `stop`).
     pub ponder: bool,
-    /// A `bestmove` sent while pondering, before `ponderhit` or `stop`, loses
-    /// the game as a protocol fault. Otherwise it is only counted.
-    pub fault_early_bestmove: bool,
     pub white_time_margin: Duration,
     pub black_time_margin: Duration,
     pub handshake_timeout: Duration,
@@ -841,9 +838,6 @@ async fn play(
         }
         if engine.take_early_bestmove() {
             pondering[color_idx(mover)].early_bestmoves += 1;
-            if spec.fault_early_bestmove {
-                break Outcome::early_bestmove(mover);
-            }
         }
 
         if let Ok(mut lg) = live.lock() {
@@ -927,9 +921,6 @@ async fn play(
 
         if engine.take_early_bestmove() {
             pondering[color_idx(mover)].early_bestmoves += 1;
-            if spec.fault_early_bestmove {
-                break Outcome::early_bestmove(mover);
-            }
         }
 
         let output = match search {
@@ -1136,20 +1127,8 @@ async fn play(
 
     let play_end = std::time::Instant::now();
 
-    let mut outcome = outcome;
-    // An engine still pondering when the game ended may have answered before
-    // that. The fault came first, so it replaces the result, but not another
-    // fault.
-    if spec.fault_early_bestmove && outcome.fault.is_none() {
-        for (side, engine) in [(Color::White, &mut white), (Color::Black, &mut black)] {
-            if ponder_pred[color_idx(side)].is_some() && engine.ponder_answered() {
-                outcome = Outcome::early_bestmove(side);
-                break;
-            }
-        }
-    }
-
     // Write the incident report while the engines' transcripts are still there.
+    let mut outcome = outcome;
     if matches!(
         outcome.termination,
         Termination::TimeForfeit | Termination::EngineCrash | Termination::IllegalMove
@@ -1526,17 +1505,6 @@ impl Outcome {
                 message,
             }),
         }
-    }
-
-    /// The loss of an engine that answered a ponder search before it was told
-    /// to end it.
-    fn early_bestmove(side: Color) -> Self {
-        Self::engine_loss(
-            side,
-            Termination::EngineCrash,
-            EngineFaultKind::Protocol,
-            Some("bestmove sent while pondering, before ponderhit or stop".into()),
-        )
     }
 
     fn infrastructure(operation: impl Into<String>, message: impl Into<String>) -> Self {

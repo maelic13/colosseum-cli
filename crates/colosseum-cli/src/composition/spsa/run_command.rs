@@ -23,7 +23,7 @@ use crate::composition::durable::{
 };
 use crate::composition::shared::{
     MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, preview_run_directory,
-    print_json, print_output, resolve_time_control, validate_ponder, with_early_bestmove_fault,
+    print_json, print_output, resolve_time_control, validate_ponder,
 };
 use crate::composition::spsa::{
     DurableSpsaOutput, SPSA_RESULT_SCHEMA_VERSION, SpsaCentreTracker, SpsaCommand, SpsaReport,
@@ -270,7 +270,7 @@ pub(crate) async fn run_spsa_command(
         }
     };
     recorder.write_through(writer.clone());
-    if let Err(error) = recorder.set_workflow(with_early_bestmove_fault(json!({
+    if let Err(error) = recorder.set_workflow(json!({
         "kind": "spsa",
         "progress": {"every": conditions.progress_every, "unit": "iterations", "min_secs": conditions.progress_min_secs},
         "stop_after_iteration": command.stop_after_iteration,
@@ -292,7 +292,7 @@ pub(crate) async fn run_spsa_command(
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
         "fault_policy": fault_policy
-    }), conditions.fault_early_bestmove)) {
+    })) {
         eprintln!("run record failed: {error}");
         return ExitCode::from(3);
     }
@@ -346,7 +346,6 @@ pub(crate) async fn run_spsa_command(
             engine_b_time_control: engine_time_control,
             adjudication,
             ponder: conditions.ponder,
-            fault_early_bestmove: conditions.fault_early_bestmove,
             openings: openings.clone(),
             synthetic_games: conditions.synthetic_games,
             engines: kept_engines.clone(),
@@ -485,7 +484,6 @@ pub(crate) async fn run_spsa_command(
         engine_time_control,
         adjudication,
         ponder: conditions.ponder,
-        fault_early_bestmove: conditions.fault_early_bestmove,
         pondering,
         execution,
         master_seed,
@@ -744,7 +742,7 @@ pub(super) fn prepare_spsa(
         conditions.max_engine_faults,
         conditions.max_time_losses,
     );
-    let requested = json!({
+    let mut requested = json!({
         "command": "spsa",
         "engine": &engine,
         "engine_sha256": "computed-and-checked-before-live-launch",
@@ -766,7 +764,6 @@ pub(super) fn prepare_spsa(
         "openings": openings.report(),
         "fault_policy": fault_policy,
     });
-    let mut requested = with_early_bestmove_fault(requested, conditions.fault_early_bestmove);
     // Written only when given, so a run without a game budget keeps its
     // configuration hash.
     if let Some(total_games) = command.total_games {

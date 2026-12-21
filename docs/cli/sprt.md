@@ -51,7 +51,6 @@ cannot alter the official LLR or verdict.
 
 This includes the explicit `--ponder` condition for clock-based tests. It is
 off by default and becomes part of the resolved SPRT identity and run record.
-`--fault-early-bestmove` works as in [`match`](match.md) too.
 
 The final report always names the model, hypotheses, alpha/beta, exact Wald
 bounds, finite cap, official pentanomial vector, fault counts and the game at

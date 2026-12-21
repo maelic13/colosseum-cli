@@ -45,8 +45,6 @@ pub(crate) struct SpsaReport {
     pub(crate) engine_time_control: match_runner::ConfiguredTimeControl,
     pub(crate) adjudication: AdjudicationConfig,
     pub(crate) ponder: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) fault_early_bestmove: bool,
     /// Each arm's pondering over the committed iterations; `None` without
     /// `--ponder`.
     #[serde(skip_serializing_if = "Option::is_none")]

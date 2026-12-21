@@ -715,15 +715,20 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   and an `early-bestmove` event per game in `run.log`. Early is decided by the
   reader thread's stamp of the line against the moment before the command is
   sent, whether or not the harness had read the line; play, charge and score
-  stay as they were. The flag is `--fault-early-bestmove`; it needs `--ponder`
-  and enters the resolved configuration only when set, so no earlier hash
-  changes. An early `bestmove` of an engine still pondering when the game ends
-  counts too, and with the flag it replaces a result that is not itself a
-  fault. Tests: a hit and a miss, each with the line read, unread and arriving
-  after the command (`process.rs`); on the fixture engine one game with all
-  three cases, with kept and with fresh engines, and the flag on each
-  (`tests/cli/pondering.rs`); the flag in the configuration of all five
-  commands. Each fails with its behaviour broken. No golden file changed.
+  stay as they were. An early `bestmove` of an engine still pondering when the
+  game ends counts too. Tests: a hit and a miss, each with the line read,
+  unread and arriving after the command (`process.rs`); on the fixture engine
+  one game with all three cases, with kept and with fresh engines
+  (`tests/cli/pondering.rs`). Each fails with its behaviour broken. No golden
+  file changed.
+
+  **The flag was withdrawn on 2026-12-21**, before any release, by the
+  maintainer's decision after Rarog's and Basilisk's sessions both asked for
+  the count alone. Neither would use it: Basilisk ponders only in short
+  protocol checks and Rarog not at all, and the count fails such a check. A
+  loss would score a protocol error as strength, and a wrapper that voids a run
+  on any engine fault would lose a gauntlet to one early `bestmove`. That part
+  of the exit criterion no longer applies.
 - **29 How soon a ponderhit came after `go ponder` — `I1`, DONE
   2026-12-21.** Basilisk's request P2 in the 0.6.0 adoption (2026-12-17): its
   BAS-C10 time forfeit came when the opponent answered at once, so `ponderhit`

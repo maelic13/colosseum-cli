@@ -1,6 +1,6 @@
 //! What a run with `--ponder` records about its ponder searches: a `bestmove`
-//! sent before `ponderhit` or `stop`, what the flag makes of it, and how soon
-//! each `ponderhit` followed its `go ponder`.
+//! sent before `ponderhit` or `stop`, and how soon each `ponderhit` followed its
+//! `go ponder`.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -112,48 +112,6 @@ fn early_bestmoves_are_counted_on_a_hit_on_a_miss_and_at_the_end_of_the_game() {
         assert_eq!(
             (&event["game"], &event["white_early_bestmoves"]),
             (&json!(1), &json!(3))
-        );
-    }
-}
-
-/// The first early `bestmove` loses the game, whichever way its ponder search
-/// ends.
-#[test]
-fn the_flag_makes_an_early_bestmove_a_protocol_fault() {
-    let root = tempfile::tempdir().unwrap();
-    let miss = HINTS.replacen("e7e5", "d7d5", 1);
-    for (name, hints, max_moves) in [
-        ("hit", HINTS, "3"),
-        ("miss", &miss, "3"),
-        ("end", HINTS, "1"),
-    ] {
-        let (run, _) = play(
-            root.path(),
-            name,
-            hints,
-            &["--max-moves", max_moves, "--fault-early-bestmove"],
-        );
-        let game = journalled(&run);
-        assert_eq!(game["result"], "BlackWin", "{name}");
-        assert_eq!(game["scorable"], true, "{name}");
-        assert_eq!(game["fault"]["cause"], "engine", "{name}");
-        assert_eq!(game["fault"]["side"], "white", "{name}");
-        assert_eq!(game["fault"]["kind"], "protocol", "{name}");
-        assert_eq!(game["clock"]["white_ponder"]["early_bestmoves"], 1);
-        let forensics = std::fs::read_dir(run.join("failed-games"))
-            .unwrap()
-            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(forensics.len(), 1, "{name}");
-        assert!(
-            forensics[0].contains("detail:      bestmove sent while pondering")
-                && forensics[0].contains("< bestmove g1f3"),
-            "{name}: {}",
-            forensics[0]
-        );
-        assert_eq!(
-            read_json(&run.join("resolved-config.json"))["fault_early_bestmove"],
-            true
         );
     }
 }

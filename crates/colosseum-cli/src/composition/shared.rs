@@ -104,11 +104,6 @@ pub(crate) struct MatchConditions {
     /// Both engines then search at once, so each needs its own cores.
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
-    /// Score a `bestmove` sent while pondering, before `ponderhit` or `stop`,
-    /// as a loss by a protocol fault, also when the game ended while the engine
-    /// pondered. Without this flag it is only counted.
-    #[arg(long, requires = "ponder")]
-    pub(crate) fault_early_bestmove: bool,
 
     /// Whether a slot keeps its two engine processes from game to game
     /// (`per-slot`, restarting one after a fault) or starts fresh ones for
@@ -672,15 +667,6 @@ pub(crate) fn validate_ponder(
         );
     }
     Ok(())
-}
-
-/// Adds `--fault-early-bestmove` to a configuration when it is set. Without it
-/// the configuration keeps the hash it had before the flag existed.
-pub(crate) fn with_early_bestmove_fault(mut configuration: Value, fault: bool) -> Value {
-    if fault {
-        configuration["fault_early_bestmove"] = Value::Bool(true);
-    }
-    configuration
 }
 
 pub(crate) fn configure_ponder(engine: &mut EngineLaunchSpec, ponder: bool) -> Result<(), String> {

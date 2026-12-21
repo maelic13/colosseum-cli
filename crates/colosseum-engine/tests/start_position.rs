@@ -36,7 +36,6 @@ fn game(round: u32, fen: &str) -> GameSpec {
         time_control_label: "movetime/20ms".into(),
         adjudication: AdjudicationConfig::default(),
         ponder: false,
-        fault_early_bestmove: false,
         white_time_margin: Duration::from_secs(2),
         black_time_margin: Duration::from_secs(2),
         handshake_timeout: Duration::from_secs(5),

@@ -21,7 +21,7 @@ use crate::composition::durable::{
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, Z95, fault_allowance_text,
     fault_counts_text, forfeit_allowance, preview_run_directory, print_json, print_output,
-    publish_progress, with_early_bestmove_fault, with_header_tags,
+    publish_progress, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::match_runner::FaultPolicy;
@@ -127,24 +127,21 @@ pub(crate) async fn run_match(
         .iter()
         .filter_map(match_runner::MatchGame::from_journal)
         .collect::<Vec<_>>();
-    let workflow = with_early_bestmove_fault(
-        json!({
-            "kind": "match",
-            "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
-            "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
-            "engine_a_time_control": engine_a_time_control,
-            "engine_b_time_control": engine_b_time_control,
-            "adjudication": adjudication,
-            "ponder": command.ponder,
-            "engine_processes": command.engine_processes,
-            "fault_policy": fault_policy,
-            "execution": execution,
-            "master_seed": master_seed,
-            "master_seed_generated": master_seed_generated,
-            "openings": openings.report(),
-        }),
-        command.fault_early_bestmove,
-    );
+    let workflow = json!({
+        "kind": "match",
+        "progress": {"every": progress_every, "unit": "games", "min_secs": progress_min_secs},
+        "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
+        "engine_a_time_control": engine_a_time_control,
+        "engine_b_time_control": engine_b_time_control,
+        "adjudication": adjudication,
+        "ponder": command.ponder,
+        "engine_processes": command.engine_processes,
+        "fault_policy": fault_policy,
+        "execution": execution,
+        "master_seed": master_seed,
+        "master_seed_generated": master_seed_generated,
+        "openings": openings.report(),
+    });
     let session = match opened.start("match", "match", workflow).await {
         Ok(session) => session,
         Err(failure) => return failure.exit(),
@@ -178,7 +175,6 @@ pub(crate) async fn run_match(
         engine_b_time_control,
         adjudication,
         ponder: command.ponder,
-        fault_early_bestmove: command.fault_early_bestmove,
         engine_processes: command.engine_processes,
         fault_policy,
         execution,
@@ -599,25 +595,22 @@ fn prepare_match(
     let resolved = resolve_config(
         built_in_defaults(),
         None,
-        with_early_bestmove_fault(
-            json!({
-                "command": "match",
-                "games": games,
-                "engine_a": &engine_a,
-                "engine_b": &engine_b,
-                "engine_a_time_control": engine_a_time_control,
-                "engine_b_time_control": engine_b_time_control,
-                "adjudication": adjudication,
-                "ponder": command.ponder,
-                "engine_processes": command.engine_processes,
-                "fault_policy": fault_policy,
-                "execution": execution,
-                "master_seed": master_seed,
-                "master_seed_generated": master_seed_generated,
-                "openings": openings.report(),
-            }),
-            command.fault_early_bestmove,
-        ),
+        json!({
+            "command": "match",
+            "games": games,
+            "engine_a": &engine_a,
+            "engine_b": &engine_b,
+            "engine_a_time_control": engine_a_time_control,
+            "engine_b_time_control": engine_b_time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "fault_policy": fault_policy,
+            "execution": execution,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
         &[],
         &current_directory,
         &paired_path_pointers(command.book.is_some()),

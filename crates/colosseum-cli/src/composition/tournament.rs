@@ -25,7 +25,7 @@ use crate::composition::durable::{
 use crate::composition::shared::{
     BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
     parse_indexed_values, preview_run_directory, print_json, print_output, publish_progress,
-    resolve_time_control, validate_ponder, with_early_bestmove_fault, with_header_tags,
+    resolve_time_control, validate_ponder, with_header_tags,
 };
 use crate::composition::stats::print_results_file;
 use crate::progress::{ProgressBlock, ProgressSchedule, ProgressUnit};
@@ -142,11 +142,6 @@ pub(crate) struct TournamentRunCommand {
     /// Both engines then search at once, so each needs its own cores.
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
-    /// Score a `bestmove` sent while pondering, before `ponderhit` or `stop`,
-    /// as a loss by a protocol fault, also when the game ended while the engine
-    /// pondered. Without this flag it is only counted.
-    #[arg(long, requires = "ponder")]
-    pub(crate) fault_early_bestmove: bool,
     /// Whether a slot keeps its engine processes from game to game
     /// (`per-slot`, restarting one after a fault or when the slot's next game
     /// needs a different engine) or starts fresh ones for every game
@@ -419,25 +414,22 @@ pub(crate) async fn run_tournament_command(
             }
         }
     }
-    let workflow = with_early_bestmove_fault(
-        json!({
-            "kind": "tournament",
-            "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
-            "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
-            "format": plan.design.format,
-            "games_scheduled": plan.schedule.len(),
-            "anchor": anchor,
-            "fixed_ratings": &fixed_ratings,
-            "ponder": command.ponder,
-            "engine_processes": command.engine_processes,
-            "fault_policy": {
-                "mode": if command.max_engine_faults.is_some() { "explicit-limit" } else { "default-allowance" },
-                "max_engine_faults": max_engine_faults,
-            },
-            "artifacts": ["checkpoint.json", "games.pgn", "standings.csv", "crosstable.csv", "result.json", "results.txt"],
-        }),
-        command.fault_early_bestmove,
-    );
+    let workflow = json!({
+        "kind": "tournament",
+        "progress": {"every": command.progress_every, "unit": "games", "min_secs": command.progress_min_secs},
+        "pgn_annotation_writer": colosseum_engine::pgn::PGN_ANNOTATION_WRITER,
+        "format": plan.design.format,
+        "games_scheduled": plan.schedule.len(),
+        "anchor": anchor,
+        "fixed_ratings": &fixed_ratings,
+        "ponder": command.ponder,
+        "engine_processes": command.engine_processes,
+        "fault_policy": {
+            "mode": if command.max_engine_faults.is_some() { "explicit-limit" } else { "default-allowance" },
+            "max_engine_faults": max_engine_faults,
+        },
+        "artifacts": ["checkpoint.json", "games.pgn", "standings.csv", "crosstable.csv", "result.json", "results.txt"],
+    });
     let session = match opened.start("tournament", "tournament", workflow).await {
         Ok(session) => session,
         Err(failure) => return failure.exit(),
@@ -484,7 +476,6 @@ pub(crate) async fn run_tournament_command(
         time_control,
         adjudication,
         ponder: command.ponder,
-        fault_early_bestmove: command.fault_early_bestmove,
         engine_processes: command.engine_processes,
         execution,
         master_seed,
@@ -824,24 +815,21 @@ fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTourname
     let resolved = resolve_config(
         built_in_defaults(),
         None,
-        with_early_bestmove_fault(
-            json!({
-                "command": "tournament",
-                "plan": &plan,
-                "anchor": anchor,
-                "fixed_ratings": &fixed_ratings,
-                "time_control": time_control,
-                "adjudication": adjudication,
-                "ponder": command.ponder,
-                "engine_processes": command.engine_processes,
-                "execution": &execution,
-                "max_engine_faults": max_engine_faults,
-                "master_seed": master_seed,
-                "master_seed_generated": master_seed_generated,
-                "openings": openings.report(),
-            }),
-            command.fault_early_bestmove,
-        ),
+        json!({
+            "command": "tournament",
+            "plan": &plan,
+            "anchor": anchor,
+            "fixed_ratings": &fixed_ratings,
+            "time_control": time_control,
+            "adjudication": adjudication,
+            "ponder": command.ponder,
+            "engine_processes": command.engine_processes,
+            "execution": &execution,
+            "max_engine_faults": max_engine_faults,
+            "master_seed": master_seed,
+            "master_seed_generated": master_seed_generated,
+            "openings": openings.report(),
+        }),
         &[],
         &current_directory,
         &path_pointers,
