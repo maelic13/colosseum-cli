@@ -1,149 +1,54 @@
 //! Counters of an engine process: CPU time, kernel time and page faults. A
 //! search charged for more wall time than the CPU time it used was held off its
-//! processors, or waited inside the system. Windows sums thread cycles
-//! (`QueryProcessCycleTime`), as `GetProcessTimes` moves in 15.6 ms steps and
-//! cannot resolve one search; it gives only the kernel share. Only x86-64
-//! Windows is supported; elsewhere there are no readings.
+//! processors, or waited inside the system. Each platform supplies a source and
+//! a `ProcessCpu`; one without a clock fine enough for a search has neither.
+
+#[cfg(target_os = "linux")]
+#[path = "cpu_time/linux.rs"]
+mod platform;
+#[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
+#[path = "cpu_time/unsupported.rs"]
+mod platform;
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "cpu_time/windows.rs"]
+mod platform;
+
+pub(crate) use platform::ProcessCpu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessSample {
-    /// User and kernel CPU time in nanoseconds, exact to the cycle.
+    /// User and kernel CPU time in nanoseconds, exact enough for one search.
     pub cpu_ns: u64,
-    /// Kernel CPU time in nanoseconds, in steps of about 15.6 ms.
+    /// Kernel CPU time in nanoseconds, in steps of the system's clock tick.
     pub kernel_ns: u64,
     /// Soft and hard faults.
     pub page_faults: u64,
 }
 
-/// Whether a search's CPU time can be read here, or why not.
-pub fn cpu_time_support() -> Result<(), String> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if cycles_per_second().is_some() {
-        return Ok(());
-    }
-    Err("an engine's CPU time is read from its process's cycles, which needs x86-64 Windows".into())
+/// Where a process's CPU time comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuTimeSource {
+    WindowsProcessCycles,
+    LinuxProcessCpuClock,
 }
 
-pub(crate) struct ProcessCpu {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    handle: windows_sys::Win32::Foundation::HANDLE,
-}
-
-// SAFETY: a read-only process handle, used by one owner at a time and closed
-// once by Drop.
-#[cfg(all(windows, target_arch = "x86_64"))]
-unsafe impl Send for ProcessCpu {}
-
-impl ProcessCpu {
-    /// `None` where cycles cannot be read or the process cannot be opened.
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    pub(crate) fn open(process_id: u32) -> Option<Self> {
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
-        };
-        cycles_per_second()?;
-        // SAFETY: a plain query-access open; the handle is checked.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
-                0,
-                process_id,
-            )
-        };
-        (!handle.is_null()).then_some(Self { handle })
-    }
-
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    pub(crate) fn open(_process_id: u32) -> Option<Self> {
-        None
-    }
-
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    pub(crate) fn sample(&self) -> Option<ProcessSample> {
-        use windows_sys::Win32::Foundation::FILETIME;
-        use windows_sys::Win32::System::ProcessStatus::{
-            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
-        };
-        use windows_sys::Win32::System::Threading::GetProcessTimes;
-        use windows_sys::Win32::System::WindowsProgramming::QueryProcessCycleTime;
-        let mut cycles = 0_u64;
-        // SAFETY: the handle is open with query access; `cycles` is live.
-        if unsafe { QueryProcessCycleTime(self.handle, &mut cycles) } == 0 {
-            return None;
-        }
-        let mut times = [FILETIME::default(); 4];
-        let [created, exited, kernel, user] = &mut times;
-        // SAFETY: four live FILETIME out-pointers and an open handle.
-        if unsafe { GetProcessTimes(self.handle, created, exited, kernel, user) } == 0 {
-            return None;
-        }
-        let kernel_100ns =
-            u64::from(times[2].dwHighDateTime) << 32 | u64::from(times[2].dwLowDateTime);
-        // SAFETY: zeroed plain-data counters sized for the call.
-        let mut memory: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-        memory.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        // SAFETY: the handle has query and VM-read access; `memory` is live and
-        // its size is given.
-        if unsafe { K32GetProcessMemoryInfo(self.handle, &mut memory, memory.cb) } == 0 {
-            return None;
-        }
-        let rate = cycles_per_second()?;
-        Some(ProcessSample {
-            cpu_ns: (cycles as f64 / rate * 1e9) as u64,
-            kernel_ns: kernel_100ns.saturating_mul(100),
-            page_faults: u64::from(memory.PageFaultCount),
-        })
-    }
-
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    pub(crate) fn sample(&self) -> Option<ProcessSample> {
-        None
-    }
-}
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-impl Drop for ProcessCpu {
-    fn drop(&mut self) {
-        // SAFETY: the handle was opened by `open` and is closed once.
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.handle);
+impl CpuTimeSource {
+    /// The interface's name, for reports.
+    #[must_use]
+    pub fn mechanism(self) -> &'static str {
+        match self {
+            Self::WindowsProcessCycles => "QueryProcessCycleTime",
+            Self::LinuxProcessCpuClock => "clock_getcpuclockid",
         }
     }
 }
 
-/// Rate of the time-stamp counter, the unit of Windows thread cycles, measured
-/// once against the monotonic clock over 20 ms. Each end is the tightest of
-/// several pairs of readings, so an interrupted one cannot shift the rate: the
-/// error stays below one part in 100,000.
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn cycles_per_second() -> Option<f64> {
-    static RATE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-    *RATE.get_or_init(|| {
-        use std::time::{Duration, Instant};
-        // SAFETY: `_rdtsc` has no preconditions on x86_64.
-        let read = || unsafe { core::arch::x86_64::_rdtsc() };
-        let end = || {
-            (0..50)
-                .map(|_| {
-                    let (before, at, after) = (read(), Instant::now(), read());
-                    (after.wrapping_sub(before), at, before)
-                })
-                .min_by_key(|(width, ..)| *width)
-        };
-        let (first_width, start, first) = end()?;
-        while start.elapsed() < Duration::from_millis(20) {
-            std::hint::spin_loop();
-        }
-        let (last_width, stop, last) = end()?;
-        // Each instant lies in the middle of its pair.
-        let ticks =
-            last.wrapping_sub(first) as f64 + (last_width as f64 - first_width as f64) / 2.0;
-        let rate = ticks / stop.duration_since(start).as_secs_f64();
-        (rate.is_finite() && rate > 1e8).then_some(rate)
-    })
+/// How a search's CPU time is read here, or why it cannot be.
+pub fn cpu_time_support() -> Result<CpuTimeSource, String> {
+    platform::source()
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
 mod tests {
     use super::*;
 
@@ -176,20 +81,108 @@ mod tests {
         assert!(latest > before);
     }
 
+    /// A process that waits for input uses next to nothing while this one works.
+    #[cfg(unix)]
+    #[test]
+    fn another_process_is_read_by_its_own_counter() {
+        let mut idle = std::process::Command::new("cat")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let other = ProcessCpu::open(idle.id()).expect("a child opens");
+        let own = ProcessCpu::open(std::process::id()).expect("own process opens");
+        let before = own.sample().unwrap().cpu_ns;
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while own.sample().unwrap().cpu_ns < before + 50_000_000 {
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the counter never moved"
+            );
+            std::hint::spin_loop();
+        }
+        let used = other.sample().unwrap().cpu_ns;
+        drop(idle.stdin.take());
+        idle.wait().unwrap();
+        assert!(used < 50_000_000, "an idle process used {used} ns");
+    }
+
     #[test]
     fn touching_fresh_memory_is_counted_in_page_faults() {
         let own = ProcessCpu::open(std::process::id()).expect("own process opens");
+        let mut pages = FreshPages::new(4_096);
         let before = own.sample().unwrap().page_faults;
-        // 4,096 fresh pages, each touched once: a demand-zero fault each.
-        let mut pages = vec![0_u8; 16 << 20];
-        for page in pages.chunks_mut(4096) {
-            page[0] = 1;
-        }
-        std::hint::black_box(&pages);
+        pages.touch();
         let faults = own.sample().unwrap().page_faults - before;
         assert!(
             faults >= 2_000,
             "touching 4,096 fresh pages faulted {faults} times"
         );
+    }
+
+    /// Memory the system has not backed yet: a fault for each page touched.
+    #[cfg(windows)]
+    struct FreshPages(Vec<u8>);
+
+    #[cfg(windows)]
+    impl FreshPages {
+        fn new(pages: usize) -> Self {
+            Self(vec![0; pages * 4096])
+        }
+
+        fn touch(&mut self) {
+            for page in self.0.chunks_mut(4096) {
+                page[0] = 1;
+            }
+            std::hint::black_box(&self.0);
+        }
+    }
+
+    /// Mapped without huge pages, of which one fault would back hundreds.
+    #[cfg(unix)]
+    struct FreshPages {
+        start: *mut u8,
+        pages: usize,
+        size: usize,
+    }
+
+    #[cfg(unix)]
+    impl FreshPages {
+        fn new(pages: usize) -> Self {
+            // SAFETY: a private anonymous mapping, unmapped once by Drop.
+            unsafe {
+                let size = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE)).unwrap();
+                let start = libc::mmap(
+                    std::ptr::null_mut(),
+                    pages * size,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                );
+                assert_ne!(start, libc::MAP_FAILED);
+                #[cfg(target_os = "linux")]
+                libc::madvise(start, pages * size, libc::MADV_NOHUGEPAGE);
+                Self {
+                    start: start.cast(),
+                    pages,
+                    size,
+                }
+            }
+        }
+
+        fn touch(&mut self) {
+            for page in 0..self.pages {
+                // SAFETY: inside the mapping, which is writable.
+                unsafe { self.start.add(page * self.size).write_volatile(1) };
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for FreshPages {
+        fn drop(&mut self) {
+            // SAFETY: the mapping made by `new`.
+            unsafe { libc::munmap(self.start.cast(), self.pages * self.size) };
+        }
     }
 }

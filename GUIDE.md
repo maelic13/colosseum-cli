@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 31** (`I2`): CPU time of an engine on Linux.
+**Now: 32** (`R2`, then `I2`): Which cores are fast.
 
 ## History — CLOSED
 
@@ -24,7 +24,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **28** A bestmove sent while pondering — DONE 2026-12-21
 - [x] **29** How soon a ponderhit came after `go ponder` — DONE 2026-12-21
 - [x] **30** Pin an engine before its first instruction on Linux — DONE 2026-12-21
-- [ ] **31** CPU time of an engine on Linux — **I2**
+- [x] **31** CPU time of an engine on Linux — DONE 2026-12-21
 - [ ] **32** Which cores are fast — **R2, then I2**
 - [ ] **33** Loaded and scaling reads without pinning — **R2, then I2**
 - [ ] **34** End the engines when the CLI is killed on macOS — **I2**

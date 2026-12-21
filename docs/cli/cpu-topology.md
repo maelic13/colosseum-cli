@@ -4,8 +4,8 @@ Run `colosseum-cli capabilities` to inspect this machine without launching an
 engine or creating a run directory. Add `--json` for one stable machine-readable
 document containing the build (`build`: version, commit and whether its
 sources differed from it), the topology, current-process restrictions, core class,
-NUMA and last-level cache metadata, affinity mechanism, limitations and
-unavailable reasons. Because this
+NUMA and last-level cache metadata, affinity mechanism, the clock that reads an
+engine's CPU time (`engine_cpu_time`), limitations and unavailable reasons. Because this
 is a read-only probe, `--dry-run` is rejected as meaningless.
 
 Colosseum obtains physical-core and simultaneous-multithreading relationships

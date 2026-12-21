@@ -157,7 +157,7 @@ impl SearchTiming {
         Some(signed_ns(charged) - i64::try_from(consumed).ok()?)
     }
 
-    /// Kernel CPU time over the search, in steps of about 15.6 ms: enough to
+    /// Kernel CPU time over the search, in steps of 10 or 15.6 ms: enough to
     /// find a burst of tens of milliseconds.
     #[must_use]
     pub fn kernel_ns(&self) -> Option<u64> {

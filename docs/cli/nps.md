@@ -158,8 +158,9 @@ colosseum-cli nps D:\pool\a1.exe --a-build D:\pool\a2.exe `
   --option Hash=64 --warmup 0 --cycles 6 --dir reads\prefetch
 ```
 
-It needs x86-64 Windows, `--state session` and one thread per engine, and
-refuses anything else before an engine starts. `--dir`, resuming, extending,
+It needs x86-64 Windows or Linux, `--state session` and one thread per engine,
+and refuses anything else before an engine starts; `capabilities` names the
+CPU clock of the host, or why there is none. `--dir`, resuming, extending,
 `status`, host load and per-arm options work as in any other read.
 
 - **Cores.** `--cores` must cover exactly N physical cores, and each engine is
@@ -180,7 +181,12 @@ refuses anything else before an engine starts. `--dir`, resuming, extending,
 - **The clock** is the CPU time of each engine's process, read just before its
   first counted `go` and just after its last counted `bestmove`. Waiting for
   memory counts as CPU time, but time off the processor does not, so being
-  interrupted does not lower an engine's rate.
+  interrupted does not lower an engine's rate. Windows counts the process's
+  cycles, Linux keeps a CPU clock for each process, and both resolve a single
+  search. In a virtual machine, WSL included, the outer system decides which
+  real core an engine runs on and may correct the clocks as it goes, so CPU
+  time can exceed wall time there. Such a read shows that the setup works, and
+  is no measurement of speed.
 - **A quiet host still matters.** Work on the idle sibling of an engine's CPU
   slows that engine without taking CPU time from it. It shows as one core that
   is slow in every cycle, whichever build it runs, in `engines`. The exchange

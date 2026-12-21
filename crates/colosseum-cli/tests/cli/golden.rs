@@ -161,7 +161,7 @@ const VOLATILE_KEYS: &[&str] = &[
 ];
 
 /// Keys that are present only sometimes: a speed, if a move took measurable
-/// time; the engine process's own figures, on x86-64 Windows only; searches
+/// time; the engine process's own figures, where the platform has them; searches
 /// held up by a busy host; a game's host load, if a sampling interval closed
 /// during it; the build's commit.
 const OPTIONAL_KEYS: &[&str] = &[

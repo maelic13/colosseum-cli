@@ -595,9 +595,8 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 31 | — |
 | 32 | — |
-| 33 | 31 |
+| 33 | — |
 | 34 | a Mac |
 | 35 | 33, a Mac |
 | 36 | 33, a Windows Arm64 PC |
@@ -842,13 +841,25 @@ it is, because Windows decides which real core a WSL process runs on.
   WSL: a shell that prints its own mask first shows the requested CPU, and a
   refused mask is reported by the later step (`process.rs`). Each fails with
   its behaviour broken.
-- **31 CPU time of an engine on Linux — `I2`.** `held_ns`, `kernel_ns` and
+- **31 CPU time of an engine on Linux — `I2`, DONE 2026-12-21.** `held_ns`, `kernel_ns` and
   `page_faults` of a search, and with them `nps --loaded`, exist on Windows
   x64 only. Linux gives the CPU time by the process's CPU clock, which
   [`cpus-kept-busy.md`](docs/architecture/cpus-kept-busy.md) found right for
   short searches, and the other two in `/proc/<pid>/stat`. **Exit:** the
   loaded read's tests and the counters' tests pass in WSL as on Windows, and
   the documents name each platform's source and resolution.
+
+  **Done.** `cpu_time.rs` names the platform's source and each platform has a
+  file of its own under `cpu_time/`; a platform adds one and nothing else
+  changes. The Windows x64 code moved there unchanged. The refusal and
+  `capabilities` (`engine_cpu_time`) give the same reason. Tests, on Windows
+  and in WSL: the counters move with work and with touched pages; a game's
+  journal holds the three figures exactly where the clock exists, and an engine
+  that sleeps is held; the loaded read stops, resumes and recomputes, and its
+  refusals. The kernel fields are read past a process name with brackets. A
+  loaded read's CPU time may exceed its wall time by half in the test on
+  Linux, because WSL slows its wall clock to correct it. What a real Linux
+  host reads is not measured yet.
 - **32 Which cores are fast — `R2`, then `I2`.** `capabilities` reports the
   core classes with the cores of each: on Linux also from the kernel's lists
   of an Intel hybrid's core types, since `cpu_capacity` is missing on older

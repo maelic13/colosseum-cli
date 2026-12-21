@@ -85,8 +85,8 @@ pub(crate) struct NpsCommand {
     pub(crate) cold_init_depth: Option<u32>,
     /// Loaded read: this many one-thread engines search at once, half of them
     /// for each arm, each pinned to a physical core of its own from --cores and
-    /// timed by its process's CPU time. Needs --state session and x86-64
-    /// Windows.
+    /// timed by its process's CPU time. Needs --state session, and x86-64
+    /// Windows or Linux.
     #[arg(long, value_name = "ENGINES", requires = "cores", value_parser = clap::value_parser!(u32).range(2..))]
     pub(crate) loaded: Option<u32>,
     /// In a loaded read, how many positions count, from the first. An engine

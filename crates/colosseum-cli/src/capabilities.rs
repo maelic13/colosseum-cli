@@ -1,4 +1,5 @@
-//! Read-only probe of the host's CPUs: topology, allowed set, class, affinity.
+//! Read-only probe of the host's CPUs: topology, allowed set, class, affinity,
+//! and whether an engine's CPU time can be read.
 
 use std::collections::BTreeSet;
 
@@ -55,6 +56,13 @@ pub struct CapabilitiesReport {
     pub allowed_cpus: Probe<AllowedCpuSet>,
     pub core_characteristics: Probe<CpuCharacteristics>,
     pub hard_affinity: AffinityCapability,
+    pub engine_cpu_time: Probe<EngineCpuTime>,
+}
+
+/// The clock behind `held_ns` and a loaded speed read.
+#[derive(Debug, Serialize)]
+pub struct EngineCpuTime {
+    pub mechanism: &'static str,
 }
 
 #[must_use]
@@ -90,6 +98,12 @@ pub fn probe() -> CapabilitiesReport {
         allowed_cpus,
         core_characteristics,
         hard_affinity: affinity_capability(),
+        engine_cpu_time: match colosseum_uci::cpu_time_support() {
+            Ok(source) => Probe::available(EngineCpuTime {
+                mechanism: source.mechanism(),
+            }),
+            Err(reason) => Probe::unavailable(reason),
+        },
     }
 }
 
@@ -172,6 +186,13 @@ pub fn render_text(report: &CapabilitiesReport) -> String {
     if let Some(reason) = &report.hard_affinity.reason {
         line(format!("affinity reason: {reason}"));
     }
+    line(match &report.engine_cpu_time.value {
+        Some(time) => format!("engine CPU time: {}", time.mechanism),
+        None => format!(
+            "engine CPU time: unavailable - {}",
+            reason_of(&report.engine_cpu_time.reason)
+        ),
+    });
     out
 }
 
@@ -235,13 +256,14 @@ mod tests {
     use super::*;
 
     /// The headings printed on every host.
-    const HEADINGS: [&str; 7] = [
+    const HEADINGS: [&str; 8] = [
         "platform:",
         "topology:",
         "allowed logical CPUs:",
         "core class / NUMA:",
         "last-level cache domains:",
         "hard affinity:",
+        "engine CPU time:",
         "build: colosseum-cli ",
     ];
 
@@ -264,6 +286,7 @@ mod tests {
             allowed_cpus: Probe::unavailable("no logical CPU identities"),
             core_characteristics: Probe::unavailable("logical CPU identities are unavailable"),
             hard_affinity: colosseum_engine::affinity_capability(),
+            engine_cpu_time: Probe::unavailable("no CPU clock"),
         }
     }
 

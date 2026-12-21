@@ -38,8 +38,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   process's CPU time. The arms exchange cores every cycle, `--count-positions`
   says how many positions count, and an engine that is done keeps searching
   until the last one is. Everything else works as in other reads, `--dir`
-  included. It needs x86-64 Windows and `--state session`.
+  included. It needs x86-64 Windows or Linux, and `--state session`.
   See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
+
+- **On Linux, how long an engine was kept off its processors.** `games.jsonl`
+  and the report of a lost game give `held_ns`, `kernel_ns` and `page_faults`
+  of each side's searches there too, as on x86-64 Windows. `capabilities` says
+  which clock reads an engine's CPU time, or why there is none.
+  See [docs/cli/run-directories.md](docs/cli/run-directories.md)
 
 ### Changed
 - **An `nps` engine with `--cores` is pinned before it starts** on Windows
