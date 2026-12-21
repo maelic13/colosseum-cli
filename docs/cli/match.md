@@ -72,7 +72,8 @@ game goes on as usual: if the opponent plays the predicted move, the early move
 is played and no time is charged for it, and otherwise it is dropped. Every one
 is counted for its engine, also when the game ends while the engine ponders,
 and the count is in the game's journal line, `results.txt`, `result.json`,
-[`stats`](stats.md#pondering) and `run.log`. An early move that is played costs
+[`stats`](stats.md#pondering) and `run.log`. The journal line also names the
+half-move each was for, so you can find it in the game. An early move that is played costs
 its engine no clock time, so a run with a non-zero count is not a clean
 strength result.
 

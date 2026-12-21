@@ -783,6 +783,7 @@ mod tests {
                 Some(PonderReport {
                     early_bestmoves,
                     ponderhit_gaps_ns: gaps.to_vec(),
+                    ..PonderReport::default()
                 })
             });
             game.clock.white_ponder = white;

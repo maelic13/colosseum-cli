@@ -237,11 +237,23 @@ pub struct PonderReport {
     /// `ponderhit`, `stop`, or `quit` after the game.
     #[serde(default)]
     pub early_bestmoves: u32,
+    /// The half-move each of those searches was for, counted from one with the
+    /// book moves, whether or not it was then played.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub early_bestmove_plies: Vec<u32>,
     /// For each `ponderhit` in the order sent, the time from the write of its
     /// `go ponder` to its own. One for each ponder search that was hit and had
     /// not answered early.
     #[serde(default)]
     pub ponderhit_gaps_ns: Vec<u64>,
+}
+
+impl PonderReport {
+    fn early_bestmove(&mut self, ply: usize) {
+        self.early_bestmoves += 1;
+        self.early_bestmove_plies
+            .push(u32::try_from(ply).unwrap_or(u32::MAX));
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -837,7 +849,7 @@ async fn play(
             );
         }
         if engine.take_early_bestmove() {
-            pondering[color_idx(mover)].early_bestmoves += 1;
+            pondering[color_idx(mover)].early_bestmove(san_moves.len() + 1);
         }
 
         if let Ok(mut lg) = live.lock() {
@@ -920,7 +932,7 @@ async fn play(
         }
 
         if engine.take_early_bestmove() {
-            pondering[color_idx(mover)].early_bestmoves += 1;
+            pondering[color_idx(mover)].early_bestmove(san_moves.len() + 1);
         }
 
         let output = match search {
@@ -1186,8 +1198,12 @@ async fn play(
         )
     );
     let exited = std::time::Instant::now();
-    for (side, early) in pondering.iter_mut().zip([white_early, black_early]) {
-        side.early_bestmoves += u32::from(early);
+    for (side, early) in [(Color::White, white_early), (Color::Black, black_early)] {
+        if early {
+            // A side not to move ponders for the half-move after the opponent's.
+            let ahead = if pos.turn() == side { 1 } else { 2 };
+            pondering[color_idx(side)].early_bestmove(san_moves.len() + ahead);
+        }
     }
 
     let stats = GameStats {

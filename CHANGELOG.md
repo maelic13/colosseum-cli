@@ -20,7 +20,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A `bestmove` sent while pondering is counted.** An engine that answers
   before `ponderhit` or `stop` breaks the UCI protocol, and nothing said so.
   Runs with `--ponder` now count it per engine in `games.jsonl`,
-  `results.txt`, `result.json` and `stats`, and log it in `run.log`. Games are
+  `results.txt`, `result.json` and `stats`, and log it in `run.log`;
+  `games.jsonl` also names the half-move of each. Games are
   played and scored as before, so an early move that is played still costs no
   clock time, and a run with a non-zero count is not a clean strength result.
   See [docs/cli/match.md](docs/cli/match.md)

@@ -716,9 +716,12 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   reader thread's stamp of the line against the moment before the command is
   sent, whether or not the harness had read the line; play, charge and score
   stay as they were. An early `bestmove` of an engine still pondering when the
-  game ends counts too. Tests: a hit and a miss, each with the line read,
+  game ends counts too. The journal also has `early_bestmove_plies`, the
+  half-move each ponder search was for, which Basilisk's session wished for in
+  place of a forensic. Tests: a hit and a miss, each with the line read,
   unread and arriving after the command (`process.rs`); on the fixture engine
-  one game with all three cases, with kept and with fresh engines
+  one game with all three cases, with kept and with fresh engines, and one
+  that ends on the opponent's illegal move, with the half-moves of each
   (`tests/cli/pondering.rs`). Each fails with its behaviour broken. No golden
   file changed.
 

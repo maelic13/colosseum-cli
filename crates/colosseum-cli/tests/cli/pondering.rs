@@ -19,10 +19,10 @@ fn read_json(path: &Path) -> Value {
 
 /// One game of `Early`, which answers `go ponder` at once, against `Waits`,
 /// which ponders until told to stop and moves only after the early answer.
-fn play(root: &Path, name: &str, hints: &str, extra: &[&str]) -> (PathBuf, Output) {
+fn play(root: &Path, name: &str, script: &str, extra: &[&str]) -> (PathBuf, Output) {
     let file = |kind: &str| root.join(format!("{name}-{kind}"));
-    std::fs::write(file("script"), SCRIPT).unwrap();
-    std::fs::write(file("hints"), hints).unwrap();
+    std::fs::write(file("script"), script).unwrap();
+    std::fs::write(file("hints"), HINTS).unwrap();
     let engine = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
     let mut command = crate::cli_command();
     command
@@ -61,11 +61,15 @@ fn early_bestmoves_are_counted_on_a_hit_on_a_miss_and_at_the_end_of_the_game() {
         let (run, output) = play(
             root.path(),
             processes,
-            HINTS,
+            SCRIPT,
             &["--max-moves", "3", "--engine-processes", processes],
         );
         let game = journalled(&run);
         assert_eq!(game["clock"]["white_ponder"]["early_bestmoves"], 3);
+        assert_eq!(
+            game["clock"]["white_ponder"]["early_bestmove_plies"],
+            json!([3, 5, 7])
+        );
         assert_eq!(game["clock"]["black_ponder"]["early_bestmoves"], 0);
         assert_eq!(game["termination"], "MaxMoves");
         assert_eq!(game.get("fault"), None);
@@ -114,6 +118,19 @@ fn early_bestmoves_are_counted_on_a_hit_on_a_miss_and_at_the_end_of_the_game() {
             (&json!(1), &json!(3))
         );
     }
+}
+
+/// Black's first move is illegal while White ponders for the third half-move.
+#[test]
+fn an_early_bestmove_is_placed_at_its_own_half_move_when_the_opponent_never_moved() {
+    let root = tempfile::tempdir().unwrap();
+    let (run, _) = play(root.path(), "illegal", "startpos | e2e4\n", &[]);
+    let game = journalled(&run);
+    assert_eq!(game["fault"]["kind"], "illegal-move");
+    assert_eq!(
+        game["clock"]["white_ponder"]["early_bestmove_plies"],
+        json!([3])
+    );
 }
 
 /// Two games in which both engines answer at once. Each predicts every reply
