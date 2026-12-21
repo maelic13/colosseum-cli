@@ -696,6 +696,17 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   12, whose siblings carried its work, ran 7.9% and 3.7% slow in every cycle.
   With each core cancelled over its 21 complete exchanges the difference is
   +0.04% ± 0.21%.
+
+  *Against Basilisk's reader, 2026-12-21,* on one pair of pools, large pages
+  off against on, four builds an arm, with Welch intervals. The maintainer ran
+  both readers twice: +2.77% [+2.47, +3.07] against the CLI's +2.72% [+2.22,
+  +3.22], then +2.55% [+2.21, +2.89] against +2.69% [+2.04, +3.35]. A third
+  CLI read gave +2.81% [+2.24, +3.38]. No search differed. Both runs were void
+  by the rule agreed before them, which allowed no cycle of the CLI's more than
+  1% off its median: Windows started its idle maintenance during the CLI's
+  half, just under four minutes after the start. Basilisk's own rule absorbs
+  two such cycles an arm, and neither run had more. The maintainer accepted
+  the check as passed, knowing this.
 - **26 Engine processes at a raised priority — `R2`, REJECTED 2026-12-21.**
   Basilisk's request C3c. Neither project has a reading that shows priority
   changes a result. Reads pin their engines and record the outside load.

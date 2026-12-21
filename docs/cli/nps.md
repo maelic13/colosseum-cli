@@ -185,6 +185,10 @@ refuses anything else before an engine starts. `--dir`, resuming, extending,
   slows that engine without taking CPU time from it. It shows as one core that
   is slow in every cycle, whichever build it runs, in `engines`. The exchange
   keeps such a core from favouring an arm, but it widens the intervals.
+- **Windows starts its own maintenance** when nobody has used the PC for about
+  four minutes, a virus scan included. A read that runs longer unattended can
+  lose a cycle to it: its deviation and its host load both rise. The medians
+  absorb one or two such cycles of six.
 
 Each build's rate in a cycle is the requested nodes of its engines over their
 summed CPU time. Build medians, arm levels, the intervals and the cycle
