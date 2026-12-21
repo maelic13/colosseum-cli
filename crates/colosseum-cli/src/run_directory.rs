@@ -1,4 +1,4 @@
-//! Self-contained, recoverable CLI run-directory storage.
+//! The run directory: configuration, log, checkpoints, and resume or restart.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -17,9 +17,8 @@ use crate::digest::hex;
 use crate::run_record::{RunRecord, RunStatus};
 
 static UNIQUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-/// Version 2 holds aggregates and the journal position they cover, where
-/// version 1 held every game; a version 1 checkpoint is refused rather than
-/// read as something it is not.
+/// Checkpoint layout: aggregates and the journal position they cover. An older
+/// layout is refused.
 const CHECKPOINT_SCHEMA_VERSION: u64 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +43,7 @@ pub struct RunDirectory {
 }
 
 impl RunDirectory {
-    /// Create a collision-safe directory beneath `./colosseum-runs`.
+    /// Create a uniquely named directory under `./colosseum-runs`.
     pub fn create_unique(
         invocation_directory: &Path,
         command: &str,
@@ -80,8 +79,8 @@ impl RunDirectory {
         Err(RunDirectoryError::UniqueNameExhausted(runs))
     }
 
-    /// Open an explicit directory. Existing state resumes unless `restart` is
-    /// selected, in which case the complete old directory is archived first.
+    /// Open a chosen directory and resume what it holds. With `restart`, the
+    /// whole old directory is archived first and a new run starts.
     pub fn open_explicit(
         root: &Path,
         config: &ResolvedConfig,
@@ -134,11 +133,10 @@ impl RunDirectory {
         })
     }
 
-    /// What [`Self::open_explicit`] would do with `root`, read without
-    /// writing anything: start a run there, resume it, archive it for a
-    /// restart, or refuse it, and why. A refusal for a changed configuration
-    /// names the fields that differ. A completed run is refused here; a
-    /// command that extends one (`nps`) reads its own checkpoint on top.
+    /// What [`Self::open_explicit`] would do with `root`, for a dry run;
+    /// nothing is written. A refusal for a changed configuration names the
+    /// differing fields. A completed run is refused here, so `nps`, which can
+    /// extend one, also checks its own checkpoint.
     #[must_use]
     pub fn preview(root: &Path, config: &ResolvedConfig, restart: bool) -> RunDirectoryPreview {
         let preview = |outcome, reason: Option<String>| RunDirectoryPreview {
@@ -200,8 +198,7 @@ impl RunDirectory {
         preview
     }
 
-    /// The stored run directory at `root`, for reading its checkpoint without
-    /// taking ownership of the run. Nothing is written.
+    /// The run directory at `root`, for reading its checkpoint only.
     pub fn inspect(root: &Path) -> Result<Self, RunDirectoryError> {
         let stored = read_config_hash(root)?;
         Ok(Self::from_existing(root.to_path_buf(), stored))
@@ -235,7 +232,7 @@ impl RunDirectory {
         &self.config_sha256
     }
 
-    /// Append bytes durably. Existing logs are never truncated on resume.
+    /// Append to the run log and sync it.
     #[cfg(test)]
     pub fn append_log(&self, bytes: &[u8]) -> Result<(), RunDirectoryError> {
         let mut file = OpenOptions::new()
@@ -260,8 +257,8 @@ impl RunDirectory {
         })
     }
 
-    /// Atomically publish a checksummed checkpoint and retain one previous
-    /// valid generation for fallback recovery.
+    /// Write a checksummed checkpoint by temporary file and rename, keeping the
+    /// previous one as a fallback.
     pub fn write_checkpoint<T: Serialize>(&self, value: &T) -> Result<(), RunDirectoryError> {
         let payload = serde_json::to_value(value).map_err(RunDirectoryError::Json)?;
         let payload_bytes = serde_json::to_vec(&payload).expect("JSON value is serializable");
@@ -319,14 +316,14 @@ impl RunDirectory {
         result
     }
 
-    /// Read the current generation, falling back only when it is absent or
-    /// fails schema/checksum/JSON validation.
+    /// Read the current checkpoint, or the previous one when the current is
+    /// missing or fails its checks.
     pub fn read_checkpoint<T: DeserializeOwned>(&self) -> Result<T, RunDirectoryError> {
         Self::read_checkpoint_snapshot(&self.paths.root)
     }
 
-    /// Read a checksum-verified checkpoint without opening run ownership or
-    /// writing any recovery state. Status adapters use this against live runs.
+    /// [`Self::read_checkpoint`] for a reader that does not own the run, such
+    /// as `status` on a live one.
     pub fn read_checkpoint_snapshot<T: DeserializeOwned>(
         root: &Path,
     ) -> Result<T, RunDirectoryError> {
@@ -336,9 +333,8 @@ impl RunDirectory {
             Ok(value) => serde_json::from_value(value).map_err(RunDirectoryError::Json),
             Err(current) => match read_generation(&previous_path) {
                 Ok(value) => serde_json::from_value(value).map_err(RunDirectoryError::Json),
-                // A directory an earlier version wrote is not damaged; it is
-                // in a layout this version cannot continue. Say so, and how
-                // to go on, rather than report two unreadable files.
+                // An older layout is not damage: report it as such, with how to
+                // go on, instead of as two unreadable files.
                 Err(previous) => match (current, previous) {
                     (error @ RunDirectoryError::EarlierLayout { .. }, _)
                     | (_, error @ RunDirectoryError::EarlierLayout { .. }) => Err(error),
@@ -366,8 +362,8 @@ pub enum RunDirectoryError {
         path: PathBuf,
         stored: String,
         requested: String,
-        /// Every field that differs; empty when the stored configuration
-        /// could not be read to compare.
+        /// Every field that differs; empty when the stored configuration cannot
+        /// be read.
         differences: Vec<ConfigDifference>,
     },
     #[error("no valid checkpoint: current: {current}; previous: {previous}")]
@@ -393,8 +389,7 @@ pub enum RunDirectoryError {
     UnnameableArchive(PathBuf),
 }
 
-/// What a run directory would do with this invocation, as a dry run reports
-/// it.
+/// What opening a run directory would do, as a dry run reports it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunDirectoryPreview {
     pub path: PathBuf,
@@ -405,14 +400,14 @@ pub struct RunDirectoryPreview {
     /// The stored run's status, when its configuration is this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<RunStatus>,
-    /// Each field the stored configuration has differently, when it differs.
+    /// The fields that differ, when the configuration changed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<ConfigDifference>,
 }
 
 impl RunDirectoryPreview {
-    /// One line for a person: the directory, what would happen there, why,
-    /// and the fields that differ.
+    /// One line of text: the directory, the outcome, why, and the fields that
+    /// differ.
     #[must_use]
     pub fn summary(&self) -> String {
         let outcome = match self.outcome {
@@ -443,8 +438,7 @@ pub enum RunDirectoryOutcome {
     Resume,
     /// A completed read continues with more cycles.
     Extend,
-    /// A completed read already holds the cycles asked for: nothing runs and
-    /// its figures are reported.
+    /// A completed read already holds the cycles asked for, so nothing runs.
     Report,
     /// The existing directory is archived and a new run starts.
     Restart,
@@ -452,8 +446,8 @@ pub enum RunDirectoryOutcome {
     Refused,
 }
 
-/// The fields the stored configuration has differently from `config`, or
-/// none when the stored one cannot be read.
+/// The fields in which the stored configuration differs from `config`; none
+/// when it cannot be read.
 fn stored_differences(root: &Path, config: &ResolvedConfig) -> Vec<ConfigDifference> {
     fs::read(root.join("resolved-config.json"))
         .ok()
@@ -578,9 +572,8 @@ fn read_generation(path: &Path) -> Result<Value, RunDirectoryError> {
     Ok(payload)
 }
 
-/// Replace a whole file atomically: write a synced temporary beside it, then
-/// rename it over the old one, so a reader sees the old file or the new one
-/// and never half of either.
+/// Atomic file replacement: write and sync a temporary beside the file, then
+/// rename it over, so a reader sees the whole old or new file.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path
@@ -726,8 +719,8 @@ mod tests {
         );
         assert!(text.contains("--restart"), "{text}");
 
-        // Without the stored configuration the refusal still names both
-        // hashes and says why it cannot name fields.
+        // Without the stored configuration, the refusal says why it names no
+        // fields.
         std::fs::remove_file(path.join("resolved-config.json")).unwrap();
         let text = RunDirectory::open_explicit(&path, &config(root.path(), 2), false)
             .unwrap_err()

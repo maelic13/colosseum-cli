@@ -1,10 +1,6 @@
-//! Record which source the binary is built from: the commit, and whether the
-//! files that make up the binary differed from it. `--version`,
-//! `capabilities` and every run record read them, so a build checked before a
-//! release names the commit it came from.
-//!
-//! A build without git, or outside a checkout (a source archive), records
-//! neither and says so; nothing fails.
+//! Records the commit the binary is built from and whether its sources differed
+//! from it, for `--version`, `capabilities` and the run records. Without git or
+//! a checkout the version stands alone.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,7 +31,7 @@ fn main() {
         arguments.extend(relative.iter().map(String::as_str));
         git(&workspace, &arguments).map(|changes| !changes.is_empty())
     });
-    // What moves the commit: HEAD, the branch it names and packed refs.
+    // What moves the commit: HEAD, its branch and packed refs.
     for name in ["HEAD", "packed-refs"] {
         rerun_if_git_path(&workspace, name);
     }
@@ -63,10 +59,9 @@ fn main() {
     println!("cargo:rustc-env=COLOSSEUM_BUILD_VERSION_TEXT={text}");
 }
 
-/// The files whose contents make up the binary: the workspace manifest, lock
-/// and toolchain, and each workspace crate's manifest, build script and
-/// sources. Their changes rerun this script and count as dirty; a change to
-/// documentation or tests does neither.
+/// The files that make up the binary: workspace manifest, lock file, toolchain,
+/// and each crate's manifest, build script and sources. Documentation and tests
+/// neither rerun this script nor count as dirty.
 fn sources(workspace: &Path) -> Vec<PathBuf> {
     let mut sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
         .into_iter()
@@ -94,8 +89,8 @@ fn sources(workspace: &Path) -> Vec<PathBuf> {
     sources
 }
 
-/// Rerun when a file in git's own directory changes; a path that does not
-/// exist is skipped, because Cargo would rerun on every build for it.
+/// Rerun when a file in git's directory changes. A missing path is skipped,
+/// because Cargo would then rerun on every build.
 fn rerun_if_git_path(workspace: &Path, name: &str) {
     if let Some(path) = git(workspace, &["rev-parse", "--git-path", name]) {
         let path = workspace.join(path);

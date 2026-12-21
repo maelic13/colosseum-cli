@@ -1,30 +1,27 @@
-//! Time control model. Supports time-per-move, game clocks (sudden death,
-//! Fischer increment and repeating periods of moves), and fixed nodes/depth per
-//! move. The enum is the seam these grew from; new variants are appended (never
-//! reordered) to keep persisted tournaments deserializable.
+//! Time controls: fixed time, nodes or depth per move, and game clocks. Runs
+//! store a control under its variant's name, so existing variants keep their
+//! names and fields.
 
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-/// How an engine's thinking time is bounded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimeControl {
     /// Fixed wall-clock time per move (`go movetime <ms>`).
     PerMove { ms: u64 },
-    /// A whole-game time budget per side with no increment; flagging loses
-    /// (`go wtime <ms> btime <ms>`).
+    /// One budget per side for the whole game (`go wtime btime`).
     SuddenDeath { base_ms: u64 },
-    /// A base time budget per side plus a per-move Fischer increment
+    /// A budget per side plus a Fischer increment after each move
     /// (`go wtime btime winc binc`).
     Increment { base_ms: u64, inc_ms: u64 },
     /// Fixed node count per move (`go nodes <n>`).
     Nodes { nodes: u64 },
     /// Fixed search depth per move (`go depth <d>`).
     Depth { depth: u32 },
-    /// `moves` moves in `period_ms`, repeating, plus a per-move increment
-    /// (`go wtime btime winc binc movestogo`). A completed period adds the
-    /// next one's time to whatever is left.
+    /// `moves` moves in each `period_ms`, plus an increment
+    /// (`go wtime btime winc binc movestogo`). A new period's time is added to
+    /// what is left.
     MovesPerPeriod {
         moves: NonZeroU32,
         period_ms: u64,
@@ -33,7 +30,6 @@ pub enum TimeControl {
 }
 
 impl TimeControl {
-    /// The per-move duration, when the control expresses one (`PerMove` only).
     #[must_use]
     pub fn movetime(&self) -> Option<Duration> {
         match self {
@@ -42,13 +38,11 @@ impl TimeControl {
         }
     }
 
-    /// Whether this control runs a per-side game clock.
     #[must_use]
     pub fn is_clock(&self) -> bool {
         self.initial_clock().is_some()
     }
 
-    /// The starting per-side clock for clock-based controls.
     #[must_use]
     pub fn initial_clock(&self) -> Option<Duration> {
         match self {
@@ -60,7 +54,6 @@ impl TimeControl {
         }
     }
 
-    /// The Fischer increment added after each move; zero for a control without.
     #[must_use]
     pub fn increment(&self) -> Duration {
         match self {
@@ -71,9 +64,8 @@ impl TimeControl {
         }
     }
 
-    /// The moves a side that has played `played` on this clock still has to
-    /// make in its current period, the next one included; `None` for a
-    /// control without periods.
+    /// Moves left in the current period after `played` moves, the next one
+    /// included; `None` without periods.
     #[must_use]
     pub fn moves_to_go(&self, played: u32) -> Option<u32> {
         match self {
@@ -82,8 +74,8 @@ impl TimeControl {
         }
     }
 
-    /// What a side's clock gains once it has played its `played`-th move: the
-    /// increment, and the next period's time when that move completed one.
+    /// What the clock gains after the side's `played`-th move: the increment,
+    /// plus a new period's time when that move completed one.
     #[must_use]
     pub fn credit_after(&self, played: u32) -> Duration {
         let period = match self {
@@ -95,10 +87,9 @@ impl TimeControl {
         self.increment().saturating_add(period)
     }
 
-    /// This control as a PGN `TimeControl` tag gives it: seconds, so `40/10`,
-    /// `3+0.03` or `300`. The standard has no form for a fixed time per move,
-    /// written `0.1/move` as other runners do, and a search bounded by nodes
-    /// or depth has no time control, `-`.
+    /// The PGN `TimeControl` tag, in seconds: `40/10`, `3+0.03` or `300`. PGN
+    /// has no form for a fixed time per move, written `0.1/move` here. A search
+    /// by nodes or depth is `-`, no time control.
     #[must_use]
     pub fn pgn_value(&self) -> String {
         let clock = |base_ms: u64, inc_ms: u64| match inc_ms {
@@ -119,8 +110,7 @@ impl TimeControl {
     }
 }
 
-/// Milliseconds as a decimal number of seconds, exact and without trailing
-/// zeros.
+/// Milliseconds as exact decimal seconds, without trailing zeros.
 fn seconds(ms: u64) -> String {
     let (whole, rest) = (ms / 1_000, ms % 1_000);
     if rest == 0 {
@@ -197,8 +187,8 @@ mod tests {
             [50, 50, 50, 1_050, 50, 50, 50, 1_050]
         );
 
-        // A clock without periods names no move count and gains only its
-        // increment.
+        // Without periods there is no move count, and only the increment is
+        // gained.
         let increment = TimeControl::Increment {
             base_ms: 1_000,
             inc_ms: 100,
@@ -237,8 +227,8 @@ mod tests {
         }
     }
 
-    /// A configuration's hash covers its controls, so an existing one must
-    /// serialize as it always has.
+    /// A configuration's hash covers its time control, so the stored form must
+    /// not change.
     #[test]
     fn existing_controls_keep_their_serialized_form() {
         let json = |control: TimeControl| serde_json::to_string(&control).unwrap();

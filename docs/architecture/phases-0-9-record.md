@@ -360,7 +360,7 @@ Fastchess and Cute Chess agrees on eight games, four reversed-colour pairs,
 agree on `[0, 0, 4, 0, 0]`. The zero-variance smoke deliberately excludes Elo,
 interval, LOS and sequential-statistics presentation. Exact artifacts,
 commands, hashes and exclusions are in
-`tests/fixtures/statistics/phase-4b-parity.toml`.
+`docs/fixtures/statistics/phase-4b-parity.toml`.
 
 **Phase 4B exit evidence (4B.6):** analytic and compatible external parity now
 pass together. Synthetic ascending, interleaved and reverse worker completions

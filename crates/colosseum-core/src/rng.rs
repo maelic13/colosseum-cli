@@ -1,4 +1,5 @@
-//! Version-1 deterministic named random streams.
+//! Named random streams: SHA-256 of the master seed and a stream's name keys
+//! its own ChaCha12 generator, so one consumer's draws cannot shift another's.
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -16,7 +17,7 @@ pub mod stream_names {
     pub const SPRT_LENGTH_SIMULATION: &str = "sprt-length-simulation";
     pub const POSITION_ORDER: &str = "position-order";
     pub const WARMUP_SCHEDULING: &str = "warmup-scheduling";
-    /// The sign re-draws of `spsa read`'s null gain reads.
+    /// Sign re-draws for the null distribution of `spsa read`'s gain.
     pub const SPSA_READ_NULL: &str = "spsa-read-null";
 }
 
@@ -30,7 +31,6 @@ pub enum RngError {
     EmptyPopulation,
 }
 
-/// Derive one 256-bit stream key without consuming any other stream.
 pub fn derive_stream_seed(master_seed: u64, stream_name: &str) -> Result<[u8; 32], RngError> {
     if stream_name.is_empty() || !stream_name.is_ascii() {
         return Err(RngError::InvalidStreamName);
@@ -42,11 +42,9 @@ pub fn derive_stream_seed(master_seed: u64, stream_name: &str) -> Result<[u8; 32
     Ok(hash.finalize().into())
 }
 
-/// ChaCha12 with a 64-bit block counter and zero 64-bit stream id.
-/// Sampling methods are part of RNG version 1 and cannot be replaced by
-/// dependency convenience methods without changing [`RNG_VERSION`]. That is
-/// not the statistics version: these methods decide how the numbers are
-/// drawn, not how any reported figure is defined.
+/// ChaCha12 with a 64-bit block counter and a zero stream id. The sampling
+/// methods are written out here because a dependency could change its draws;
+/// changing one needs a new [`RNG_VERSION`].
 #[derive(Debug, Clone)]
 pub struct NamedRng {
     key: [u32; 8],
@@ -91,9 +89,8 @@ impl NamedRng {
         }
     }
 
-    /// Position this stream at an absolute byte offset without consuming the
-    /// preceding output. This preserves the exact ChaCha12 byte stream and is
-    /// used to reconstruct durable iteration-major draw ranges efficiently.
+    /// Move to an absolute byte offset. ChaCha is counter-based, so an
+    /// iteration's draws can be recomputed without the ones before it.
     pub fn seek_bytes(&mut self, byte_offset: u64) {
         self.block_counter = byte_offset / self.block.len() as u64;
         let within_block = (byte_offset % self.block.len() as u64) as usize;
@@ -111,8 +108,8 @@ impl NamedRng {
         u64::from_le_bytes(bytes)
     }
 
-    /// Unbiased `[0, upper)` sampling. Values below `-upper mod upper` are
-    /// rejected so the accepted 64-bit range is an exact multiple of `upper`.
+    /// Unbiased draw from `[0, upper)` by rejection: values below
+    /// `2^64 mod upper` are refused, which leaves an exact multiple of `upper`.
     pub fn bounded_u64(&mut self, upper: u64) -> Result<u64, RngError> {
         if upper == 0 {
             return Err(RngError::ZeroBound);
@@ -135,7 +132,7 @@ impl NamedRng {
         }
     }
 
-    /// In-place descending Fisher–Yates shuffle.
+    /// Fisher–Yates shuffle, from the last element down.
     pub fn shuffle<T>(&mut self, values: &mut [T]) {
         for upper in (2..=values.len()).rev() {
             let index = self

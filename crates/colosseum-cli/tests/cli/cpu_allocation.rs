@@ -1,35 +1,12 @@
-//! Shared game slots: both engines of a game on one core set by default.
-//!
-//! Without pondering only one engine of a game searches at any moment and the
-//! other waits on a pipe, so pinning them separately leaves half the pool
-//! idle. These cases pin the contract that made a one-thread gate at
-//! concurrency 14 fit on a 16-core host instead of being refused.
-//!
-//! Only the command-line contract is asserted here, on every host alike: the
-//! core sets a mode hands out, and the pool arithmetic it refuses with, depend
-//! on the host's CPUs and are unit-tested against synthetic topologies in
-//! `match_runner`.
+//! CPU slots shared by both engines of a game: without pondering only one of
+//! them searches at a time. Only the command-line contract is tested here. The
+//! core sets depend on the host's CPUs and are unit-tested on synthetic
+//! topologies in `match_runner`.
 
 use std::process::Command;
 
-use serde_json::Value;
-
 fn cli() -> Command {
     crate::cli_command()
-}
-
-fn dry_run(arguments: &[&str]) -> Value {
-    let output = cli()
-        .args(arguments)
-        .args(["--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{arguments:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 fn refusal(arguments: &[&str]) -> String {
@@ -41,28 +18,6 @@ fn refusal(arguments: &[&str]) -> String {
     assert_eq!(output.status.code(), Some(2), "{arguments:?} was accepted");
     assert!(output.stdout.is_empty(), "{arguments:?} wrote to stdout");
     String::from_utf8(output.stderr).unwrap()
-}
-
-#[test]
-fn the_default_allocation_shares_one_core_set_between_both_engines() {
-    let value = dry_run(&["match", "--games", "2", "a", "b"]);
-    let execution = &value["resolved_configuration"]["execution"];
-    assert_eq!(execution["allocation"]["mode"], "shared");
-    assert_eq!(execution["allocation"]["cores_per_game"], 1);
-}
-
-#[test]
-fn cores_per_engine_selects_the_disjoint_allocation() {
-    let value = dry_run(&["match", "--games", "2", "a", "b", "--cores-per-engine", "2"]);
-    let execution = &value["resolved_configuration"]["execution"];
-    assert_eq!(execution["allocation"]["mode"], "per-engine");
-    assert_eq!(execution["allocation"]["cores_per_engine"], 2);
-
-    let value = dry_run(&["match", "--games", "2", "a", "b", "--cores-per-game", "3"]);
-    assert_eq!(
-        value["resolved_configuration"]["execution"]["allocation"]["cores_per_game"],
-        3
-    );
 }
 
 #[test]
@@ -82,7 +37,7 @@ fn the_two_allocation_modes_are_mutually_exclusive() {
 }
 
 /// A pondering engine searches on its opponent's time, so the two engines of a
-/// game run at once and cannot share cores.
+/// game cannot share cores.
 #[test]
 fn ponder_requires_the_disjoint_allocation_on_every_command() {
     for arguments in [
@@ -124,56 +79,15 @@ fn ponder_requires_the_disjoint_allocation_on_every_command() {
     }
 }
 
-#[test]
-fn the_run_record_carries_the_allocation_mode() {
-    let root = tempfile::tempdir().unwrap();
-    let run = root.path().join("run");
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-cli"));
-    let output = cli()
-        .arg("match")
-        .arg(binary)
-        .arg(binary)
-        .args([
-            "--games",
-            "2",
-            "--a-engine-arg=__uci-stub",
-            "--b-engine-arg=__uci-stub",
-            "--a-movetime-ms",
-            "5",
-            "--b-movetime-ms",
-            "5",
-            "--max-moves",
-            "2",
-            "--max-engine-faults",
-            "99",
-            "--dir",
-        ])
-        .arg(&run)
-        .arg("--json")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
-    let execution = &record["workflow"]["execution"];
-    assert_eq!(execution["allocation"]["mode"], "shared");
-    assert_eq!(execution["allocation"]["cores_per_game"], 1);
-}
-
-/// `auto` on one physical core, which every host with a sibling map has:
-/// macOS reports none, and there the unit tests of `match_runner` stand in.
+/// One physical core. macOS reports no SMT siblings, so `auto` is tested there
+/// only by the unit tests of `match_runner`.
 #[cfg(not(target_os = "macos"))]
 const AUTO_ON_ONE_CORE: [&str; 4] = ["--placement", "auto", "--headroom-cores", "0"];
 
 #[cfg(not(target_os = "macos"))]
 const TWO_THREADS_ON_ONE_CPU: &str = "two has 2 threads but its game slot gives it 1 logical CPU; --cores-per-game or --cores-per-engine gives it more";
 
-/// Every command that places games warns in its dry run, on standard error
-/// and in the JSON value, and is not refused.
+/// The warning is on standard error and in the JSON value.
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
@@ -241,7 +155,7 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
             1,
             "{command:?}: {stderr}"
         );
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             value["thread_warnings"],
             serde_json::json!([{"engine": "two", "threads": 2, "logical_cpus": 1}]),
@@ -250,8 +164,7 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
     }
 }
 
-/// The run says it on standard error and keeps it in its record; the same
-/// run with one thread, or with placement `off`, does neither.
+/// The warning is on standard error and in the run record.
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
@@ -271,7 +184,7 @@ fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{name}: {stderr}");
-        let record: Value =
+        let record: serde_json::Value =
             serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
         let kept = record["anomalies"]
             .as_array()

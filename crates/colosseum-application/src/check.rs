@@ -271,8 +271,8 @@ fn validate_options(
             (UciOptionValue::Combo(value), UciOptionSchema::Combo { values, .. }) => {
                 values.contains(value)
             }
-            // CLI values begin as strings because the live schema is the
-            // authority. Parse those strings according to that schema here.
+            // Command-line option values arrive as strings and are parsed by
+            // the type the engine advertised.
             (UciOptionValue::String(value), UciOptionSchema::Check { .. }) => {
                 matches!(value.as_str(), "true" | "false")
             }

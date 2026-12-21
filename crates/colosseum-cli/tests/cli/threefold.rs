@@ -1,10 +1,6 @@
-//! The position a game starts from counts as its first occurrence.
-//!
-//! Each scripted game shuffles back to its start position every four plies,
-//! so the start position occurs for the third time after ply 8, and the game
-//! must end there as a threefold draw. A harness that does not count the
-//! setup position plays a ninth ply and draws on the next repetition instead.
-//! The FEN cases are the ones a fastchess comparison found.
+//! Threefold repetition counts the start position as its first occurrence. Each
+//! scripted game returns to its start position every four plies, so it must be
+//! drawn after ply 8.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -44,7 +40,6 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
-/// Write the fixture's script and an EPD book of the FEN cases.
 fn fen_inputs(root: &Path) -> (PathBuf, PathBuf) {
     let script = root.join("script.txt");
     let book = root.join("book.epd");
@@ -94,7 +89,6 @@ fn succeeded(output: &Output) {
     );
 }
 
-/// Every journaled game's termination.
 fn terminations(run: &Path) -> Vec<String> {
     std::fs::read_to_string(run.join("games.jsonl"))
         .unwrap()
@@ -106,7 +100,7 @@ fn terminations(run: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The engine moves of every game in `games.pgn`: one annotation each.
+/// Engine moves of every game in `games.pgn`, one annotation each.
 fn engine_plies(run: &Path) -> Vec<usize> {
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     pgn.split("[Event ")
@@ -163,7 +157,7 @@ fn a_match_draws_on_the_third_occurrence_of_startpos_without_a_book() {
 fn the_position_before_a_pgn_openings_first_move_counts() {
     let root = tempfile::tempdir().unwrap();
     let script = startpos_script(root.path());
-    // The book plays the first half of the cycle; the engines the rest.
+    // The book plays the first half of the cycle and the engines the rest.
     let book = root.path().join("book.pgn");
     std::fs::write(&book, "1. Nf3 Nf6 2. Ng1 Ng8 *\n").unwrap();
     let run = root.path().join("run");

@@ -1,4 +1,5 @@
-//! Internal child used by the Phase 3 residency acceptance test.
+//! Child process of the CPU residency test: waits for the gate file, spins for
+//! 300 ms and prints every logical CPU it ran on.
 
 use std::collections::BTreeSet;
 use std::path::Path;

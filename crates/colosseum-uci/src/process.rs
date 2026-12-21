@@ -1,10 +1,7 @@
-//! An async handle to a running UCI engine process.
-//!
-//! Responsibilities: spawn (with args/workdir/env), the `uci`/`isready` handshake,
-//! `setoption`/`ucinewgame`, running a search to `bestmove` under a deadline, and
-//! clean shutdown. Each child is owned by a kill-on-close Windows Job Object or
-//! dedicated Unix process group, and `kill_on_drop(true)` is retained as a second
-//! guard for the direct child.
+//! An async handle to a running UCI engine: spawn, handshake, options, searches
+//! under a deadline and shutdown. Each engine has its own kill-on-close Job
+//! Object on Windows, or process group on Unix, so its descendants end with it.
+//! `kill_on_drop` is a second guard for the engine itself.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -26,7 +23,6 @@ use crate::position::{GoLimits, UciPosition};
 use crate::score::Score;
 use crate::timing::SearchTiming;
 
-/// How to launch an engine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpawnOptions {
     pub path: PathBuf,
@@ -36,7 +32,6 @@ pub struct SpawnOptions {
 }
 
 impl SpawnOptions {
-    /// Convenience constructor from just an executable path.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
@@ -46,7 +41,6 @@ impl SpawnOptions {
     }
 }
 
-/// Identity and capabilities discovered during the handshake.
 #[derive(Debug, Clone, Default)]
 pub struct HandshakeInfo {
     pub name: Option<String>,
@@ -54,98 +48,85 @@ pub struct HandshakeInfo {
     pub options: Vec<UciOption>,
 }
 
-/// The outcome of one search.
 #[derive(Debug, Clone)]
 pub struct SearchOutput {
-    /// Best move in UCI long algebraic (e.g. `e2e4`), or `(none)`/`0000`.
+    /// UCI long algebraic, or `(none)` or `0000`.
     pub best_move: String,
-    /// Last reported score (side-to-move perspective), if any.
+    /// Last reported, from the side to move.
     pub score: Option<Score>,
-    /// Last reported nps, if any.
+    /// Last reported, or derived from the nodes when the engine reports none.
     pub nps: Option<u64>,
-    /// Last node count reported by the engine, if any.
     pub reported_nodes: Option<u64>,
-    /// Last search time reported by the engine, if any.
     pub reported_time_ms: Option<u64>,
-    /// Last NPS value reported by the engine, excluding harness-derived fallback.
+    /// Last reported, without the derived value of `nps`.
     pub reported_nps: Option<u64>,
-    /// Last reported depth, if any.
+    /// Last reported.
     pub depth: Option<u32>,
-    /// The engine's predicted reply (`bestmove … ponder <move>`), if any.
+    /// The reply the engine predicts (`bestmove … ponder <move>`).
     pub ponder: Option<String>,
-    /// Wall-clock time actually spent on this search.
+    /// Charged time: from the search command to the arrival of the `bestmove`.
     pub elapsed: Duration,
 }
 
-/// How long EOF on stdout waits for the child to be reaped before the error
-/// gives up on naming its exit status.
+/// How long an engine may take to exit after its stdout closes, before the
+/// error is given without its exit status.
 const TERMINATION_REAP_GRACE: Duration = Duration::from_millis(100);
-/// How many recent protocol lines are kept for incident forensics.
+/// Recent protocol lines kept for an incident report.
 const TRANSCRIPT_CAP: usize = 120;
-/// How many recent stderr lines are kept (crash/assert messages).
+/// Recent stderr lines kept, where engines print crash messages.
 const STDERR_CAP: usize = 40;
-/// Maximum accepted UCI protocol line, excluding the newline.
+/// Longest accepted UCI line, without its newline.
 pub const MAX_PROTOCOL_LINE_BYTES: usize = 64 * 1024;
-/// Maximum bytes retained for one stderr line.
+/// Bytes kept of one stderr line.
 pub const MAX_STDERR_LINE_BYTES: usize = 16 * 1024;
 
-/// Return whether a PID still denotes a running process. This is intentionally
-/// narrow and exists so the executable self-test can verify reaping.
+/// Whether a process still runs, for the self-test's check that engines are
+/// reaped.
 #[must_use]
 pub fn process_is_alive(pid: u32) -> bool {
     process_alive_platform(pid)
 }
 
-/// Install a process-lifetime guard for every subsequently created descendant.
-/// The CLI calls this before parsing or launching work, closing the small gap
-/// before a per-engine job can be attached when the owner is killed abruptly.
+/// Put this process and all its later descendants in one kill-on-close job, so
+/// they end with it even before an engine has a job of its own. Does nothing
+/// outside Windows.
 pub fn install_process_tree_guard() -> Result<(), UciError> {
     install_process_tree_guard_platform()
 }
 
-/// A running UCI engine.
 pub struct EngineProcess {
     containment: ProcessContainment,
     child: Child,
-    /// Engine input. A dedicated writer thread owns the pipe, so sending a
-    /// command costs the game task one hand-off, not a wait on the runtime's
-    /// blocking pool for every write and flush.
+    /// Engine input. A writer thread owns the pipe, so sending a command costs
+    /// the game task one hand-off.
     stdin: PipeWriter,
-    /// Engine output, one line at a time, each stamped with the instant its
-    /// newline arrived. A dedicated reader thread owns the pipe, so a line is
-    /// timed when the engine sent it and not when a busy harness got round to
-    /// reading it.
+    /// Engine output, line by line. A reader thread owns the pipe and stamps
+    /// each line as it arrives, so a busy harness does not add to the engine's
+    /// time.
     lines: mpsc::UnboundedReceiver<PipeEvent>,
     info: HandshakeInfo,
-    /// Recent protocol traffic ("> sent" / "< received"), for incident
-    /// reports. Consecutive `info` lines are collapsed to the latest so the
-    /// buffer isn't all search spam.
+    /// Recent traffic, `> sent` and `< received`, for incident reports. A run
+    /// of `info` lines keeps only its last.
     transcript: VecDeque<String>,
-    /// Recent stderr output, collected by a background task — engines print
-    /// their panic/assert messages there.
+    /// Recent stderr lines, filled by a background task.
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
-    /// A `bestmove` that arrived while pondering (an engine bailing out of
-    /// `go ponder` early); consumed by `ponderhit`/`stop_ponder`.
+    /// A `bestmove` sent during `go ponder`, kept for `ponderhit` or
+    /// `stop_ponder`.
     ponder_early: Option<(String, Option<String>)>,
-    /// The stamps of the most recent search, answered or not, until the
-    /// caller takes them.
+    /// Stamps of the last search, answered or not, until the caller takes them.
     last_timing: Option<SearchTiming>,
-    /// When the game task last took a line off the reader's channel.
+    /// When the game task last took a line from the reader thread.
     last_consumed: Instant,
-    /// A line that arrived after the deadline it was read against. It is not
-    /// an answer, but when it came is evidence.
+    /// A line that came after its deadline. It is no answer, but when it came
+    /// is evidence.
     late_line: Option<ArrivedLine>,
-    /// The process's consumed CPU time, where the platform can read it
-    /// precisely: set against a search's charged time, it says how long the
-    /// engine was not running while its clock ran.
+    /// The process's counters, where the platform has them. Set against charged
+    /// time, its CPU time shows how long the engine was not running.
     cpu: Option<crate::cpu_time::ProcessCpu>,
 }
 
 impl EngineProcess {
-    /// Spawn the engine process and wire up its stdio pipes.
     pub async fn spawn(options: SpawnOptions) -> Result<Self, UciError> {
-        // Build via std::process::Command so we can set Windows creation flags, then
-        // convert to tokio's Command to apply kill_on_drop.
         let mut std_cmd = std::process::Command::new(&options.path);
         std_cmd
             .args(&options.args)
@@ -186,7 +167,7 @@ impl EngineProcess {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW: don't pop up a console for each engine.
+            // No console window, and suspended until the engine is in its job.
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             const CREATE_SUSPENDED: u32 = 0x0000_0004;
             std_cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
@@ -204,9 +185,8 @@ impl EngineProcess {
         let lines = spawn_pipe_reader(stdout)?;
         let cpu = child.id().and_then(crate::cpu_time::ProcessCpu::open);
 
-        // Drain stderr in the background into a small tail buffer — engines
-        // print crash/assert messages there, which is exactly what an
-        // incident report needs.
+        // Drain stderr into a short tail: engines print crash and assert
+        // messages there.
         let stderr_tail = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(stderr) = child.stderr.take() {
             let tail = Arc::clone(&stderr_tail);
@@ -231,13 +211,13 @@ impl EngineProcess {
         })
     }
 
-    /// Recent protocol traffic (oldest first) for incident reports.
+    /// Recent protocol lines, oldest first.
     #[must_use]
     pub fn transcript(&self) -> Vec<String> {
         self.transcript.iter().cloned().collect()
     }
 
-    /// Recent stderr output (oldest first) for incident reports.
+    /// Recent stderr lines, oldest first.
     #[must_use]
     pub fn stderr_tail(&self) -> Vec<String> {
         self.stderr_tail
@@ -246,9 +226,8 @@ impl EngineProcess {
             .unwrap_or_default()
     }
 
-    /// Record one protocol line into the transcript ring buffer.
     fn record(&mut self, prefix: &str, line: &str) {
-        // Collapse runs of `info` spam: keep only the latest.
+        // A run of `info` lines keeps only its last.
         if prefix == "<"
             && line.starts_with("info ")
             && self
@@ -264,25 +243,22 @@ impl EngineProcess {
         self.transcript.push_back(format!("{prefix} {line}"));
     }
 
-    /// The engine's reported name, once handshaken.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
         self.info.name.as_deref()
     }
 
-    /// The engine's reported author, once handshaken.
     #[must_use]
     pub fn author(&self) -> Option<&str> {
         self.info.author.as_deref()
     }
 
-    /// The option schema detected during the handshake.
     #[must_use]
     pub fn options(&self) -> &[UciOption] {
         &self.info.options
     }
 
-    /// Perform the `uci` handshake, collecting id/options until `uciok`.
+    /// The `uci` handshake: read `id` and `option` lines until `uciok`.
     pub async fn handshake(&mut self, deadline: Duration) -> Result<(), UciError> {
         self.send("uci").await?;
         let until = Instant::now() + deadline;
@@ -324,7 +300,7 @@ impl EngineProcess {
         }
     }
 
-    /// Set a UCI option (`value` is omitted for `button` options).
+    /// `value` is `None` for a button option.
     pub async fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), UciError> {
         let command = match value {
             Some(value) => format!("setoption name {name} value {value}"),
@@ -333,16 +309,13 @@ impl EngineProcess {
         self.send(&command).await
     }
 
-    /// Tell the engine a new game is starting.
     pub async fn new_game(&mut self) -> Result<(), UciError> {
         self.send("ucinewgame").await
     }
 
-    /// Run a search: set the position, issue `go`, and read until `bestmove`, tracking
-    /// the last score/nps/depth. Every parsed `info` line is also handed to
-    /// `on_info` mid-search (live view); pass `|_| {}` when not observing.
-    /// Fails with [`UciError::MoveTimeout`] if `deadline` elapses first, or
-    /// [`UciError::Terminated`] if the engine exits mid-search.
+    /// Set the position, send `go` and read to `bestmove`. `on_info` sees every
+    /// parsed `info` line as it comes. An engine that misses `deadline` gives
+    /// [`UciError::MoveTimeout`].
     pub async fn search(
         &mut self,
         position: &UciPosition,
@@ -351,12 +324,9 @@ impl EngineProcess {
         on_info: impl FnMut(&parse::InfoLine),
     ) -> Result<SearchOutput, UciError> {
         self.send(&position.to_command()).await?;
-        // The charged interval begins as the `go` is written and ends when the
-        // `bestmove` arrives. Position setup stays outside it. The start is
-        // taken before the write, not after it: the reader thread stamps an
-        // answer the moment it lands, and a fast engine can answer before this
-        // task returns from the write, which would otherwise make the interval
-        // end before it began.
+        // The charged time starts before the `go` is written, because a fast
+        // engine's answer can arrive before the write returns. Setting the
+        // position is not charged.
         let process_at_go = self.process_sample();
         let charged_from = Instant::now();
         self.send(&limits.to_command()).await?;
@@ -371,8 +341,8 @@ impl EngineProcess {
         .await
     }
 
-    /// Start a normal search and return immediately, leaving `bestmove` to be
-    /// collected by [`Self::stop_search`].
+    /// Send the position and `go` without waiting; [`Self::stop_search`]
+    /// collects the `bestmove`.
     pub async fn start_search(
         &mut self,
         position: &UciPosition,
@@ -382,8 +352,7 @@ impl EngineProcess {
         self.send(&limits.to_command()).await
     }
 
-    /// Issue `stop` for an active normal search and require a bounded
-    /// `bestmove` response.
+    /// Send `stop` and read the `bestmove`, due within `deadline`.
     pub async fn stop_search(
         &mut self,
         deadline: Duration,
@@ -406,10 +375,9 @@ impl EngineProcess {
         result
     }
 
-    /// Start pondering: set the position (played move + predicted reply
-    /// included) and issue `go ponder …`. Returns immediately; the search
-    /// output stream should then be pumped with [`Self::drain_ponder`] and
-    /// resolved with [`Self::ponderhit`] or [`Self::stop_ponder`].
+    /// Send the position, predicted reply included, and `go ponder`. Read it
+    /// with [`Self::drain_ponder`] and end it with [`Self::ponderhit`] or
+    /// [`Self::stop_ponder`].
     pub async fn start_ponder(
         &mut self,
         position: &UciPosition,
@@ -423,16 +391,12 @@ impl EngineProcess {
         Ok(())
     }
 
-    /// Pump the engine's output while it ponders, feeding `info` lines to
-    /// `on_info`. Never completes normally — it is meant to be raced
-    /// (`tokio::select!`) against the opponent's search and dropped. If the
-    /// engine sends a premature `bestmove` (some engines bail out of ponder),
-    /// it is stashed for [`Self::ponderhit`]/[`Self::stop_ponder`] and the
-    /// future then parks forever.
+    /// Feed a pondering engine's `info` lines to `on_info`. The future never
+    /// finishes: race it against the opponent's search and drop it. A premature
+    /// `bestmove` is kept for [`Self::ponderhit`] or [`Self::stop_ponder`].
     pub async fn drain_ponder(&mut self, mut on_info: impl FnMut(&parse::InfoLine)) {
         loop {
-            // Effectively no deadline: pondering lasts as long as the
-            // opponent thinks.
+            // No real deadline: pondering lasts as long as the opponent thinks.
             let far = Instant::now() + Duration::from_secs(24 * 3600);
             match self.read_line_until(far, UciError::MoveTimeout).await {
                 Ok(line) => {
@@ -447,23 +411,21 @@ impl EngineProcess {
                         on_info(&info);
                     }
                 }
-                Err(_) => break, // terminated/IO: surface via the next command
+                Err(_) => break, // the next command reports it
             }
         }
         std::future::pending::<()>().await;
     }
 
-    /// The predicted move was played: convert the ponder search into the real
-    /// one (`ponderhit`) and await its result. `deadline` covers from now —
-    /// the engine has been thinking for free until this moment.
+    /// The predicted move was played: send `ponderhit` and await the move. The
+    /// engine's time is charged from here.
     pub async fn ponderhit(
         &mut self,
         deadline: Duration,
         on_info: impl FnMut(&parse::InfoLine),
     ) -> Result<SearchOutput, UciError> {
         if let Some((best_move, ponder)) = self.ponder_early.take() {
-            // The engine already finished during ponder; its move is free,
-            // and there was no round trip to time.
+            // It answered while pondering, so there was no round trip to time.
             self.last_timing = None;
             return Ok(SearchOutput {
                 best_move,
@@ -494,15 +456,14 @@ impl EngineProcess {
         result
     }
 
-    /// The search just timed was charged from a later command than the one
-    /// that started the engine's clock.
+    /// The engine's clock started at an earlier command than the charge did.
     fn mark_earlier_origin(&mut self) {
         if let Some(timing) = self.last_timing.as_mut() {
             timing.earlier_origin = true;
         }
     }
 
-    /// The prediction missed: abort the ponder search and discard its result.
+    /// The prediction missed: send `stop` and discard the answer.
     pub async fn stop_ponder(&mut self, deadline: Duration) -> Result<(), UciError> {
         if self.ponder_early.take().is_some() {
             return Ok(());
@@ -517,23 +478,18 @@ impl EngineProcess {
         }
     }
 
-    /// The engine process's CPU time, kernel time and page faults, where the
-    /// platform can read them precisely.
     fn process_sample(&self) -> Option<ProcessSample> {
         self.cpu.as_ref()?.sample()
     }
 
-    /// The stamps of the most recent search, taken so the next search starts
-    /// clean. `None` when the last move needed no round trip.
+    /// The last search's stamps; `None` when the move needed no round trip.
     pub fn take_search_timing(&mut self) -> Option<SearchTiming> {
         self.last_timing.take()
     }
 
-    /// After a search missed its deadline, learn when its `bestmove` came.
-    ///
-    /// The game is already decided; this reads at most `window` more of the
-    /// engine's output so the forensic can say whether the answer was a few
-    /// milliseconds late or never came. It changes no result.
+    /// After a missed deadline, read for at most `window` longer to learn when
+    /// the `bestmove` came, for the incident report. The result does not
+    /// change.
     pub async fn await_late_bestmove(&mut self, window: Duration) {
         let Some(mut timing) = self.last_timing.take() else {
             return;
@@ -558,8 +514,7 @@ impl EngineProcess {
                             break;
                         }
                         Ok(_) => {}
-                        // One bad line fails one read; the answer may still
-                        // come behind it.
+                        // The answer may still come behind an unreadable line.
                         Err(UciError::Protocol(_)) => {}
                         Err(_) => break,
                     }
@@ -569,10 +524,8 @@ impl EngineProcess {
         self.last_timing = Some(timing);
     }
 
-    /// Read engine output until `bestmove`, tracking the last
-    /// score/nps/depth and feeding `info` lines to `on_info`. The search's
-    /// stamps are kept for [`Self::take_search_timing`] whether or not it
-    /// answered in time.
+    /// Read to `bestmove`, keeping the search's stamps for
+    /// [`Self::take_search_timing`] whether or not it came in time.
     async fn await_bestmove(
         &mut self,
         start: Instant,
@@ -604,15 +557,13 @@ impl EngineProcess {
 
         loop {
             let line = self.read_line_until(until, UciError::MoveTimeout).await?;
-            // The charged interval ends when the `bestmove` line arrived on the
-            // pipe, as stamped by the reader thread. Whatever the harness did
-            // between that instant and now — another game's commit, a slow
-            // disk, a busy runtime — is the harness's time, not the engine's.
+            // The charged time ends when the line arrived on the pipe, so the
+            // harness's own delays are not the engine's.
             let arrived = line.arrived;
             let line = line.text.trim();
             if let Some((best_move, ponder)) = parse::parse_bestmove_ponder(line) {
-                // The engine answered, so the command it answered was written
-                // by now: the writer thread's stamp says when.
+                // The engine has answered, so the writer thread's last stamp is
+                // that of the command.
                 if let Some(written) = self.stdin.last_written()
                     && written >= timing.go_stamped
                 {
@@ -622,9 +573,8 @@ impl EngineProcess {
                 timing.consumed = Some(self.last_consumed);
                 timing.process_at_answer = self.process_sample();
                 let elapsed = charged_elapsed(start, arrived);
-                // Some engines report a literal `nps 0` on every info line
-                // (Fruit 2.1 does) — treat that as unreported and derive the
-                // real speed from nodes over wall-clock time instead.
+                // An engine may report `nps 0` on every line. That counts as
+                // unreported, and the speed is derived from the nodes.
                 let nps = reported_nps.or_else(|| {
                     nodes.map(|n: u64| (n as f64 / elapsed.as_secs_f64().max(0.001)).round() as u64)
                 });
@@ -666,8 +616,7 @@ impl EngineProcess {
         }
     }
 
-    /// Gracefully request shutdown (`quit`), waiting up to `deadline` for exit before
-    /// killing. Consumes the handle.
+    /// Send `quit`; an engine still running at `deadline` is killed.
     pub async fn quit(mut self, deadline: Duration) -> Result<(), UciError> {
         let _ = self.send("quit").await;
         match timeout(deadline, self.child.wait()).await {
@@ -682,31 +631,30 @@ impl EngineProcess {
         }
     }
 
-    /// Immediately kill the engine (for Force-Stop). Waits for the process to be reaped.
+    /// Kill the engine and its descendants, and reap it.
     pub async fn kill(&mut self) -> Result<(), UciError> {
         self.containment.terminate();
         let _ = self.child.start_kill();
         self.child.wait().await.map(|_| ()).map_err(UciError::Io)
     }
 
-    /// OS process identifier, used by containment acceptance tests.
     #[must_use]
     pub fn id(&self) -> Option<u32> {
         self.child.id()
     }
 
-    /// The job object that holds this engine and every process it starts,
-    /// for a reader of their CPU time.
+    /// The job object of this engine and every process it starts, for reading
+    /// their CPU time.
     #[cfg(windows)]
     #[must_use]
     pub fn job(&self) -> std::os::windows::io::BorrowedHandle<'_> {
-        // SAFETY: the containment owns the job handle and closes it only when
-        // dropped with this process, which the borrow outlives not.
+        // SAFETY: the containment owns the job handle until it is dropped with
+        // this process, which the borrow cannot outlive.
         unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(self.containment.job) }
     }
 
-    /// Write a command line to the engine. The line and its newline go to
-    /// the pipe in one write, so the engine never sees half a command.
+    /// The line and its newline go in one write, so the engine never sees half
+    /// a command.
     async fn send(&mut self, line: &str) -> Result<(), UciError> {
         tracing::trace!(target: "uci", direction = "send", "{line}");
         self.record(">", line);
@@ -716,14 +664,10 @@ impl EngineProcess {
         self.stdin.send(bytes)
     }
 
-    /// Read the next line, enforcing an absolute deadline. Maps a timeout to
-    /// `timeout_err`, and EOF to [`UciError::TerminatedWithStatus`] where the
-    /// child can be reaped in time, [`UciError::Terminated`] otherwise.
-    ///
-    /// The deadline is judged by when a line arrived, not by when it is
-    /// looked at: a `bestmove` the engine sent in time is in time even if the
-    /// harness only reaches it after the deadline, and a line that arrived
-    /// after the deadline is late however early the harness asks.
+    /// Read the next line. The deadline `until` is judged by when the line
+    /// arrived: one that came in time is in time however late the harness reads
+    /// it. At end of stream the error names the exit status, if the engine is
+    /// reaped in time.
     async fn read_line_until(
         &mut self,
         until: Instant,
@@ -735,8 +679,6 @@ impl EngineProcess {
                 return Err(self.terminated_error().await);
             }
             Err(mpsc::error::TryRecvError::Empty) => {
-                // On the `None` path we diverge by returning, so `timeout_err`
-                // is only ever moved once and needs no `Clone`.
                 let Some(remaining) = until.checked_duration_since(Instant::now()) else {
                     return Err(timeout_err);
                 };
@@ -760,9 +702,9 @@ impl EngineProcess {
                 Ok(line)
             }
             PipeEvent::Overlong { bytes } => {
-                // One bad line fails the read that met it. The reader thread
-                // has already skipped past it and keeps draining, so the
-                // session still answers `stop`, `isready` and `quit`.
+                // One bad line fails one read. The reader thread has skipped it
+                // and reads on, so the engine still answers `stop`, `isready`
+                // and `quit`.
                 self.record("<", &format!("[{bytes}-byte line discarded]"));
                 Err(overlong_error())
             }
@@ -771,12 +713,9 @@ impl EngineProcess {
         }
     }
 
-    /// EOF on an engine's stdout normally means the process has just exited.
-    /// Give the runtime a brief chance to reap it, so an incident report keeps
-    /// the exit status instead of reducing every crash to an unexplained
-    /// closed pipe. A child that has not exited within the grace period is
-    /// reported as a bare termination rather than waited on further: this sits
-    /// in the middle of a game, and a stuck engine must not stall the harness.
+    /// Stdout closes when the engine exits, so wait briefly for its exit
+    /// status. The wait is short because a stuck engine must not stall the
+    /// harness.
     async fn terminated_error(&mut self) -> UciError {
         match timeout(TERMINATION_REAP_GRACE, self.child.wait()).await {
             Ok(Ok(status)) => UciError::TerminatedWithStatus(status.to_string()),
@@ -796,40 +735,37 @@ fn charged_elapsed(start: Instant, arrived: Instant) -> Duration {
     arrived.saturating_duration_since(start)
 }
 
-/// One protocol line and the instant its newline arrived on the pipe.
+/// A protocol line and the instant its newline arrived.
 #[derive(Debug)]
 struct ArrivedLine {
     text: String,
     arrived: Instant,
 }
 
-/// What the reader thread reports.
 #[derive(Debug)]
 enum PipeEvent {
     Line(ArrivedLine),
-    /// A line longer than [`MAX_PROTOCOL_LINE_BYTES`], skipped to its
-    /// newline. The pipe goes on being read.
+    /// A line over [`MAX_PROTOCOL_LINE_BYTES`], skipped to its newline.
     Overlong {
         bytes: usize,
     },
     Eof,
-    /// The pipe could not be read. Nothing more will come.
+    /// The pipe cannot be read; nothing more follows.
     Failed(UciError),
 }
 
-/// The game task's end of the engine's stdin: commands go to a thread that
-/// does nothing but write them.
+/// The game task's end of the engine's stdin; a writer thread has the pipe.
 struct PipeWriter {
     commands: std::sync::mpsc::Sender<Vec<u8>>,
-    /// Set by the writer thread as each write completes.
+    /// When the last write completed.
     written: Arc<Mutex<Option<Instant>>>,
-    /// The write that failed, after which the thread wrote nothing more.
+    /// The failed write that ended the writer thread.
     failed: Arc<Mutex<Option<(std::io::ErrorKind, String)>>>,
 }
 
 impl PipeWriter {
-    /// Queue one command. Once a write has failed, every later send fails
-    /// with its error, as writing to the closed pipe would.
+    /// Queue one command. Once a write has failed, every send returns its
+    /// error.
     fn send(&self, bytes: Vec<u8>) -> Result<(), UciError> {
         if let Some(error) = self.failure() {
             return Err(error);
@@ -847,19 +783,15 @@ impl PipeWriter {
         Some(UciError::Io(std::io::Error::new(*kind, message.clone())))
     }
 
-    /// When the most recent write completed.
     fn last_written(&self) -> Option<Instant> {
         *self.written.lock().ok()?
     }
 }
 
-/// Move the engine's stdin onto a thread that does nothing but write it.
-///
-/// A write to a pipe blocks while the engine is not reading, so it must not
-/// run on the game task; and on Windows the runtime's own pipe sends every
-/// write and every flush through its blocking pool, each a thread to wake on
-/// a host the engines keep busy, before the engine sees its command. The
-/// thread exits when its sender is dropped or a write fails.
+/// Writer thread for the engine's stdin. A pipe write blocks while the engine
+/// does not read. On Windows the async runtime would also pass every write and
+/// flush to its thread pool, one more wake-up before the engine sees its
+/// command.
 fn spawn_pipe_writer(stdin: ChildStdin) -> Result<PipeWriter, UciError> {
     #[cfg(unix)]
     let mut file = std::fs::File::from(stdin.into_owned_fd()?);
@@ -892,12 +824,9 @@ fn spawn_pipe_writer(stdin: ChildStdin) -> Result<PipeWriter, UciError> {
     })
 }
 
-/// Move the engine's stdout onto a thread that does nothing but read it.
-///
-/// A thread blocked in `read` wakes when the engine writes, whatever the async
-/// runtime is doing, so the instant it records is the instant the line
-/// arrived. It exits when the pipe closes, which the engine's containment
-/// guarantees when the process ends.
+/// Reader thread for the engine's stdout. Blocked in `read`, it wakes when the
+/// engine writes, whatever the async runtime is doing, so its stamp is the
+/// line's arrival. It ends when the pipe closes.
 fn spawn_pipe_reader(stdout: ChildStdout) -> Result<mpsc::UnboundedReceiver<PipeEvent>, UciError> {
     #[cfg(unix)]
     let file = std::fs::File::from(stdout.into_owned_fd()?);
@@ -922,25 +851,22 @@ fn read_pipe(mut reader: impl std::io::BufRead, sender: &mpsc::UnboundedSender<P
             Err(error) => PipeEvent::Failed(error.into()),
         };
         let last = matches!(event, PipeEvent::Eof | PipeEvent::Failed(_));
-        // A closed receiver means the engine handle is gone; nobody is
-        // listening, so the thread has nothing left to do.
+        // A closed receiver means the engine handle is gone.
         if sender.send(event).is_err() || last {
             return;
         }
     }
 }
 
-/// One line as the reader took it off the pipe.
 #[derive(Debug)]
 enum RawLine {
     Text(String),
-    /// Longer than the protocol allows; this many bytes were skipped.
+    /// Too long; this many bytes were skipped.
     Overlong(usize),
 }
 
-/// Read one line of at most [`MAX_PROTOCOL_LINE_BYTES`], without its newline.
-/// A longer line is consumed to its newline without being kept, so the next
-/// read starts on the next line. `None` is end of stream.
+/// Read one line without its newline; `None` is the end of the stream. A line
+/// over [`MAX_PROTOCOL_LINE_BYTES`] is consumed but not kept.
 fn read_bounded_line(reader: &mut impl std::io::BufRead) -> std::io::Result<Option<RawLine>> {
     let mut bytes = Vec::new();
     // Once the line is too long, its bytes are counted, not kept.
@@ -1035,7 +961,7 @@ impl ProcessContainment {
     }
 
     fn terminate(&self) {
-        // SAFETY: a negative PID targets the process group created for this engine.
+        // SAFETY: a negative PID targets this engine's process group.
         unsafe { libc::kill(-self.process_group, libc::SIGKILL) };
     }
 }
@@ -1058,8 +984,7 @@ struct ProcessContainment {
     job: windows_sys::Win32::Foundation::HANDLE,
 }
 
-// SAFETY: the owned job HANDLE has no thread affinity and access is immutable;
-// CloseHandle is performed exactly once by Drop.
+// SAFETY: the job handle has no thread affinity, and Drop closes it once.
 #[cfg(windows)]
 unsafe impl Send for ProcessContainment {}
 
@@ -1113,14 +1038,14 @@ impl ProcessContainment {
     }
 
     fn resume(&self, child: &Child) -> Result<(), UciError> {
-        // Tokio exposes only the process ID, so enumerate-free resumption uses
-        // NtResumeProcess through ntdll below.
+        // The runtime does not expose the suspended thread, so ntdll resumes
+        // the whole process.
         #[link(name = "ntdll")]
         unsafe extern "system" {
             fn NtResumeProcess(process: windows_sys::Win32::Foundation::HANDLE) -> i32;
         }
         use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME};
-        // SAFETY: process handle is checked, used for one OS operation and closed.
+        // SAFETY: the process handle is checked, used once and closed.
         unsafe {
             let process = OpenProcess(
                 PROCESS_SUSPEND_RESUME,
@@ -1140,7 +1065,7 @@ impl ProcessContainment {
     }
 
     fn terminate(&self) {
-        // SAFETY: job is owned by this object and remains valid until Drop.
+        // SAFETY: this object owns the job until Drop.
         unsafe {
             windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1);
         }
@@ -1150,7 +1075,7 @@ impl ProcessContainment {
 #[cfg(windows)]
 impl Drop for ProcessContainment {
     fn drop(&mut self) {
-        // KILL_ON_JOB_CLOSE terminates every descendant still in the job.
+        // KILL_ON_JOB_CLOSE ends every descendant still in the job.
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.job) };
     }
 }
@@ -1181,9 +1106,8 @@ fn install_process_tree_guard_platform() -> Result<(), UciError> {
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    // SAFETY: the job is configured before assignment. On success its handle is
-    // deliberately process-lifetime: the OS closes it during process teardown,
-    // which is exactly what triggers descendant termination after abrupt exit.
+    // SAFETY: the job is configured before this process joins it, and its
+    // handle is closed on every failure.
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
@@ -1202,9 +1126,8 @@ fn install_process_tree_guard_platform() -> Result<(), UciError> {
             windows_sys::Win32::Foundation::CloseHandle(job);
             return Err(UciError::Io(std::io::Error::last_os_error()));
         }
-        // Do not CloseHandle on the success path. Closing a kill-on-close job
-        // containing this process would terminate the CLI itself. The kernel
-        // owns cleanup when the process exits normally or is killed.
+        // The handle stays open: closing it would kill this process. The system
+        // closes it at exit, which ends every descendant.
         Ok(())
     }
 }
@@ -1228,8 +1151,8 @@ mod clock_tests {
             &sender,
         );
         let after = Instant::now();
-        // The consumer only looks now, after the reader has stamped both: the
-        // stamp is bounded by the read, not by when the event is consumed.
+        // The events are taken later than `after`, so a stamp made then would
+        // fail.
         let mut lines = Vec::new();
         while let Ok(event) = receiver.try_recv() {
             lines.push(event);
@@ -1258,7 +1181,7 @@ mod clock_tests {
 
     #[test]
     fn the_reader_skips_an_overlong_line_and_keeps_delivering_the_next_ones() {
-        // Small reads, so the long line spans many buffer refills.
+        // A small buffer, so that the long line spans many refills.
         let mut input = b"info depth 1\n".to_vec();
         input.extend(vec![b'x'; MAX_PROTOCOL_LINE_BYTES * 2]);
         input.extend(b"\r\nbestmove e2e4\n");
@@ -1304,10 +1227,8 @@ mod clock_tests {
 mod termination_tests {
     use super::*;
 
-    /// An engine that dies mid-protocol must carry its exit status out with
-    /// it. That status is the forensic difference between an engine that
-    /// failed and a pipe that closed for some other reason, and without it
-    /// every incident report reads the same.
+    /// The exit status tells an engine that failed from a pipe that closed for
+    /// another reason.
     #[tokio::test]
     async fn eof_reports_the_child_exit_status() {
         #[cfg(windows)]

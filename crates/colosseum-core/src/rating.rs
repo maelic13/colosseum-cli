@@ -1,27 +1,20 @@
-//! Engine rating: Ordo-style joint maximum-likelihood ratings recomputed from
-//! the full set of game results ([`ml_ratings`]), single-engine performance
-//! ratings against fixed opponents ([`performance_rating`]), and asymptotic
-//! error bars for the ML estimates ([`rating_error`]). Recomputing from
-//! standings is order-independent and has no tuning knob, unlike incremental
-//! K-factor Elo — the same games always produce the same ratings.
+//! Maximum-likelihood ratings recomputed from the full standings, so the order
+//! of the games does not matter. [`performance_rating`] rates one engine
+//! against fixed opponents, and [`rating_error`] gives the error bars.
 
 use std::collections::HashMap;
 
 use crate::{ids::EngineId, standings::Standings};
 
-/// Expected score for player A against player B under the logistic Elo model.
+/// Expected score of `ra` against `rb` under the logistic Elo model.
 fn expected(ra: f64, rb: f64) -> f64 {
     1.0 / (1.0 + 10f64.powf((rb - ra) / 400.0))
 }
 
-/// Performance rating: the rating at which the expected score against the
-/// given (fixed) opponent ratings equals the achieved score. Used to estimate
-/// a single engine's strength without touching its opponents' ratings.
-///
-/// `results` holds one `(opponent_rating, points_scored, games)` entry per
-/// opponent. Returns `None` when no games were played. A 0% or 100% score has
-/// no finite solution and is capped 800 points below the weakest / above the
-/// strongest opponent faced, matching common practice.
+/// Performance rating: the rating whose expected score against these fixed
+/// opponents equals the score achieved. `results` holds
+/// `(opponent_rating, points, games)`. A score of 0% or 100% has no finite
+/// solution and is capped 800 points beyond the weakest or strongest opponent.
 #[must_use]
 pub fn performance_rating(results: &[(f64, f64, u32)]) -> Option<f64> {
     let total_games: u32 = results.iter().map(|r| r.2).sum();
@@ -39,8 +32,7 @@ pub fn performance_rating(results: &[(f64, f64, u32)]) -> Option<f64> {
         return Some(max_opp + 800.0);
     }
 
-    // Expected total score is strictly increasing in the candidate rating, so
-    // the unique solution can be bisected.
+    // The expected total rises strictly with the rating, so bisect.
     let expected_total = |r: f64| -> f64 {
         results
             .iter()
@@ -60,26 +52,15 @@ pub fn performance_rating(results: &[(f64, f64, u32)]) -> Option<f64> {
     Some(0.5 * (lo + hi))
 }
 
-/// Weight of the Bayesian prior in [`ml_ratings`]: every engine carries this
-/// many *virtual draws against its own prior rating*. A tiny sample can no
-/// longer swing wildly (one real win against 3 virtual draws is a modest
-/// bump, not a capped +800 performance), while after a few dozen real games
-/// the prior's influence fades below the rating error. The same idea as
-/// Ordo's prior weight.
+/// Bayesian prior of [`ml_ratings`]: virtual draws each engine plays against
+/// its own prior rating. They keep a few games from giving a capped rating, and
+/// fade below the rating error after a few dozen games.
 const PRIOR_WEIGHT: u32 = 6;
 
-/// Joint maximum-likelihood ratings for a whole tournament (Ordo-style).
-///
-/// Iteratively sets every engine's rating to its [`performance_rating`]
-/// against the others' current ratings (synchronous update with damping),
-/// then re-centres so the mean rating of engines *that played* equals the
-/// mean of their priors — ML determines only rating differences, so the
-/// anchor keeps the numbers on the library's scale. Each engine also plays
-/// [`PRIOR_WEIGHT`] virtual draws against its own prior, so early estimates
-/// are damped toward the prior instead of jumping to capped extremes.
-/// Engines without games keep their prior untouched. Order-independent and
-/// K-free: the same set of games always yields the same ratings, regardless
-/// of play order.
+/// Joint maximum-likelihood ratings: each engine's [`performance_rating`]
+/// against the others' current ratings, iterated until it settles. Games fix
+/// only the differences, so the mean of the engines that played is held at the
+/// mean of their priors. An engine without games keeps its prior.
 #[must_use]
 pub fn ml_ratings(standings: &Standings, priors: &[(EngineId, f64)]) -> HashMap<EngineId, f64> {
     let mut ratings: HashMap<EngineId, f64> = priors.iter().copied().collect();
@@ -99,8 +80,8 @@ pub fn ml_ratings(standings: &Standings, priors: &[(EngineId, f64)]) -> HashMap<
         / played.len() as f64;
 
     for _ in 0..200 {
-        // Synchronous step: every performance rating is computed against the
-        // previous iteration's ratings, damped 50/50 for stable convergence.
+        // Every rating is computed from the previous round's and damped by
+        // half, so that the iteration converges.
         let mut next = ratings.clone();
         let mut max_change: f64 = 0.0;
         for &id in &played {
@@ -112,9 +93,8 @@ pub fn ml_ratings(standings: &Standings, priors: &[(EngineId, f64)]) -> HashMap<
                     (ratings[&opp], h2h.points(), h2h.games())
                 })
                 .collect();
-            // The Bayesian prior: virtual draws against the engine's own
-            // prior rating (not its current estimate — the prior is the
-            // anchor, otherwise it would drift with the iteration).
+            // The virtual draws are against the prior: against the current
+            // estimate they would drift with the iteration.
             let prior = priors
                 .iter()
                 .find(|(pid, _)| *pid == id)
@@ -127,7 +107,6 @@ pub fn ml_ratings(standings: &Standings, priors: &[(EngineId, f64)]) -> HashMap<
                 next.insert(id, new);
             }
         }
-        // Re-centre onto the prior mean.
         let mean: f64 = played.iter().map(|id| next[id]).sum::<f64>() / played.len() as f64;
         for id in &played {
             *next.get_mut(id).unwrap() += prior_mean - mean;
@@ -140,12 +119,8 @@ pub fn ml_ratings(standings: &Standings, priors: &[(EngineId, f64)]) -> HashMap<
     ratings
 }
 
-/// [`ml_ratings`] with an *anchor set*: only `updatable` engines move; every
-/// other participant stays pinned at its prior — visually and inside the
-/// computation, exactly like rating a newcomer against an established, fixed
-/// field. Updatable engines are estimated jointly against the mixture of
-/// anchored opponents and each other (with the same prior damping); no
-/// re-centring is applied — the anchors pin the scale.
+/// [`ml_ratings`] with anchors: only `updatable` engines move, and every other
+/// one stays at its prior. The anchors fix the scale, so nothing is re-centred.
 #[must_use]
 pub fn ml_ratings_anchored(
     standings: &Standings,
@@ -195,18 +170,10 @@ pub fn ml_ratings_anchored(
     ratings
 }
 
-/// Asymptotic 95%-confidence half-width (± Elo) of an engine's ML rating.
-///
-/// The observed Fisher information of a rating under the logistic Elo model is
-/// `I = Σ_games e·(1−e)·(ln10/400)²`, where `e` is the expected score against
-/// that game's opponent at the given ratings; the standard error is `1/√I` and
-/// the 95% interval is `±1.96·SE`. Draws carry the same information as decisive
-/// games here (a slight underestimate of certainty in drawish play — acceptable
-/// for a live read; use the two-engine [`crate::elo_with_error`] card for
-/// match-precision intervals).
-///
-/// Returns `None` when the engine has no games, or when every game carries no
-/// information (expected score pinned at 0/1 — e.g. an 800-point cap).
+/// 95% half-width of a maximum-likelihood rating in Elo: `1.96 / sqrt(I)`, with
+/// the Fisher information `I = Σ e(1 − e)(ln 10 / 400)²` over the games and `e`
+/// the expected score. A draw counts like a decisive game, which overstates the
+/// error when many are drawn. `None` without games.
 #[must_use]
 pub fn rating_error(
     standings: &Standings,
@@ -252,17 +219,16 @@ mod tests {
 
     #[test]
     fn performance_rating_matches_even_score() {
-        // 50% against a single 1500-rated opponent -> exactly 1500.
         let r = performance_rating(&[(1500.0, 2.0, 4)]).unwrap();
         assert!((r - 1500.0).abs() < 0.01, "got {r}");
     }
 
     #[test]
     fn performance_rating_beats_stronger_field() {
-        // 75% against 1500s is ~+191 Elo (logistic model).
+        // A 75% score is +190.8 Elo on the logistic curve.
         let r = performance_rating(&[(1500.0, 7.5, 10)]).unwrap();
         assert!((r - 1690.8).abs() < 1.0, "got {r}");
-        // Symmetric: 25% is ~-191.
+        // 25% is -190.8.
         let r = performance_rating(&[(1500.0, 2.5, 10)]).unwrap();
         assert!((r - 1309.2).abs() < 1.0, "got {r}");
     }
@@ -283,7 +249,6 @@ mod tests {
 
     #[test]
     fn performance_rating_weights_mixed_opposition() {
-        // Even score against a mixed field lands between the opponents.
         let r = performance_rating(&[(1400.0, 1.0, 2), (1600.0, 1.0, 2)]).unwrap();
         assert!((r - 1500.0).abs() < 2.0, "got {r}");
     }
@@ -310,8 +275,7 @@ mod tests {
         let mut s = Standings::with_engines(&[a, b]);
         s.record(game(a, b, GameResult::WhiteWin));
         s.record(game(b, a, GameResult::WhiteWin));
-        // 50% each pulls the ratings together; the prior keeps them from
-        // collapsing entirely on two games. Mean preserved at 1600.
+        // The prior draws keep two games from closing the whole gap.
         let r = ml_ratings(&s, &[(a, 1500.0), (b, 1700.0)]);
         assert!(r[&a] > 1500.0 && r[&a] < 1600.0, "a={}", r[&a]);
         assert!(r[&b] < 1700.0 && r[&b] > 1600.0, "b={}", r[&b]);
@@ -324,8 +288,7 @@ mod tests {
         let b = EngineId::new();
         let mut s = Standings::with_engines(&[a, b]);
         s.record(game(a, b, GameResult::WhiteWin));
-        // One win must NOT produce a capped ±400 split — the prior draws
-        // keep it a modest bump (~±45).
+        // The prior draws keep one win from giving a capped split.
         let r = ml_ratings(&s, &[(a, 1500.0), (b, 1500.0)]);
         let diff = r[&a] - r[&b];
         assert!(diff > 10.0 && diff < 120.0, "diff={diff}");
@@ -337,7 +300,6 @@ mod tests {
         let b = EngineId::new();
         let c = EngineId::new();
         let mut s = Standings::with_engines(&[a, b, c]);
-        // a beats b and c twice; b beats c twice.
         for _ in 0..2 {
             s.record(game(a, b, GameResult::WhiteWin));
             s.record(game(a, c, GameResult::WhiteWin));
@@ -354,7 +316,7 @@ mod tests {
     fn ml_75_percent_approaches_logistic_gap_with_volume() {
         let a = EngineId::new();
         let b = EngineId::new();
-        // 75% over 10 games: noticeably damped by the prior.
+        // 75% over 10 games, damped by the prior draws.
         let mut small = Standings::with_engines(&[a, b]);
         for _ in 0..7 {
             small.record(game(a, b, GameResult::WhiteWin));
@@ -370,8 +332,7 @@ mod tests {
         );
         assert!(((r[&a] + r[&b]) / 2.0 - 1500.0).abs() < 0.5);
 
-        // 75% over 400 games: the prior washes out; the pure logistic gap
-        // for a 75% score is 190.8.
+        // 75% over 400 games, close to the undamped gap of 190.8.
         let mut large = Standings::with_engines(&[a, b]);
         for _ in 0..280 {
             large.record(game(a, b, GameResult::WhiteWin));
@@ -397,8 +358,7 @@ mod tests {
         s.record(game(a, b, GameResult::Draw));
         let r = ml_ratings(&s, &[(a, 1500.0), (b, 1600.0), (c, 2400.0)]);
         assert!((r[&c] - 2400.0).abs() < EPS);
-        // a and b drew: pulled toward each other (one draw against six
-        // prior draws only nudges them), mean preserved at 1550.
+        // One draw against six prior draws moves a and b slightly together.
         assert!(r[&a] > 1500.0 && r[&b] < 1600.0 && r[&a] < r[&b]);
         assert!(((r[&a] + r[&b]) / 2.0 - 1550.0).abs() < 0.5);
     }
@@ -408,7 +368,7 @@ mod tests {
         let a = EngineId::new();
         let b = EngineId::new();
         let mut s = Standings::with_engines(&[a, b]);
-        // a crushes b 8-0-2 (80%).
+        // a scores 80% against b.
         for _ in 0..8 {
             s.record(game(a, b, GameResult::WhiteWin));
         }
@@ -416,9 +376,7 @@ mod tests {
         s.record(game(b, a, GameResult::WhiteWin));
         let priors = [(a, 1500.0), (b, 1500.0)];
         let r = ml_ratings_anchored(&s, &priors, &[a]);
-        // b is anchored, exactly at its prior.
         assert!((r[&b] - 1500.0).abs() < EPS, "b={}", r[&b]);
-        // a moved up against the fixed opponent (damped by the prior draws).
         assert!(r[&a] > 1550.0 && r[&a] < 1500.0 + 260.0, "a={}", r[&a]);
     }
 
@@ -438,9 +396,9 @@ mod tests {
         let ratings: HashMap<EngineId, f64> = [(a, 1500.0), (b, 1500.0)].into();
         let e_few = rating_error(&few, &ratings, a).unwrap();
         let e_many = rating_error(&many, &ratings, a).unwrap();
-        // 4× the games → half the standard error.
+        // Four times the games halve the standard error.
         assert!((e_few / e_many - 2.0).abs() < 0.01, "{e_few} vs {e_many}");
-        // Sanity scale: 10 games between equals → SE ≈ 110 Elo, ±215 at 95%.
+        // Ten games between equals: a standard error of 110 Elo, ±215 at 95%.
         assert!((e_few - 215.3).abs() < 1.0, "got {e_few}");
     }
 

@@ -1,4 +1,5 @@
-//! What a running tune's progress blocks show: the centres' movement and each iteration.
+//! Progress blocks of a running tune: how its centres move and what each
+//! iteration did.
 
 use crate::composition::shared::{fault_allowance_text, fault_counts_text};
 use crate::composition::spsa::DurableSpsaOutput;
@@ -7,16 +8,11 @@ use crate::{match_runner, progress, spsa_driver};
 use colosseum_application::SpsaRunSettings;
 use colosseum_core::{SpsaDerivedKnob, SpsaIteration, round_half_away_from_zero};
 
-/// Which centres a tune has moved, measured in the fraction of each knob's own
-/// range that it travelled.
-///
-/// A raw centre change is not comparable between knobs: ten units of a
-/// thousand-wide knob and ten units of a twenty-wide one are different facts.
-/// Range units make the three largest moves the three that matter.
+/// How far each centre moved, as a fraction of its knob's range, so knobs of
+/// different widths compare.
 pub(crate) struct SpsaCentreTracker {
-    /// Knob name, the width of its range and its rails, in schedule order.
+    /// In schedule order.
     knobs: Vec<SpsaKnobRange>,
-    /// The centres the tune started from.
     initial: Vec<f64>,
     /// The centres at the previous published block.
     previous: Vec<f64>,
@@ -47,10 +43,6 @@ impl SpsaCentreTracker {
     }
 
     /// The three largest moves since the tune began, largest first.
-    ///
-    /// This is the one trajectory signal a reader can act on while the run is
-    /// going: a knob that has travelled a long way is being pushed, and one
-    /// that has not is either right or dead.
     pub(crate) fn moves_since_start(&self, centers: &[f64]) -> Option<String> {
         self.largest(&self.initial, centers)
     }
@@ -89,8 +81,8 @@ impl SpsaCentreTracker {
         })
     }
 
-    /// Knobs whose centre now rounds onto one of its own rails, which is where
-    /// the gradient becomes one-sided.
+    /// Knobs whose centre rounds onto a range end, where the gradient becomes
+    /// one-sided.
     pub(crate) fn at_a_rail(&self, centers: &[f64]) -> String {
         if centers.len() != self.knobs.len() {
             return "unknown".to_owned();
@@ -117,7 +109,7 @@ impl SpsaCentreTracker {
         }
     }
 
-    /// Take the centres a published block reported as the new baseline.
+    /// Takes a published block's centres as the new baseline.
     pub(crate) fn remember(&mut self, centers: &[f64]) {
         if centers.len() == self.knobs.len() {
             self.previous = centers.to_vec();
@@ -125,12 +117,9 @@ impl SpsaCentreTracker {
     }
 }
 
-/// What one committed iteration says about the search: the mini-match it
-/// played, the gain and perturbation scale it used, and what moved.
-///
-/// This is the trajectory. It is recorded rather than printed, because a
-/// console that shows it every block is a console nobody reads; `run.log` and
-/// `spsa status` are where it is wanted.
+/// One iteration's mini-match score, gain and perturbation scale, and largest
+/// moves. Progress blocks record it without printing it; `spsa status` prints
+/// it.
 pub(crate) fn spsa_iteration_detail(
     iteration: &spsa_driver::SpsaCommittedIteration,
     moves: Option<String>,
@@ -163,13 +152,9 @@ pub(crate) fn spsa_iteration_detail(
     ]
 }
 
-/// What a tune tells the operator while it runs: how far through the horizon
-/// it is, how long is left, whether anything is faulting, which centres have
-/// hit a rail, and which knobs the search has actually moved.
-///
-/// A stop requested before the horizon gets its own time beside the time to
-/// the end, from the same rate: a tune stopped at 2,000 of 6,000 iterations
-/// is waited for until 2,000.
+/// The tune's progress block: games, faults, centres at a range end and time
+/// left. A stop requested before the horizon gets its own estimate, at the same
+/// rate.
 pub(crate) fn spsa_progress_block(
     observer: &DurableSpsaOutput,
     schedule: &ProgressSchedule,
@@ -217,8 +202,8 @@ pub(crate) fn spsa_progress_block(
         ),
     );
     if let Some(iteration) = &last {
-        // A centre at its bound is being measured wrongly, which is worth
-        // interrupting a tune for; "none" is not worth a line.
+        // At a range end the gradient is one-sided, which is worth a line;
+        // "none" is not.
         let railed = centres.at_a_rail(&iteration.centers_after);
         if railed != "none" {
             block.field("at a rail", railed);
@@ -245,7 +230,7 @@ pub(crate) fn spsa_progress_block(
         Some(left) => progress::format_duration(left.as_secs_f64()),
         None => "unknown".to_owned(),
     };
-    // A stop at or past the horizon is the end, which the next line says.
+    // A stop at or past the horizon is the end, which the next line gives.
     if let Some(stop) = stop_after_iteration
         .map(u64::from)
         .filter(|stop| *stop < total)
@@ -258,13 +243,13 @@ pub(crate) fn spsa_progress_block(
             ),
         );
     }
-    // Last, so the eye finds it in the same place on every block.
+    // Last, so it is in the same place on every block.
     block.field("time remaining", time_for(total.saturating_sub(done)));
     block
 }
 
-/// The gain and perturbation scale an iteration used, collapsed when every
-/// knob agrees and shown as a range when they do not.
+/// The gain `a` and perturbation scale `c`: one value when every knob agrees, a
+/// range otherwise.
 pub(super) fn coefficient_summary(prepared: &SpsaIteration) -> String {
     let summarize = |values: Vec<f64>| -> String {
         let low = values.iter().copied().fold(f64::INFINITY, f64::min);

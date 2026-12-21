@@ -1,4 +1,4 @@
-//! Reading games from a journal, a structured report or a log, by the source's authority.
+//! Reading games from a journal, a structured report or a log.
 
 use super::*;
 
@@ -7,20 +7,19 @@ pub(super) struct SourceGames {
     pub(super) games: Vec<RawGame>,
     pub(super) perspective: String,
     pub(super) paired_capable: bool,
-    /// Games the source recorded but did not count towards its official
-    /// sample, so a reader can see they were left out rather than lost.
+    /// Games the source recorded outside its official sample.
     pub(super) excluded: ExcludedGames,
     pub(super) telemetry: SearchTelemetryReport,
     /// The perspective's engine and its opponent, when the source names them.
     pub(super) names: Option<[String; 2]>,
-    /// The games are against more than one opponent, as a tournament's PGN
-    /// is: pooling them into one pentanomial and Elo gives no rating.
+    /// The games are against more than one opponent, as in a tournament's PGN,
+    /// so pooling them gives no rating.
     pub(super) several_opponents: bool,
 }
 
-/// Read one evidence source, from `subject`'s side when the source names
-/// it. A PGN chooses its side by name as it reads; a structured source is
-/// read from engine A's side and turned round when the subject is engine B.
+/// Read one source from `subject`'s side. A PGN is read by name; a structured
+/// source is read from engine A's side and reversed when the subject is engine
+/// B.
 pub(super) fn read_source(
     authority: &'static str,
     path: &Path,
@@ -183,11 +182,8 @@ pub(super) fn collect_structured_candidates(
     }
 }
 
-/// Read one array of structured games, counting what it cannot score.
-///
-/// A driver records the game it abandoned on an infrastructure fault and then
-/// leaves it out of its own statistics. The replay does the same, and says how
-/// many it left out so the count agrees with the run's own PGN.
+/// Parse an array of structured games. Games the run could not score are
+/// counted apart, as the run itself did.
 pub(super) fn structured_candidate<'a>(
     values: impl Iterator<Item = &'a Value>,
 ) -> (Vec<RawGame>, ExcludedGames) {
@@ -206,8 +202,8 @@ pub(super) fn structured_candidate<'a>(
 }
 
 pub(super) fn parse_structured_game(value: &Value) -> Option<RawGame> {
-    // The forensic log reads games one event at a time and has no array to
-    // count exclusions against, so the guard stays here as well.
+    // A log is parsed one event at a time, not as an array, so unscorable games
+    // are refused here too.
     if value.get("scorable").and_then(Value::as_bool) == Some(false) {
         return None;
     }
@@ -222,14 +218,12 @@ pub(super) fn parse_structured_game(value: &Value) -> Option<RawGame> {
     let slot = structured_slot(value);
     let first_white = white.and_then(side_had_white);
     let outcome = match white {
-        // A match or an SPRT names the two sides of its own pair, so the
-        // record says outright which of them had White.
+        // A two-engine record names the side that had White.
         Some(side) if side.eq_ignore_ascii_case("a") => white_score,
         Some(side) if side.eq_ignore_ascii_case("b") => white_score.reversed(),
-        // A tournament names participants by identity instead, and its
-        // encounter alternates colours: the odd assignment gave White to the
-        // engine the pair is scored from. Taking every game from White's side
-        // would score a pair as its two colours rather than as one contest.
+        // A tournament record names a participant instead. Colours alternate
+        // within the encounter, which is scored from the engine that had White
+        // in its odd games.
         _ => match slot {
             Some(slot) if !slot.is_first_assignment() => white_score.reversed(),
             _ => white_score,
@@ -245,11 +239,9 @@ pub(super) fn parse_structured_game(value: &Value) -> Option<RawGame> {
     })
 }
 
-/// Read the pair slot a structured game records.
-///
-/// A tournament game names its encounter and its position inside it. A match
-/// or SPRT game names only its number, and there the pair is the two
-/// consecutive games that share an opening, odd first.
+/// The pair slot of a structured game: its pair in a journal record or its
+/// encounter in a tournament result. A match result has only the game number,
+/// so there a pair is two consecutive games, odd first.
 pub(super) fn structured_slot(value: &Value) -> Option<PairSlot> {
     let field = |name: &str| {
         value
@@ -257,8 +249,6 @@ pub(super) fn structured_slot(value: &Value) -> Option<PairSlot> {
             .and_then(Value::as_u64)
             .and_then(|value| u32::try_from(value).ok())
     };
-    // A journal record names its pair directly; a tournament result names its
-    // encounter; a match result names only the game number.
     for (pair, game) in [
         ("pair_number", "pair_game"),
         ("encounter", "game_in_encounter"),
@@ -277,12 +267,9 @@ pub(super) fn structured_slot(value: &Value) -> Option<PairSlot> {
     })
 }
 
-/// The games of a run's journal, `games.jsonl`: every verified line, with the
-/// games the run did not count set aside by the class it wrote them with.
-///
-/// A game nobody could score keeps its pair's or iteration's class in the
-/// journal, marked `scorable: false`; it is set aside as `unscorable`, which
-/// is how the run's own PGN tags it, so the two sources agree.
+/// The counted games of a journal, and how many others there are by sample
+/// class. An unscorable game keeps its pair's class in the journal but counts
+/// as `unscorable` here, as the run's PGN tags it.
 pub(super) fn journal_games(bytes: &[u8]) -> (Vec<RawGame>, ExcludedGames) {
     let mut games = Vec::new();
     let mut excluded = ExcludedGames::default();

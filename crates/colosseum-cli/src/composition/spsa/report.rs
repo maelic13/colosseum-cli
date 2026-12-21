@@ -1,4 +1,4 @@
-//! A finished tune's report: its result, the knobs at a rail, the warnings.
+//! A finished tune's report: result, knobs at a range end and warnings.
 
 use std::path::Path;
 
@@ -24,19 +24,15 @@ pub(crate) fn print_spsa_rail_warning(warning: &SpsaRailWarning) {
     );
 }
 
-/// Version 4 adds to `tune_audit` a warning per knob whose arms were clamped
-/// at a range end. Version 3 keeps per iteration only what the schedule
-/// cannot give again: the centres after it, its pair score and faults.
-/// Version 2 also stored the arm vectors, perturbation signs and gains, about
-/// 16 KB per iteration at 82 knobs; version 1 carried every game's full
-/// record.
+/// Schema version of a tune's `result.json`. Per iteration it keeps only what
+/// the schedule cannot give again: the centres, the pair score and the faults.
 pub(crate) const SPSA_RESULT_SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct SpsaReport {
     pub(crate) schema_version: u32,
-    /// Where the games are: the run directory's journal. Each iteration's
-    /// summary names the game numbers it holds.
+    /// The run directory's journal. Each iteration's summary names its game
+    /// numbers.
     pub(crate) games: &'static str,
     pub(crate) engine: EngineLaunchSpec,
     pub(crate) schedule: SpsaScheduleArtifact,
@@ -56,7 +52,7 @@ pub(crate) struct SpsaReport {
     pub(crate) driver: spsa_driver::SpsaDriverReport,
 }
 
-/// One row of the result table, already rendered.
+/// One rendered row of the result table.
 pub(super) struct SpsaResultRow {
     parameter: String,
     initial: String,
@@ -66,13 +62,8 @@ pub(super) struct SpsaResultRow {
     range: String,
 }
 
-/// The result as a table in tune-file order.
-///
-/// The per-parameter prose this replaces said each value twice, once
-/// unrounded and once as a `setoption` line, and neither form let a reader
-/// compare a knob against where it started or against its own range. The
-/// paste-ready forms are the `tuned-options.*` artifacts, which is where a
-/// reader who wants to copy values should go.
+/// The result table, in tune-file order. Values to paste are in the
+/// `tuned-options.*` files.
 pub(super) fn spsa_result_rows(report: &SpsaReport) -> Vec<SpsaResultRow> {
     report
         .bound_tune
@@ -107,8 +98,8 @@ pub(super) fn spsa_result_rows(report: &SpsaReport) -> Vec<SpsaResultRow> {
         .collect()
 }
 
-/// Knobs whose tuned value sits on one of its own rails, where the gradient
-/// was one-sided and the result is a boundary rather than an optimum.
+/// Knobs whose tuned value sits on a range end, where the gradient was
+/// one-sided.
 pub(super) fn spsa_railed_parameters(report: &SpsaReport) -> String {
     let railed = report
         .bound_tune
@@ -161,7 +152,7 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
         fault_counts_text(faults),
         fault_allowance_text(report.fault_policy, faults, games_played)
     );
-    // An absolute path: the reader may be in any directory when they come back.
+    // An absolute path, since it may be read from another directory.
     let files = dunce::canonicalize(run_directory)
         .unwrap_or_else(|_| run_directory.to_path_buf())
         .display()
@@ -169,8 +160,8 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
     let rule = "-".repeat(50);
 
     if report.driver.status != spsa_driver::SpsaStatus::Completed {
-        // A stopped or invalid tune has no result to tabulate; `spsa status`
-        // shows where every parameter stands at any time.
+        // A stopped or invalid tune has no result; `spsa status` shows its
+        // centres.
         println!("{rule}");
         match (&report.driver.status, &report.driver.invalid_iteration) {
             (spsa_driver::SpsaStatus::Invalid, Some(invalid)) => println!(
@@ -230,8 +221,7 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
             .zip(&widths)
             .enumerate()
             .map(|(index, (cell, width))| {
-                // The name reads left to right; every number reads right to
-                // left, so a column of them lines up on its digits.
+                // Names align left and numbers right, so digits line up.
                 if index == 0 {
                     format!("{cell:<width$}")
                 } else {
@@ -286,8 +276,8 @@ pub(crate) fn print_spsa(report: &SpsaReport, run_directory: &Path) {
     println!("  next       verify the tuned values with an SPRT against the start values");
 }
 
-/// The knobs whose arms reached a range end, with how often, from the
-/// report's audit: "none", or "Aggression at min on 12 of 40 iterations".
+/// The knobs whose arms reached a range end and how often: "none", or
+/// "Aggression at min on 12 of 40 iterations".
 pub(super) fn spsa_clamped_arms(report: &SpsaReport) -> String {
     let clamped = report
         .tune_audit

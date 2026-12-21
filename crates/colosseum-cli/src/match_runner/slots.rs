@@ -1,35 +1,27 @@
-//! The CPU slots games run on, the engines each slot keeps, and the one loop every driver runs its units through.
+//! CPU slots, the engines each slot keeps, and the loop every driver runs its
+//! games through.
 
 use super::*;
 
-/// Which CPU slot a game ran on, and when it held it.
-///
-/// The span runs from before the game's first engine was spawned to after both
-/// of its engine processes had exited, in microseconds since the Unix epoch.
-/// Two games on one slot never overlap; a run's journal is the record of that.
+/// The slot a game held, and when. The span runs from before its first engine
+/// was spawned until both were released, so spans on one slot never overlap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotOccupancy {
-    /// The slot, counting from zero, as the execution plan numbers it.
+    /// Zero-based.
     pub index: usize,
     pub started_unix_us: u64,
     pub ended_unix_us: u64,
-    /// The highest share of the slot's covered CPUs' time that went to work
-    /// outside the run, over the 500 ms intervals that overlapped the game
-    /// and had closed when it ended. Absent where the host is not measured,
-    /// and for a game shorter than what remained of one interval.
+    /// The highest share of the slot's CPU time that went to work outside the
+    /// run in any 500 ms interval overlapping the game. Absent when the host is
+    /// not measured or no interval closed during the game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside_share_max: Option<LoadShare>,
 }
 
-/// The slots of a run's execution plan that no unit holds.
-///
-/// A unit — a game, or a colour-reversed pair — takes a slot before its first
-/// engine is spawned and gives it back only after the engine processes of its
-/// last game have exited. Choosing a slot by arithmetic on the game number
-/// placed a new game on a slot still playing while a finished one idled: two
-/// games on one pinned CPU, whose searches then alternate in scheduler quanta.
-/// Taking a free slot cannot do that, and a run keeps exactly as many units
-/// live as it has slots.
+/// Free-slot pool. A unit (a game or a colour-reversed pair) holds its slot
+/// until its engines have exited or are ready for the next unit. A slot picked
+/// by game number could still be busy, and two games would then share pinned
+/// CPUs.
 #[derive(Debug)]
 pub struct SlotPool {
     held: Vec<bool>,
@@ -42,14 +34,14 @@ impl SlotPool {
         }
     }
 
-    /// Take the lowest-numbered free slot, or `None` when every slot is held.
+    /// Take the lowest-numbered free slot.
     pub fn take(&mut self) -> Option<usize> {
         let position = self.held.iter().position(|held| !held)?;
         self.held[position] = true;
         Some(position)
     }
 
-    /// Give a slot back. Its unit's engines have exited.
+    /// The unit's engines must have exited or be ready for the next unit.
     pub fn give_back(&mut self, position: usize) {
         debug_assert!(
             self.held.get(position).copied().unwrap_or(false),
@@ -60,45 +52,31 @@ impl SlotPool {
         }
     }
 
-    /// Slots currently held: the number of live units.
     #[must_use]
     pub fn held(&self) -> usize {
         self.held.iter().filter(|held| **held).count()
     }
 }
 
-/// How a slot loop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlotsEnded {
-    /// Nothing was left to launch, and every launched unit was handled.
     Drained,
     /// The cancellation's grace ran out and the units in flight were aborted.
     Abandoned,
 }
 
-/// Where a slot loop runs its units.
 pub(crate) struct Slots<'a> {
     pub(crate) pool: SlotPool,
     pub(crate) concurrency: usize,
-    /// Abandon the units in flight when this cancellation says to.
+    /// Its abandon signal aborts the units in flight.
     pub(crate) abandon: &'a Cancellation,
 }
 
-/// Run units on slots: the one loop every driver shares.
-///
-/// `next` is asked for a unit only when a slot is free; `None` means nothing
-/// is to be launched now (the run is stopping, its schedule is spent, or its
-/// own rule says so). `launch` turns the unit into its work on the slot it
-/// holds, the lowest-numbered free one. A finished unit gives its slot back
-/// — its engines have exited, or are kept ready for the slot's next unit —
-/// and is handed to `done` on the loop task, in the order units are joined.
-/// The loop ends when nothing is in flight and nothing is to be launched,
-/// or when the cancellation abandons the units in flight: one cancellation
-/// path, which gives them their bounded grace before aborting them. Whether a
-/// stop still launches units is `next`'s to say. An error from `next`, from
-/// `done` or from a worker ends it too. However it ends, no unit's work
-/// outlives the call: the units still in flight are aborted and waited for,
-/// so their engine processes have been ended when it returns.
+/// Slot loop. While a slot is free it asks `next` for a unit (`None`: nothing
+/// to launch now) and spawns `launch`'s future; `done` gets each result on the
+/// loop task, in the order units finish. It ends when nothing is in flight or
+/// to be launched, on abandon, or on any error. Units still in flight are then
+/// aborted and awaited, so no engine process outlives the call.
 pub(crate) async fn run_on_slots<S, U, O, E, F>(
     state: &mut S,
     slots: Slots<'_>,
@@ -162,19 +140,16 @@ where
     }
 }
 
-/// Abort the units in flight and wait until each is gone. A unit's future is
-/// dropped when it is aborted, and with it the engine processes it holds,
-/// which are killed on drop; waiting for the aborts means that has happened
-/// before the loop returns, not at some later point of the runtime's choosing.
+/// Abort the units in flight and wait for them. Dropping a unit's future kills
+/// its engines, and the wait ensures that has happened on return.
 async fn end_in_flight<T: 'static>(workers: &mut tokio::task::JoinSet<T>) {
     workers.abort_all();
     while workers.join_next().await.is_some() {}
 }
 
-/// Microseconds since the Unix epoch, anchored once per process to the wall
-/// clock and advanced by the monotonic clock. The journal's slot spans read
-/// as a timeline, and a wall-clock step during a run (a time sync) cannot
-/// make two spans on one slot appear to overlap.
+/// Microseconds since the Unix epoch: the wall clock read once per process,
+/// advanced by the monotonic clock. A time sync during a run thus cannot make
+/// two spans on one slot overlap.
 pub(super) fn unix_us() -> u64 {
     static ANCHOR: std::sync::OnceLock<(u64, std::time::Instant)> = std::sync::OnceLock::new();
     let (wall_us, started) = ANCHOR.get_or_init(|| {
@@ -194,8 +169,7 @@ pub(super) fn unix_us() -> u64 {
 #[serde(rename_all = "kebab-case")]
 pub enum EngineProcesses {
     /// Each slot keeps its two engine processes from game to game, restarting
-    /// one after a fault or when its launch or option names change, as a
-    /// runner that keeps engines for a whole tournament does. An engine's
+    /// one after a fault or when its launch or option names change. An engine's
     /// one-time work is paid once per run, not inside a game's search.
     #[default]
     PerSlot,
@@ -203,9 +177,8 @@ pub enum EngineProcesses {
     PerGame,
 }
 
-/// The engines each slot keeps between its games, one per side: index 0 is
-/// engine A, 1 is engine B, whichever colour they play. A slot has one live
-/// game at a time, so a slot's engines are never shared between two games.
+/// Each slot's kept engines, engine A at index 0 and B at 1, whichever colour
+/// they play.
 pub struct SlotEngines {
     slots: Vec<tokio::sync::Mutex<[Option<KeptEngine>; 2]>>,
 }
@@ -220,7 +193,7 @@ impl std::fmt::Debug for SlotEngines {
 }
 
 impl SlotEngines {
-    /// A store for `mode`: `None` when every game starts its own engines.
+    /// `None` when every game starts its own engines.
     #[must_use]
     pub fn for_mode(mode: EngineProcesses, slots: usize) -> Option<Arc<Self>> {
         (mode == EngineProcesses::PerSlot).then(|| {
@@ -245,8 +218,8 @@ impl SlotEngines {
         }
     }
 
-    /// Quit every kept engine. A run calls this when it ends; engines it
-    /// never reaches are killed with their handles.
+    /// Quit every kept engine at the end of a run. Any it does not reach is
+    /// killed when its handle drops.
     pub async fn shutdown(&self) {
         for slot in &self.slots {
             let engines = std::mem::take(&mut *slot.lock().await);

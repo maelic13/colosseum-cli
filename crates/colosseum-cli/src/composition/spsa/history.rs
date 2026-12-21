@@ -16,30 +16,29 @@ pub(crate) struct SpsaHistoryReport {
     pub(crate) run_status: RunStatus,
     pub(crate) completed_iterations: u64,
     pub(crate) planned_iterations: u32,
-    /// The tune's overlap; absent for a synchronous tune.
+    /// Absent for a synchronous tune.
     #[serde(skip_serializing_if = "is_zero")]
     pub(crate) overlap: u32,
-    /// The tune's knob names, in the order of every row's centres.
+    /// In the order of every row's centres.
     pub(crate) knobs: Vec<String>,
     pub(crate) rows: Vec<SpsaHistoryRow>,
 }
 
-/// The floating centres after `iteration` completed iterations; iteration 0
-/// is the tune's initial values.
+/// The unrounded centres after `iteration` completed iterations; 0 is the
+/// initial values.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct SpsaHistoryRow {
     pub(crate) iteration: u64,
     pub(crate) centers: Vec<f64>,
-    /// Per knob, in the order of `centers`: the iterations so far whose arm
-    /// `centre - c` was sent as the knob's minimum.
+    /// Per knob: the iterations so far whose arm `centre - c` was sent as the
+    /// knob's minimum.
     pub(crate) clamped_at_min: Vec<u32>,
     /// The same for `centre + c` and the maximum.
     pub(crate) clamped_at_max: Vec<u32>,
 }
 
-/// The rows of a tune's history: its initial centres, then the centres after
-/// each completed iteration, thinned to every `every`th iteration while always
-/// keeping the initial centres and the latest iteration.
+/// The centres after every `every`th iteration, and always the initial and the
+/// latest ones.
 pub(crate) fn spsa_history_rows(
     initial: &[f64],
     completed: &[spsa_driver::SpsaIterationSummary],
@@ -65,8 +64,6 @@ pub(crate) fn spsa_history_rows(
     .collect()
 }
 
-/// The history as comma-separated values: `iteration` and the knob names,
-/// then one row per iteration.
 pub(crate) fn spsa_history_csv(report: &SpsaHistoryReport) -> String {
     let mut text = std::iter::once("iteration".to_owned())
         .chain(report.knobs.iter().map(|name| csv_field(name)))
@@ -84,7 +81,6 @@ pub(crate) fn spsa_history_csv(report: &SpsaHistoryReport) -> String {
     text
 }
 
-/// A knob name as one CSV field, quoted when it holds a separator or a quote.
 pub(super) fn csv_field(name: &str) -> String {
     if name.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", name.replace('"', "\"\""))
@@ -93,7 +89,8 @@ pub(super) fn csv_field(name: &str) -> String {
     }
 }
 
-/// The history as a table an operator reads, centres to three decimals.
+/// The history as a text table. `<n` and `>n` mark a knob clamped `n` times at
+/// its minimum or maximum.
 pub(crate) fn spsa_history_table(report: &SpsaHistoryReport) -> String {
     let headers = std::iter::once("iteration".to_owned())
         .chain(report.knobs.iter().cloned())

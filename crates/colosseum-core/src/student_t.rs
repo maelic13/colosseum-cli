@@ -1,12 +1,9 @@
-//! Student's t distribution: its distribution function and its quantile,
-//! for any positive degrees of freedom, whole or not (Welch's are not).
-//!
-//! The distribution function is the regularized incomplete beta function,
-//! evaluated by its continued fraction; the quantile inverts it by bisection
-//! to the last representable digit, so no table of quantiles is needed.
+//! Student's t distribution for any positive degrees of freedom, whole or not,
+//! as Welch's interval needs. The distribution function is a regularized
+//! incomplete beta function, and bisection inverts it for the quantile.
 
-/// The natural logarithm of the gamma function for `x > 0` (Lanczos, g = 7,
-/// nine terms; relative error below 1e-15 on the range used here).
+/// Log-gamma for `x > 0` by the Lanczos approximation (g = 7, nine terms), with
+/// a relative error below 1e-15 on the range used here.
 fn ln_gamma(x: f64) -> f64 {
     const COEFFICIENTS: [f64; 9] = [
         0.999_999_999_999_809_9,
@@ -32,7 +29,7 @@ fn ln_gamma(x: f64) -> f64 {
     0.5 * (2.0 * std::f64::consts::PI).ln() + (x + 0.5) * t.ln() - t + sum.ln()
 }
 
-/// The continued fraction of the incomplete beta function (modified Lentz).
+/// Continued fraction of the incomplete beta function (modified Lentz).
 fn beta_fraction(a: f64, b: f64, x: f64) -> f64 {
     const TINY: f64 = 1e-300;
     let (qab, qap, qam) = (a + b, a + 1.0, a - 1.0);
@@ -93,9 +90,8 @@ fn incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     }
 }
 
-/// `P(T ≤ t)` for Student's t with `degrees_of_freedom > 0`; `None` for
-/// degrees of freedom that are not positive and finite, or a `t` that is
-/// not a number.
+/// `P(T ≤ t)`; `None` unless the degrees of freedom are positive and finite and
+/// `t` is a number.
 #[must_use]
 pub fn student_t_cdf(t: f64, degrees_of_freedom: f64) -> Option<f64> {
     if !(degrees_of_freedom.is_finite() && degrees_of_freedom > 0.0) || t.is_nan() {
@@ -110,9 +106,8 @@ pub fn student_t_cdf(t: f64, degrees_of_freedom: f64) -> Option<f64> {
     Some(if t >= 0.0 { 1.0 - tail } else { tail })
 }
 
-/// The `probability` quantile of Student's t with `degrees_of_freedom > 0`:
-/// the `t` with `P(T ≤ t) = probability`; `None` outside `0 < p < 1` or for
-/// degrees of freedom that are not positive and finite.
+/// The `t` with `P(T ≤ t) = probability`; `None` outside `0 < p < 1` or without
+/// positive, finite degrees of freedom.
 #[must_use]
 pub fn student_t_quantile(probability: f64, degrees_of_freedom: f64) -> Option<f64> {
     if !(probability > 0.0 && probability < 1.0) {
@@ -184,7 +179,7 @@ mod tests {
                 assert!((student_t_cdf(t, df).unwrap() - p).abs() < 1e-12);
             }
         }
-        // Between its whole neighbours.
+        // Between the quantiles of 2 and 3 degrees of freedom.
         let between = student_t_quantile(0.975, 2.5).unwrap();
         assert!(between < 4.302_652_73 && between > 3.182_446_3);
     }

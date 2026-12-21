@@ -4,14 +4,9 @@ use super::*;
 
 pub(super) const Z95: f64 = 1.959_963_984_540_054;
 
-/// The `ColosseumSample` class of a game a run recorded but cannot score.
-///
-/// The runner abandons a game on an infrastructure fault — an engine that
-/// never spawned, an affinity call the operating system refused — and still
-/// writes it, because the abandoned game is the evidence for the abort. It
-/// carries a result only because the report and PGN shapes require one, and
-/// every driver leaves it out of its own statistics. A replay that scored it
-/// would report a larger sample than the run ever had.
+/// The `ColosseumSample` class of a game abandoned on an infrastructure fault.
+/// It is written as evidence, with a placeholder result, and no statistic
+/// counts it.
 pub const UNSCORABLE_SAMPLE: &str = "unscorable";
 
 /// The `ColosseumSample` class of a game that counts.
@@ -62,8 +57,8 @@ pub struct StatsReplayReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_phases: Option<GamePhaseReport>,
     /// The replayed games by colour, the perspective's engine first. Absent
-    /// when the source cannot say which engine had White, or names more than
-    /// two engines.
+    /// when the source does not say who had White, or names more than two
+    /// engines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_colour: Option<Vec<EngineColourResults>>,
     /// How a run directory's counted games ended, overall and per engine.
@@ -72,15 +67,13 @@ pub struct StatsReplayReport {
     /// A run directory's faulted games and time losses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faults: Option<FaultReport>,
-    /// A tournament's standings and pairs. A tournament has no pooled
-    /// pentanomial or Elo: its games are against several opponents.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tournament: Option<TournamentAnalysis>,
 }
 
-/// The complete colour-reversed units among `games`, as a pentanomial, and
-/// how many games they hold. A unit counts when both of its assignments are
-/// there, in order, on one opening; any other game is left unpaired.
+/// The complete colour-reversed units among `games` as a pentanomial, and how
+/// many games they hold. A unit needs both assignments, in order, on one
+/// opening.
 pub(super) fn pair_units(games: &[RawGame]) -> (PentanomialVector, usize) {
     let mut sample = PentanomialVector::default();
     let mut paired_games = 0;
@@ -247,8 +240,8 @@ pub(super) fn build_report(
     }
 }
 
-/// The names of engines A and B of the run directory a structured source
-/// sits in, as its PGN names them: the label, or the executable's file stem.
+/// The names of engines A and B from the configuration beside `source`, as the
+/// run's PGN has them: the label, or the executable's file stem.
 pub(crate) fn run_engine_names(source: &Path) -> Option<[String; 2]> {
     let config: Value =
         serde_json::from_slice(&fs::read(source.parent()?.join("resolved-config.json")).ok()?)
@@ -265,8 +258,7 @@ pub(crate) fn run_engine_names(source: &Path) -> Option<[String; 2]> {
             .map(str::to_owned)
     };
     let [a, b] = [name("engine_a")?, name("engine_b")?];
-    // The run's PGN names two sides of one name by their side, and so must
-    // every figure read back from it.
+    // Two engines of one name are told apart by side, as in the run's PGN.
     Some(if a == b {
         [format!("{a} (A)"), format!("{b} (B)")]
     } else {

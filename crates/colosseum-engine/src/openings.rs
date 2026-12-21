@@ -1,20 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Opening-book loading: turn an EPD or PGN file into a list of concrete starting
-//! positions ([`ResolvedOpening`]) the scheduler assigns to encounters.
-//!
-//! - **EPD**: each non-empty, non-comment line is one position. The four required
-//!   EPD fields (`board stm castling ep`) are completed into a full FEN with the
-//!   line's move counters: two integers right after the four fields (a FEN's
-//!   halfmove clock and fullmove number), else the `hmvc` and `fmvn` opcodes,
-//!   else `0 1`. Other opcodes are ignored.
-//! - **PGN**: each game's first `plies` half-moves form one opening line, replayed
-//!   from the game's start position (the `FEN` tag if present, else the standard
-//!   start). The opening is stored as `start_fen` + the UCI moves to pre-play, so
-//!   the move history (and the PGN movetext) includes the opening.
-//!
-//! Ordering is applied here: [`OpeningOrder::Random`] shuffles deterministically
-//! from the book's seed (a small self-contained PRNG, so no `rand` dependency and
-//! reproducible across resume), then `count` truncates the list.
+//! Opening books: reads an EPD or PGN file into start positions and moves to
+//! pre-play. A random order is shuffled from a seed, and a count then cuts the
+//! list.
 
 use colosseum_core::rng::stream_names;
 use colosseum_core::{NamedRng, OpeningBook, OpeningFormat, OpeningOrder};
@@ -33,20 +20,18 @@ pub enum OpeningError {
     Invalid(String),
 }
 
-/// A concrete opening: where to start and which moves to pre-play before the
-/// engines take over.
+/// Where a game starts, and the moves played before the engines take over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedOpening {
-    /// Starting FEN; `None` means the standard start position.
+    /// `None` is the standard start position.
     pub start_fen: Option<String>,
-    /// UCI long-algebraic moves to play out before the engines move.
+    /// UCI moves to pre-play, which become part of the game's move history.
     pub moves: Vec<String>,
-    /// Human-readable label (the FEN, or the opening's SAN line) for previews.
+    /// The FEN, or the opening's moves in SAN.
     pub label: String,
 }
 
 impl ResolvedOpening {
-    /// The standard start position with no pre-played moves.
     #[must_use]
     pub fn startpos() -> Self {
         Self {
@@ -57,19 +42,10 @@ impl ResolvedOpening {
     }
 }
 
-/// A loaded book, held compactly: the text of every opening in one buffer, and
-/// per opening only where its parts begin and how long they are.
-///
-/// A book can hold millions of openings. As one owned FEN, one owned label and
-/// one vector per opening, a 2.6-million-line EPD took gigabytes and seconds to
-/// build; here it is the text itself plus a fixed-size entry per opening.
-/// An opening is materialised as a [`ResolvedOpening`] only when a game is
-/// assigned it.
-///
-/// It is deliberately not `Clone`. Launch settings are cloned once per game,
-/// and a book carried in them by value was copied with every launch: half a
-/// second each with a 2.6-million-line book, on the one task that starts games.
-/// Sharing it behind an `Arc` is the only way to hand it on.
+/// A loaded book: one text buffer and a fixed-size entry per opening, since a
+/// string per opening takes gigabytes for a book of millions. It is not
+/// `Clone`, as copying a large one at each launch costs half a second; share it
+/// in an `Arc`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct OpeningList {
     buffer: String,
@@ -77,9 +53,9 @@ pub struct OpeningList {
     move_counters: MoveCounterSources,
 }
 
-/// How many of a book's EPD positions took their move counters from each
-/// source: the two integers after the four EPD fields, the `hmvc` and `fmvn`
-/// opcodes, or the default `0 1`.
+/// How many EPD positions took their move counters from the two integers after
+/// the four EPD fields, from the `hmvc` and `fmvn` opcodes, or from the default
+/// `0 1`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveCounterSources {
     pub fields: usize,
@@ -103,7 +79,6 @@ impl MoveCounterSources {
     }
 }
 
-/// Where one EPD line's halfmove clock and fullmove number came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CounterSource {
     Fields,
@@ -111,20 +86,19 @@ enum CounterSource {
     Default,
 }
 
-/// Where one opening's parts sit in the buffer, laid out as
-/// `[start FEN][UCI moves, space-separated][label]`.
+/// Where one opening's parts lie in the buffer: the start FEN, then the UCI
+/// moves with one space between them, then the label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CompactOpening {
     start: usize,
     /// Zero for the standard start position.
     fen_len: u32,
     moves_len: u32,
-    /// Zero when the label is the start FEN, as it is for every EPD line.
+    /// Zero when the label is the start FEN, as for every EPD line.
     label_len: u32,
 }
 
 impl OpeningList {
-    /// A list of the given openings, in order.
     #[must_use]
     pub fn from_resolved(openings: impl IntoIterator<Item = ResolvedOpening>) -> Self {
         let mut list = Self::default();
@@ -150,35 +124,33 @@ impl OpeningList {
         &self.buffer[start..start + len as usize]
     }
 
-    /// Where the EPD positions' move counters came from, over every position
-    /// the book yielded; all zero for a PGN book.
+    /// Counted over the whole book, before `count` cuts the list; all zero for
+    /// a PGN book.
     #[must_use]
     pub fn move_counters(&self) -> MoveCounterSources {
         self.move_counters
     }
 
-    /// The opening's starting FEN; `None` for the standard start position.
+    /// `None` for the standard start position.
     #[must_use]
     pub fn start_fen(&self, index: usize) -> Option<&str> {
         let entry = self.entries[index];
         (entry.fen_len > 0).then(|| self.part(entry.start, entry.fen_len))
     }
 
-    /// The opening's pre-played UCI moves.
     pub fn moves(&self, index: usize) -> impl Iterator<Item = &str> {
         self.moves_text(index)
             .split(' ')
             .filter(|mv| !mv.is_empty())
     }
 
-    /// The opening's pre-played UCI moves as stored: one space between moves.
+    /// As stored, with one space between moves.
     #[must_use]
     pub fn moves_text(&self, index: usize) -> &str {
         let entry = self.entries[index];
         self.part(entry.start + entry.fen_len as usize, entry.moves_len)
     }
 
-    /// The opening's label: its FEN, or its SAN line.
     #[must_use]
     pub fn label(&self, index: usize) -> &str {
         let entry = self.entries[index];
@@ -192,7 +164,6 @@ impl OpeningList {
         }
     }
 
-    /// The opening at `index`, materialised.
     #[must_use]
     pub fn get(&self, index: usize) -> ResolvedOpening {
         ResolvedOpening {
@@ -202,7 +173,6 @@ impl OpeningList {
         }
     }
 
-    /// Every opening, materialised one at a time.
     pub fn iter(&self) -> impl Iterator<Item = ResolvedOpening> + '_ {
         (0..self.len()).map(|index| self.get(index))
     }
@@ -229,7 +199,6 @@ impl OpeningList {
         });
     }
 
-    /// Append another list after this one, keeping both orders.
     fn extend(&mut self, other: Self) {
         self.move_counters.add(other.move_counters);
         let shift = self.buffer.len();
@@ -242,11 +211,9 @@ impl OpeningList {
     }
 }
 
-/// Load and order the openings described by `book`.
-///
-/// Returns an error if the file cannot be read, or if it parses to zero usable
-/// openings (so the caller can surface a clear message instead of silently
-/// falling back to the start position).
+/// Loads a book, shuffled from its own seed when its order is random. A book
+/// with no usable opening is an error, so that a run cannot start from the
+/// standard position unnoticed.
 pub fn load_openings(book: &OpeningBook) -> Result<OpeningList, OpeningError> {
     load_openings_with_order(book, |entries| {
         if book.order == OpeningOrder::Random {
@@ -256,7 +223,8 @@ pub fn load_openings(book: &OpeningBook) -> Result<OpeningList, OpeningError> {
     })
 }
 
-/// Load openings using the versioned named RNG contract used by CLI runs.
+/// Loads a book like [`load_openings`], but shuffles it with the master seed's
+/// named random stream.
 pub fn load_openings_named(
     book: &OpeningBook,
     master_seed: u64,
@@ -271,9 +239,7 @@ pub fn load_openings_named(
     })
 }
 
-/// Load a book and order it. Ordering permutes the fixed-size entries, with
-/// the same swaps an owned list of openings received, so a seed selects the
-/// same sequence it always did.
+/// `order` permutes the entries, and `count` then cuts the list.
 fn load_openings_with_order(
     book: &OpeningBook,
     order: impl FnOnce(&mut [CompactOpening]) -> Result<(), OpeningError>,
@@ -300,15 +266,11 @@ fn load_openings_with_order(
     Ok(openings)
 }
 
-/// Lines per parsing chunk below which a book is parsed on one thread.
+/// Lines that are worth a parsing thread, at about 40 bytes a line.
 const EPD_PARALLEL_LINES: usize = 20_000;
 
-/// Parse EPD lines into openings (each is a bare FEN, no pre-moves).
-///
-/// Every line is validated as a position, which is most of the cost of loading
-/// a large book; the text is cut at line boundaries into one chunk per
-/// available core and the chunks are joined in file order, so the result is
-/// the one a single pass produces.
+/// Parses a large book on several threads, since checking every line's position
+/// is most of the cost. The chunks are joined in file order.
 fn parse_epd(text: &str) -> OpeningList {
     let threads = std::thread::available_parallelism()
         .map_or(1, std::num::NonZeroUsize::get)
@@ -316,8 +278,7 @@ fn parse_epd(text: &str) -> OpeningList {
     parse_epd_in_chunks(text, threads)
 }
 
-/// Parse EPD text cut at line boundaries into at most `threads` chunks, each
-/// on its own thread, joined in file order.
+/// Cuts the text at line boundaries into at most `threads` chunks.
 fn parse_epd_in_chunks(text: &str, threads: usize) -> OpeningList {
     if threads <= 1 {
         return parse_epd_lines(text);
@@ -325,8 +286,8 @@ fn parse_epd_in_chunks(text: &str, threads: usize) -> OpeningList {
     let mut bounds = vec![0];
     for chunk in 1..threads {
         let target = text.len() * chunk / threads;
-        // A byte search, so a cut never lands inside a multi-byte character:
-        // the byte after a newline always starts one.
+        // The byte after a newline always starts a character, so a cut never
+        // splits one.
         let cut = text.as_bytes()[target..]
             .iter()
             .position(|byte| *byte == b'\n')
@@ -375,18 +336,14 @@ fn parse_epd_lines(text: &str) -> OpeningList {
     list
 }
 
-/// Complete an EPD line into a full, validated FEN string.
-///
-/// EPD carries `board stm castling ep` plus optional opcodes; FEN additionally
-/// needs the halfmove clock and the fullmove number, taken as
-/// [`epd_counters`] finds them.
+/// EPD has no move counters of its own; [`epd_counters`] supplies them.
 fn epd_to_fen(line: &str) -> Option<String> {
     let mut fen = String::new();
     epd_fen_into(line, &mut fen).map(|_| fen)
 }
 
-/// Write the FEN of an EPD line into `fen`, and say where its move counters
-/// came from when it is a valid standard-chess position.
+/// Writes the line's FEN into `fen`; `None` when it is not a legal position of
+/// standard chess.
 fn epd_fen_into(line: &str, fen: &mut String) -> Option<CounterSource> {
     fen.clear();
     let mut rest = line;
@@ -403,14 +360,12 @@ fn epd_fen_into(line: &str, fen: &mut String) -> Option<CounterSource> {
     fen.push_str(halfmoves);
     fen.push(' ');
     fen.push_str(fullmoves);
-    // Validate by round-tripping through shakmaty.
     fen.parse::<Fen>()
         .ok()
         .and_then(|f| f.into_position::<Chess>(CastlingMode::Standard).ok())
         .map(|_| source)
 }
 
-/// The first whitespace-separated token of `text` and what follows it.
 fn next_token(text: &str) -> Option<(&str, &str)> {
     let text = text.trim_start();
     if text.is_empty() {
@@ -420,10 +375,9 @@ fn next_token(text: &str) -> Option<(&str, &str)> {
     Some((&text[..end], &text[end..]))
 }
 
-/// An EPD line's halfmove clock and fullmove number, from what follows its
-/// four fields: two integers there are a FEN's counters; otherwise the
-/// `hmvc` and `fmvn` opcodes, either one defaulting when the other is given
-/// alone; otherwise `0 1`.
+/// Halfmove clock and fullmove number from what follows an EPD line's four
+/// fields: two integers there, else the `hmvc` and `fmvn` opcodes, else `0 1`.
+/// An opcode missing beside the other takes its default.
 fn epd_counters(rest: &str) -> (&str, &str, CounterSource) {
     let is_count = |token: &str| !token.is_empty() && token.bytes().all(|b| b.is_ascii_digit());
     if let Some((halfmoves, after)) = next_token(rest)
@@ -433,7 +387,7 @@ fn epd_counters(rest: &str) -> (&str, &str, CounterSource) {
     {
         return (halfmoves, fullmoves, CounterSource::Fields);
     }
-    // Most lines of a large book name neither opcode; they skip the scan.
+    // Most lines name neither opcode, and skip the scan.
     if !rest.contains("hmvc") && !rest.contains("fmvn") {
         return ("0", "1", CounterSource::Default);
     }
@@ -459,8 +413,7 @@ fn epd_counters(rest: &str) -> (&str, &str, CounterSource) {
     )
 }
 
-/// The `;`-terminated operations of an EPD line's opcode part; a `;` inside
-/// a quoted operand does not end one.
+/// Operations end at `;`, except inside a quoted operand.
 fn epd_operations(text: &str) -> Vec<&str> {
     let mut quoted = false;
     let mut start = 0;
@@ -479,7 +432,7 @@ fn epd_operations(text: &str) -> Vec<&str> {
     operations
 }
 
-/// Parse PGN games, taking the first `plies` half-moves of each as an opening.
+/// Takes the first `plies` half-moves of each game.
 fn parse_pgn(text: &str, plies: usize) -> OpeningList {
     let mut out = OpeningList::default();
     for game in split_pgn_games(text) {
@@ -494,8 +447,7 @@ fn parse_pgn(text: &str, plies: usize) -> OpeningList {
     out
 }
 
-/// Split a PGN file into individual games. A new game begins at a tag section
-/// (`[` line) that follows previous movetext.
+/// A new game begins at the first tag after movetext.
 fn split_pgn_games(text: &str) -> Vec<String> {
     let mut games: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -505,7 +457,6 @@ fn split_pgn_games(text: &str) -> Vec<String> {
         let trimmed = line.trim_start();
         let is_tag = trimmed.starts_with('[');
         if is_tag && in_moves {
-            // A tag after movetext starts a new game.
             if !current.trim().is_empty() {
                 games.push(std::mem::take(&mut current));
             }
@@ -523,9 +474,8 @@ fn split_pgn_games(text: &str) -> Vec<String> {
     games
 }
 
-/// Parse one PGN game's tags + movetext into an opening of up to `plies` moves.
+/// Up to `plies` moves, from the game's `FEN` tag or else the standard start.
 fn parse_pgn_game(game: &str, plies: usize) -> Option<ResolvedOpening> {
-    // A `[FEN "..."]` tag sets a non-standard start position.
     let start_fen = extract_fen_tag(game);
     let mut pos: Chess = match &start_fen {
         Some(fen) => fen
@@ -545,10 +495,10 @@ fn parse_pgn_game(game: &str, plies: usize) -> Option<ResolvedOpening> {
             break;
         }
         let Ok(san) = token.parse::<San>() else {
-            continue; // skip move numbers, results, NAGs, etc.
+            continue; // not a move
         };
         let Ok(mv) = san.to_move(&pos) else {
-            break; // illegal in this line; stop here
+            break; // illegal here: keep the moves before it
         };
         let uci = mv.to_uci(CastlingMode::Standard).to_string();
         pos.play_unchecked(mv);
@@ -566,7 +516,6 @@ fn parse_pgn_game(game: &str, plies: usize) -> Option<ResolvedOpening> {
     })
 }
 
-/// Extract the value of a `[FEN "..."]` tag, if present.
 fn extract_fen_tag(game: &str) -> Option<String> {
     for line in game.lines() {
         let line = line.trim();
@@ -580,7 +529,6 @@ fn extract_fen_tag(game: &str) -> Option<String> {
     None
 }
 
-/// Remove tag lines, leaving only movetext.
 fn strip_tags(game: &str) -> String {
     game.lines()
         .filter(|l| !l.trim_start().starts_with('['))
@@ -588,8 +536,8 @@ fn strip_tags(game: &str) -> String {
         .join(" ")
 }
 
-/// Split movetext into SAN-ish tokens, dropping move numbers, comments,
-/// variations, NAGs and result markers.
+/// Splits movetext into tokens, without comments, variations, NAGs, move
+/// numbers and results.
 fn tokenize_movetext(movetext: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut chars = movetext.chars().peekable();
@@ -612,7 +560,7 @@ fn tokenize_movetext(movetext: &str) -> Vec<String> {
             _ if depth_brace > 0 || depth_paren > 0 => {}
             c if c.is_whitespace() => flush(&mut current, &mut tokens),
             '$' => {
-                // NAG: skip the following digits.
+                // NAG: skip its digits.
                 while chars.peek().is_some_and(|d| d.is_ascii_digit()) {
                     chars.next();
                 }
@@ -625,7 +573,6 @@ fn tokenize_movetext(movetext: &str) -> Vec<String> {
     tokens.into_iter().filter(|t| is_san_candidate(t)).collect()
 }
 
-/// Whether a token might be a SAN move (filters move numbers and results).
 fn is_san_candidate(token: &str) -> bool {
     if token.is_empty() {
         return false;
@@ -633,8 +580,7 @@ fn is_san_candidate(token: &str) -> bool {
     if matches!(token, "1-0" | "0-1" | "1/2-1/2" | "*") {
         return false;
     }
-    // Move-number tokens like "1." or "12..." — start with a digit and contain
-    // only digits and dots.
+    // Move numbers: `1.` or `12...`.
     if token.chars().next().is_some_and(|c| c.is_ascii_digit())
         && token.chars().all(|c| c.is_ascii_digit() || c == '.')
     {
@@ -643,7 +589,7 @@ fn is_san_candidate(token: &str) -> bool {
     true
 }
 
-/// Deterministic in-place Fisher–Yates shuffle seeded by `seed` (SplitMix64).
+/// Fisher–Yates shuffle driven by SplitMix64.
 fn shuffle<T>(items: &mut [T], seed: u64) {
     let mut state = seed ^ 0x9E37_79B9_7F4A_7C15;
     let mut next = || {
@@ -675,8 +621,8 @@ impl OpeningAudit {
     }
 }
 
-/// Strictly account for every non-comment EPD line or PGN game. Normal match
-/// loading may skip malformed candidates; this audit makes those skips visible.
+/// Checks every EPD line or PGN game, and lists by number, from one, those a
+/// normal load would skip.
 pub fn audit_opening_book(book: &OpeningBook) -> Result<OpeningAudit, OpeningError> {
     let text = std::fs::read_to_string(&book.path)?;
     let validity = match book.format {
@@ -704,13 +650,8 @@ pub fn audit_opening_book(book: &OpeningBook) -> Result<OpeningAudit, OpeningErr
     })
 }
 
-/// True when a FEN's castling field uses the Shredder/X-FEN file letters that
-/// encode Chess960 castling rights.
-///
-/// The harness plays standard chess only, and a shuffled start position is
-/// otherwise indistinguishable from an ordinary one. This is the encoding that
-/// says so explicitly, so it is the one place a Chess960 position can be
-/// refused instead of silently misread.
+/// Whether the castling field names rooks by file, the Chess960 encoding. A
+/// shuffled position with `KQkq` cannot be told from standard chess.
 #[must_use]
 pub fn is_chess960_fen(fen: &str) -> bool {
     let Some(castling) = fen.split_whitespace().nth(2) else {
@@ -722,10 +663,8 @@ pub fn is_chess960_fen(fen: &str) -> bool {
             .any(|right| matches!(right, 'a'..='h' | 'A'..='H') && !matches!(right, 'k' | 'K'))
 }
 
-/// Validate a starting FEN, returning a usable [`Chess`] position.
-///
-/// A Chess960 castling encoding yields `None`: it is refused rather than
-/// reinterpreted as standard castling.
+/// `None` for an illegal position, and for Chess960 castling, which is refused
+/// rather than read as standard castling.
 #[must_use]
 pub fn position_from_fen(fen: &str) -> Option<Chess> {
     if is_chess960_fen(fen) {
@@ -736,8 +675,6 @@ pub fn position_from_fen(fen: &str) -> Option<Chess> {
         .and_then(|f| f.into_position(CastlingMode::Standard).ok())
 }
 
-/// Re-derive the FEN of a position after pre-playing `moves` from `start_fen`.
-/// Used in tests and for PGN tags.
 #[must_use]
 pub fn fen_after(start_fen: Option<&str>, moves: &[String]) -> Option<String> {
     let mut pos: Chess = match start_fen {
@@ -757,9 +694,8 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    /// The loader as it was before the book was held compactly: one owned
-    /// opening per line, shuffled as a list. The compact loader must give the
-    /// same openings in the same order for the same seed.
+    /// Reference loader: one owned opening per line, shuffled as a list. The
+    /// compact loader must give the same openings in the same order.
     fn owned_reference(book: &OpeningBook, master_seed: u64) -> Vec<ResolvedOpening> {
         let text = std::fs::read_to_string(&book.path).unwrap();
         let mut openings = match book.format {
@@ -790,8 +726,7 @@ mod tests {
         openings
     }
 
-    /// Distinct legal positions: walk a few pseudo-random legal moves from the
-    /// start position for each line.
+    /// Legal positions, each a few pseudo-random moves from the start position.
     fn synthetic_epd(lines: usize) -> String {
         let mut text = String::with_capacity(lines * 64);
         let mut state = 0x2545_F491_4F6C_DD1D_u64;
@@ -869,8 +804,6 @@ mod tests {
         );
     }
 
-    /// A large book is cut into chunks parsed on separate threads; whatever
-    /// the number of chunks, the joined list is the one a single pass gives.
     #[test]
     fn a_book_parsed_in_chunks_is_the_book_parsed_in_one_pass() {
         let text = synthetic_epd(300);
@@ -887,16 +820,16 @@ mod tests {
 
     #[test]
     fn only_a_file_letter_castling_field_marks_a_chess960_position() {
-        // The standard start and ordinary castling rights are standard chess.
+        // The standard start and ordinary castling rights.
         assert!(!is_chess960_fen(
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
         ));
         assert!(!is_chess960_fen("8/8/8/8/8/8/K7/7k w - - 0 1"));
-        // A shuffled start with KQkq is indistinguishable from standard chess.
+        // A shuffled start with `KQkq` reads as standard chess.
         assert!(!is_chess960_fen(
             "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w KQkq - 0 1"
         ));
-        // Shredder-FEN and X-FEN name the castling rooks by file.
+        // The castling rooks are named by file.
         assert!(is_chess960_fen(
             "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1"
         ));
@@ -906,7 +839,7 @@ mod tests {
         assert!(is_chess960_fen(
             "nrbbqkrn/pppppppp/8/8/8/8/PPPPPPPP/NRBBQKRN w Kkb - 0 1"
         ));
-        // No castling field at all is not an encoding of anything.
+        // No castling field at all.
         assert!(!is_chess960_fen("8/8/8/8/8/8/K7/7k w"));
         assert!(
             position_from_fen("bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1").is_none()
@@ -934,7 +867,7 @@ r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - bm Nf6;
         assert_eq!(openings.len(), 2);
         assert!(openings.start_fen(0).unwrap().starts_with("rnbqkbnr"));
         assert!(openings.get(0).moves.is_empty());
-        // The second line's trailing opcode is ignored; FEN is still valid.
+        // The second line's trailing opcode is ignored.
         assert!(position_from_fen(openings.start_fen(1).unwrap()).is_some());
     }
 
@@ -963,16 +896,14 @@ r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - bm Nf6;
             assert_eq!(epd_fen_into(&line, &mut fen), Some(source), "{line}");
             assert_eq!(fen, format!("{BOARD} {counters}"), "{line}");
         }
-        // The counters are the book's as written; ones that make no FEN
-        // reject the line, as a bad board does.
+        // Counters are kept as written; ones that make no FEN reject the line.
         assert_eq!(
             epd_to_fen(&format!("{BOARD} 0 0")),
             Some(format!("{BOARD} 0 0"))
         );
         assert_eq!(epd_to_fen(&format!("{BOARD} hmvc x;")), None);
 
-        // A book counts its positions by source, whatever chunks it is
-        // parsed in.
+        // The counts by source do not depend on the chunks.
         let text = cases
             .iter()
             .map(|(rest, ..)| format!("{BOARD} {rest}\n"))
@@ -1022,11 +953,10 @@ r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - bm Nf6;
         book.plies = 4;
         let openings = load_openings(&book).unwrap();
         assert_eq!(openings.len(), 2);
-        // First game, first 4 plies.
         assert_eq!(openings.get(0).moves, vec!["e2e4", "e7e5", "g1f3", "b8c6"]);
         assert_eq!(openings.moves_text(0), "e2e4 e7e5 g1f3 b8c6");
         assert!(openings.start_fen(0).is_none());
-        // Second game has only 3 plies available -> truncated to what's there.
+        // The second game has only 3 plies.
         assert_eq!(openings.get(1).moves, vec!["d2d4", "d7d5", "c2c4"]);
     }
 

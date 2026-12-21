@@ -1,14 +1,16 @@
-# CI — the hermetic workspace on every supported OS, debug and optimized.
+# Checks for a pull request into master, and for any branch by hand.
 #
-# This is the mandatory gate into master. It runs on a pull request into
-# master, where GitHub builds the merge commit, so the run tests exactly what
-# master would become, and on manual dispatch for any branch. It does not run
-# on pushes: a push to master only ever lands a pull request that already
-# passed. A newer commit to the same pull request cancels the superseded run.
+# Each job answers one question that no other job answers:
 #
-# The release workflow (release.yml) runs beside it on the same pull request
-# and builds every release artifact as a candidate, so a pull request green in
-# both is one the tag will release.
+#   Documents   do the boards and the code's comments follow their rules?
+#   Lint        is the code clean, and the command reference current?
+#   Tests       does the CLI behave, on each system it is released for?
+#   Optimized   does it behave the same without debug and overflow checks?
+#
+# release.yml builds, packages and smokes the released binaries on every
+# platform, on the same pull request. A push to master lands a pull request
+# that already passed, so nothing runs there. The compiler comes from
+# rust-toolchain.toml. A job that passes its ten minutes fails.
 
 name: CI
 
@@ -17,6 +19,7 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# A newer push replaces a run still in progress.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -29,19 +32,55 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # Timeouts stop a stalled runner, not a slow test: each is about three
-  # times the slowest successful run to 2026-10-29 (15 minutes).
-  quality:
-    name: Format, architecture and lint
+  documents:
+    name: Documents
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      # A pull request is checked out as its merge into master, whose first
+      # parent is master.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # The plans, the records and the Python tools need no build. The
+      # user guide does: the command reference is generated and links tested.
+      - name: Does the change touch the code?
+        id: diff
+        shell: bash
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files="$(git diff --name-only HEAD^1 HEAD)"
+            echo "$files"
+            grep -qvE '^docs/(architecture|fixtures)/|^docs/DEVELOPMENT\.md$|^(PLAN|GUIDE)(_GUI)?\.md$|^(AGENTS|CLAUDE)\.md$|^tools/[^/]+\.py$' <<<"$files" || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check the boards against their plans
+        run: |
+          python3 tools/guide_board.py --self-test
+          python3 tools/guide_board.py --check
+
+      - name: Check the comments
+        run: |
+          python3 tools/check_comments.py --self-test
+          python3 tools/check_comments.py
+
+  lint:
+    name: Lint
+    needs: documents
+    if: needs.documents.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # No toolchain action: rustup reads rust-toolchain.toml and installs the
-      # pinned compiler, so CI builds with exactly the developer's rustc.
       - name: Show pinned toolchain
         shell: bash
         run: |
@@ -53,77 +92,68 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Check generated CLI documentation
-        run: cargo run -p colosseum-docs -- --check
-
-      - name: Check GUIDE board against PLAN
-        run: |
-          python3 tools/guide_board.py --self-test
-          python3 tools/guide_board.py --check
-
-      - name: Check workspace tests
-        run: cargo check --workspace --tests
-
       - name: Lint workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build independent headless CLI artifact
-        run: cargo build --release -p colosseum-cli --bin colosseum-cli
+      - name: Check the generated command reference
+        run: cargo run -p colosseum-docs -- --check
 
-  platform-tests:
-    name: ${{ matrix.os }} / ${{ matrix.profile }}
-    timeout-minutes: 45
+  test:
+    name: Tests (${{ matrix.name }})
+    needs: documents
+    if: needs.documents.outputs.code == 'true'
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        profile: [debug, release]
+        include:
+          - { name: Linux, os: ubuntu-latest, profile: dev }
+          - { name: Windows, os: windows-latest, profile: dev }
+          - { name: macOS, os: macos-latest, profile: dev }
+          # Once, on the fastest runner: an optimized Windows build of the
+          # tests takes four minutes and the archives cover each platform.
+          - { name: Optimized, os: ubuntu-latest, profile: ci-release }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # No toolchain action: rustup reads rust-toolchain.toml and installs the
-      # pinned compiler, so CI builds with exactly the developer's rustc.
       - name: Show pinned toolchain
         shell: bash
         run: |
           rustup show active-toolchain
           rustc -vV
 
-      # Both matrix legs of one OS are the same job, so without this they share
-      # a cache key: they race to save it, the loser never saves, and every run
-      # of that leg rebuilds the whole graph from cold.
+      # The two Linux jobs would otherwise share one key, and only the first
+      # to finish would save its build.
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.profile }}
 
-      - name: Run required hermetic tests (debug)
-        if: matrix.profile == 'debug'
-        run: cargo test --workspace --all-targets
+      - name: Run the test suite
+        run: cargo test --workspace --all-targets --profile ${{ matrix.profile }}
 
-      # `ci-release` is the shipped release profile without the distribution-only
-      # LTO and single-codegen-unit settings; see the workspace manifest.
-      - name: Run required hermetic tests (release)
-        if: matrix.profile == 'release'
-        run: cargo test --workspace --all-targets --profile ci-release
-
-  # ---- One required check for the whole workflow ----------------------------
-  # Branch protection requires this job, not the matrix cells, so the required
-  # set does not change with the matrix. It always runs and fails unless every
-  # job it needs succeeded: GitHub reports a job skipped after a failed
-  # dependency as passing, so a required job must never be skipped.
   complete:
     name: CI complete
-    needs: [quality, platform-tests]
-    if: ${{ always() }}
+    # The one check to require. GitHub reports a skipped job as passing, so
+    # this one always runs, and accepts a skip only where no code changed. Any
+    # other result fails: a job no runner took ends as `abandoned`.
+    if: always()
+    needs: [documents, lint, test]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - name: Every CI job succeeded
+      - name: Every job succeeded
+        shell: bash
         env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.documents.outputs.code }}
         run: |
-          echo "$RESULTS"
-          exit ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')) && 1 || 0 }}
+          echo "code changed: $CODE; results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] && continue
+            [ "$result" = skipped ] && [ "$CODE" = false ] && continue
+            echo "::error::a job did not succeed"
+            exit 1
+          done

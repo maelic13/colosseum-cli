@@ -1,4 +1,4 @@
-//! Expand optional inheritable TOML run files into the ordinary Clap surface.
+//! Run files: inheritable TOML options expanded into command-line arguments.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -13,11 +13,9 @@ use crate::{ValueOrigin, resolve_config};
 const RUN_FILE_FLAG: &str = "--run-file";
 const UNSET_FLAG: &str = "--unset-run-option";
 
-/// Run-file options that the command line replaces when it gives their
-/// alternative: `(run-file option, command-line flag)`. The two state one
-/// quantity two ways and the parser refuses both, so a run file's horizon in
-/// iterations yields to a budget in games given for this invocation, and the
-/// other way round, as a repeated option does.
+/// Pairs of options that state one quantity two ways, as `(run-file option,
+/// command-line flag)`. The parser refuses both together, so the one on the
+/// command line replaces the run file's.
 const ALTERNATIVE_OPTIONS: &[(&str, &str)] =
     &[("iterations", "total-games"), ("total-games", "iterations")];
 
@@ -59,19 +57,18 @@ pub enum RunFileInvocationError {
     InvalidIndexedPath { value: String },
 }
 
-/// A run file's list option that the command line replaced, losing entries
-/// the run file named.
+/// A run-file list that the command line replaced, dropping some of its
+/// entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacedRunFileList {
     /// The option's long name, without the leading dashes.
     pub option: String,
-    /// The run file's entries the command line no longer names, in run-file
-    /// order.
+    /// The run file's entries the command line no longer names, in order.
     pub dropped: Vec<String>,
 }
 
 impl ReplacedRunFileList {
-    /// The warning an operator reads, and the run record keeps.
+    /// The warning printed, and kept in the run record.
     #[must_use]
     pub fn message(&self) -> String {
         format!(
@@ -82,20 +79,19 @@ impl ReplacedRunFileList {
     }
 }
 
-/// What this invocation's command line replaced in its run file, set once
-/// when the arguments are expanded.
+/// The run-file lists this command line replaced, set once when the arguments
+/// are expanded.
 static REPLACED_LISTS: OnceLock<Vec<ReplacedRunFileList>> = OnceLock::new();
 
-/// The run-file lists this invocation's command line replaced; empty without
-/// a run file or before the arguments were expanded.
+/// The run-file lists this command line replaced; empty without a run file or
+/// before [`expand_arguments`] has run.
 pub fn replaced_run_file_lists() -> &'static [ReplacedRunFileList] {
     REPLACED_LISTS.get().map_or(&[], Vec::as_slice)
 }
 
-/// Expand `--run-file` into normal arguments before the real Clap parse, and
-/// warn on standard error about each run-file list the command line replaced
-/// at the cost of entries it named. The warnings are also kept for the run
-/// record.
+/// Expand `--run-file` into ordinary arguments before the command line is
+/// parsed. Each run-file list that lost entries to the command line is warned
+/// about and kept for the run record.
 pub fn expand_arguments(
     arguments: impl IntoIterator<Item = OsString>,
 ) -> Result<Vec<OsString>, RunFileInvocationError> {
@@ -110,14 +106,13 @@ pub fn expand_arguments(
     Ok(expanded)
 }
 
-/// The run-file options a planning command left out, because they belong to
-/// playing the run it plans.
+/// The run-file options a planning command left out: they concern playing the
+/// run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeftOutOptions {
-    /// The planning command, as typed: `spsa plan`, `tournament plan` or
-    /// `gauntlet`.
+    /// The planning command as typed, such as `spsa plan`.
     pub command: String,
-    /// The options' long names, without the leading dashes, in run-file order.
+    /// Long names without the leading dashes, in run-file order.
     pub options: Vec<String>,
 }
 
@@ -233,14 +228,12 @@ pub fn expand_arguments_reporting(
     Ok((expanded, replaced, left_out))
 }
 
-/// The commands that plan a run rather than play it. Each takes from a run
-/// file only the options it has, so the run file of the tune or tournament
-/// it plans serves it unchanged: the clocks, engines and placement are left
-/// out, and what the plan reads cannot drift from what the run will use.
+/// Commands that plan a run without playing it. They take from a run file only
+/// the options they have, so the run's own file also serves its plan.
 const PLANNING_COMMANDS: &[&[&str]] = &[&["spsa", "plan"], &["tournament", "plan"], &["gauntlet"]];
 
-/// The planning command the command line names, as typed, with every long
-/// option it accepts; `None` for any other command.
+/// The planning command that the arguments name, with every long option it
+/// accepts.
 fn planning_command(arguments: &[OsString]) -> Option<(String, BTreeSet<String>)> {
     let words = command_words(arguments);
     let path = PLANNING_COMMANDS
@@ -266,9 +259,8 @@ fn planning_command(arguments: &[OsString]) -> Option<(String, BTreeSet<String>)
     Some((path.join(" "), accepted))
 }
 
-/// The run file's entries a command-line list no longer names. An entry of
-/// the form `NAME=VALUE` is named by its `NAME`, so giving `Hash=128` where
-/// the run file had `Hash=64` changes a value rather than dropping it.
+/// The run-file entries a command-line list no longer names. `NAME=VALUE` is
+/// compared by `NAME`, so a changed value is not a dropped entry.
 fn dropped_entries(run_file: &[String], command_line: &[String]) -> Vec<String> {
     let key = |entry: &str| {
         entry
@@ -288,8 +280,8 @@ fn dropped_entries(run_file: &[String], command_line: &[String]) -> Vec<String> 
         .collect()
 }
 
-/// Every value the command line gives the long option `name`, in either the
-/// `--name value` or the `--name=value` form.
+/// Every value the arguments give the long option `name`, as `--name value` or
+/// `--name=value`.
 fn explicit_values(arguments: &[OsString], name: &str) -> Vec<String> {
     let flag = format!("--{name}");
     let prefix = format!("{flag}=");
@@ -335,8 +327,8 @@ fn scan_controls(arguments: &[OsString]) -> Result<ControlScan, RunFileInvocatio
     let mut index = 0;
     while index < arguments.len() {
         let text = arguments[index].to_string_lossy();
-        // A bare `--` ends the options: what follows is the command's own,
-        // as `host-load -- match --run-file R` passes a whole command line.
+        // What follows a bare `--` is the command's own, even a whole command
+        // line: `host-load -- match --run-file R`.
         if text == "--" {
             break;
         }
@@ -474,8 +466,8 @@ fn positionals(value: &Value) -> Result<Vec<String>, RunFileInvocationError> {
     }
 }
 
-/// Append the run file's options as arguments: all of them, or with
-/// `accepted` only those it names. Returns the options left out.
+/// Append the run file's options as arguments, or only those in `accepted` when
+/// given. Returns the options left out.
 fn emit_options(
     resolved: &crate::ResolvedConfig,
     output: &mut Vec<OsString>,
@@ -584,10 +576,8 @@ const COMMANDS: &[&str] = &[
     "tournament",
 ];
 
-/// The command line's words from its command on: the first word that names
-/// a command, then the words after it. A word that is an option's value
-/// (`--format gauntlet`) is neither, so a value that happens to spell a
-/// command never turns into one.
+/// The command line's words from its command on. An option's value is not one
+/// of them, so `--format gauntlet` does not name a command.
 fn command_words(arguments: &[OsString]) -> Vec<&str> {
     let takes_value = value_options();
     let mut words = Vec::new();
@@ -806,10 +796,9 @@ mod tests {
         assert!(replaced.is_empty());
     }
 
-    /// Every option and positional that names a path resolves relative to the
-    /// run file that declares it; a new path option or read-only command that
-    /// is left out of the tables would silently resolve against the working
-    /// directory instead.
+    /// A path in a run file is relative to that file. An option or positional
+    /// missing from the path tables would silently resolve against the working
+    /// directory.
     #[test]
     fn a_seed_source_and_a_history_run_directory_are_run_file_paths() {
         let seeded = serde_json::json!({

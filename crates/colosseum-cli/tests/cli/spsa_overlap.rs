@@ -1,4 +1,6 @@
-//! `spsa --overlap`: what a run records, how it resumes, what it reads, and
+//! `spsa --overlap L`: iteration `k` starts from the centre after
+//! `max(0, k − L)` updates, without waiting for the `L` iterations before it.
+//! Tests what a run records, how it resumes, what the read commands report and
 //! how it fills the slots.
 
 use std::collections::BTreeMap;
@@ -21,7 +23,7 @@ fn write_tune(root: &Path) -> PathBuf {
     path
 }
 
-/// A tune of instant in-process games against the repository's stub engine.
+/// A tune of instant synthetic games.
 fn synthetic(tune: &Path, run: &Path, extra: &[&str]) -> Output {
     cli()
         .arg("--json")
@@ -72,7 +74,7 @@ fn journal(run: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// Every file of a run directory, by path, as text.
+/// Every file of a run directory as text, by relative path.
 fn files(root: &Path) -> BTreeMap<PathBuf, String> {
     let mut found = BTreeMap::new();
     let mut pending = vec![root.to_path_buf()];
@@ -103,16 +105,14 @@ fn dry_run_hash(tune: &Path, extra: &[&str]) -> String {
     value["config_sha256"].as_str().unwrap().to_owned()
 }
 
-/// Overlap 0 is the synchronous tune and is written nowhere: no artifact of
-/// a synchronous run mentions an overlap or a centre version. A tune that
-/// names no overlap takes the smallest that keeps its slots full, and
-/// resolves the configuration, and the hash, of one that asked for that
-/// number.
+/// The default overlap is the smallest whose iterations hold twice the slots.
+/// It resolves to the configuration and hash of the same number given
+/// explicitly.
 #[test]
-fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
+fn a_new_tune_takes_the_smallest_overlap_that_keeps_its_slots_full() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
-    // 32 games an iteration on one slot: one iteration ahead holds twice it.
+    // 32 games an iteration on one slot: overlap 1 is enough.
     assert_eq!(
         dry_run_hash(&tune, &[]),
         dry_run_hash(&tune, &["--overlap", "1"])
@@ -121,7 +121,8 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
         dry_run_hash(&tune, &[]),
         dry_run_hash(&tune, &["--overlap", "0"])
     );
-    // 8 games an iteration on 15 slots: four iterations ahead hold 32 games.
+    // 8 games an iteration on 15 slots: overlap 4 holds 32 games, overlap 3
+    // only 24.
     let small = ["--games-per-iteration", "8", "--concurrency", "15"];
     assert_eq!(
         dry_run_hash(&tune, &small),
@@ -131,19 +132,7 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
         dry_run_hash(&tune, &small),
         dry_run_hash(&tune, &[&small[..], &["--overlap", "3"]].concat())
     );
-    let synchronous = root.path().join("synchronous");
-    succeeded(&synthetic(&tune, &synchronous, &["--overlap", "0"]));
-    for (path, text) in files(&synchronous) {
-        for trace in ["overlap", "center_updates", "CenterUpdates"] {
-            assert!(
-                !text.contains(trace),
-                "{} mentions {trace:?}",
-                path.display()
-            );
-        }
-    }
-    // Two games an iteration on three slots: the default is overlap 3, and it
-    // resolved the configuration an explicit 3 does, which records it.
+    // 2 games an iteration on 3 slots: the default is overlap 3.
     let default = root.path().join("default");
     succeeded(&synthetic(&tune, &default, &[]));
     let explicit = root.path().join("explicit");
@@ -161,10 +150,8 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
     ));
 }
 
-/// A run directory keeps the tune it was started as, whatever a new run
-/// defaults to: a synchronous run, whose files name no overlap, resumes
-/// synchronous when no overlap is asked for, refuses the default asked for
-/// by name, and finishes as a synchronous run that never stopped.
+/// A run started synchronous resumes synchronous and refuses the default
+/// overlap given explicitly. None of its files mentions an overlap.
 #[test]
 fn a_synchronous_run_resumes_synchronous_under_the_overlapped_default() {
     let root = tempfile::tempdir().unwrap();
@@ -208,9 +195,8 @@ fn a_synchronous_run_resumes_synchronous_under_the_overlapped_default() {
     }
 }
 
-/// An overlapped tune records its overlap in its configuration, run record
-/// and results, and each game the centre its arms stood on, `max(0, k − L)`,
-/// in its journal record and PGN tags.
+/// The overlap is in the configuration, the run record and the results, and
+/// each game's centre, `max(0, k − L)`, in its journal line and PGN tags.
 #[test]
 fn an_overlapped_tune_records_its_overlap_and_each_games_centre() {
     let root = tempfile::tempdir().unwrap();
@@ -266,9 +252,8 @@ fn an_overlapped_tune_records_its_overlap_and_each_games_centre() {
     }
 }
 
-/// A resume keeps the overlap the run was started with and says so; an
-/// explicit other overlap is refused, naming both, whether it comes from the
-/// command line or a run file.
+/// The refusal names both overlaps, whether the other one comes from the
+/// command line or from a run file.
 #[test]
 fn a_resume_keeps_the_overlap_and_refuses_another() {
     let root = tempfile::tempdir().unwrap();
@@ -296,7 +281,7 @@ fn a_resume_keeps_the_overlap_and_refuses_another() {
             "{stderr}"
         );
     }
-    // The same through a run file's `overlap` key.
+    // The same through a run file.
     let run_file = root.path().join("tune-run.toml");
     std::fs::write(&run_file, "command = [\"spsa\"]\n[options]\noverlap = 3\n").unwrap();
     let refused = cli()
@@ -328,7 +313,7 @@ fn a_resume_keeps_the_overlap_and_refuses_another() {
     );
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--overlap 3"));
 
-    // Without --overlap, and with the same one, it resumes at overlap 1.
+    // Without `--overlap` it resumes at the run's own.
     let resumed = synthetic(&tune, &run, &[]);
     succeeded(&resumed);
     let stderr = String::from_utf8_lossy(&resumed.stderr);
@@ -337,7 +322,7 @@ fn a_resume_keeps_the_overlap_and_refuses_another() {
     assert_eq!(report["report"]["driver"]["status"], "completed");
     assert_eq!(report["report"]["driver"]["settings"]["overlap"], 1);
 
-    // It finished the tune an uninterrupted overlap-1 run plays.
+    // It ends as an uninterrupted run at overlap 1 does.
     let whole = root.path().join("whole");
     succeeded(&synthetic(&tune, &whole, &["--overlap", "1"]));
     assert_eq!(
@@ -346,8 +331,7 @@ fn a_resume_keeps_the_overlap_and_refuses_another() {
     );
 }
 
-/// An overlapped tune stopped by an interrupt (here its stand-in, a spent
-/// unit budget) and resumed finishes as the uninterrupted one.
+/// `--__stop-after-units` stands in for an interrupt.
 #[test]
 fn an_interrupted_overlapped_tune_resumes_to_the_same_tune() {
     let root = tempfile::tempdir().unwrap();
@@ -414,8 +398,7 @@ fn read_command(run: &Path, args: &[&str]) -> Output {
     output
 }
 
-/// `spsa status`, `history` and `read` state an overlapped tune's overlap,
-/// and say nothing of one for a synchronous tune; the CSV keeps its shape.
+/// For a synchronous tune the reads mention no overlap, and the CSV never does.
 #[test]
 fn the_reads_state_the_overlap() {
     let root = tempfile::tempdir().unwrap();
@@ -484,8 +467,7 @@ fn spans(run: &Path) -> Vec<Span> {
         .collect()
 }
 
-/// A tune of real games against the stub engine, whose searches take
-/// uneven times.
+/// A tune of real games against the stub engine, every search 25 ms long.
 fn fixture_tune(tune: &Path, run: &Path, overlap: &str) -> Value {
     let output = cli()
         .arg("--json")
@@ -521,7 +503,8 @@ fn fixture_tune(tune: &Path, run: &Path, overlap: &str) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// Game spans over slots times the wall time the games covered.
+/// Share of the slots' time that games fill: the sum of their spans over slots
+/// times wall time.
 fn slot_fill(spans: &[Span], slots: u64) -> f64 {
     let start = spans.iter().map(|span| span.started).min().unwrap();
     let end = spans.iter().map(|span| span.ended).max().unwrap();
@@ -532,21 +515,22 @@ fn slot_fill(spans: &[Span], slots: u64) -> f64 {
     busy as f64 / (slots as f64 * (end - start) as f64)
 }
 
-/// With real games at overlap 1, games of iteration k + 1 start before
-/// iteration k's last game ends, no slot ever holds two games, and the slots
-/// are fuller than the same tune's at overlap 0, whose six games an
-/// iteration on four slots leave two slots idle in every second wave. The
-/// games are of equal length (every search 25 ms), so that difference, about
-/// a sixth of the slots' time, is the schedule's and not a draw of uneven
-/// game lengths or of process start-up jitter.
+/// At overlap 0 six games on four slots leave two idle in every second wave. At
+/// overlap 1 the next iteration's games take them. All games are equally long,
+/// so the gain comes from the schedule.
 #[test]
 fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slots() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     let mut fills = Vec::new();
-    for overlap in ["0", "1"] {
-        let run = root.path().join(format!("overlap-{overlap}"));
-        let report = fixture_tune(&tune, &run, overlap);
+    let runs = ["0", "1"].map(|overlap| (overlap, root.path().join(overlap)));
+    let reports = std::thread::scope(|scope| {
+        let started = runs
+            .each_ref()
+            .map(|(overlap, run)| scope.spawn(|| fixture_tune(&tune, run, overlap)));
+        started.map(|tune| tune.join().unwrap())
+    });
+    for ((overlap, run), report) in runs.into_iter().zip(reports) {
         assert_eq!(
             report["report"]["driver"]["status"], "completed",
             "{report}"
@@ -611,9 +595,8 @@ fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slot
     );
 }
 
-/// `spsa plan` and the dry run state, for an overlap, the iterations and
-/// games it keeps in flight and the smallest overlap that holds twice the
-/// slots, in place of the wave shape; the wall time at full slots is games
+/// With an overlap both report the iterations and games in flight and the
+/// smallest overlap that holds twice the slots. The plan's wall time is games
 /// times seconds over slots.
 #[test]
 fn the_plan_and_the_dry_run_size_an_overlap() {
@@ -666,12 +649,11 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
             && !text.contains("waves:"),
         "{text}"
     );
-    // Synchronous, the plan keeps its wave shape and no overlap shape.
+    // A synchronous plan has a wave shape instead.
     let synchronous: Value = serde_json::from_slice(&plan(&["--overlap", "0"], true)).unwrap();
     assert!(synchronous["report"]["wave_shape"].is_object());
     assert!(synchronous["report"].get("overlap_shape").is_none());
-    // With no overlap named, the plan is the default's: at 30 games an
-    // iteration on 15 slots, overlap 1.
+    // The default at 30 games an iteration on 15 slots is overlap 1.
     assert_eq!(plan(&[], true), plan(&["--overlap", "1"], true));
 
     let dry_run = |extra: &[&str]| -> Value {
@@ -710,8 +692,7 @@ fn the_plan_and_the_dry_run_size_an_overlap() {
     let synchronous = dry_run(&["--overlap", "0"]);
     assert!(synchronous["wave_shape"].is_object());
     assert!(synchronous.get("overlap_shape").is_none());
-    // With no overlap named, the dry run is the default's: the smallest
-    // overlap that keeps 15 slots full at 8 games an iteration.
+    // The default holds twice the 15 slots at 8 games an iteration.
     let default = dry_run(&[]);
     assert_eq!(default["resolved_configuration"]["settings"]["overlap"], 4);
     assert_eq!(default["overlap_shape"]["overlap"], 4);

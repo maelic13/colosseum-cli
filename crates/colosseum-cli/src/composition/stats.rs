@@ -103,7 +103,7 @@ impl From<FixedPlanObjectiveArg> for FixedPlanObjective {
         }
     }
 }
-/// The run-directory file a finished run's results are written to as text.
+/// The run-directory file that holds a finished run's results as text.
 pub(crate) const RESULTS_FILE: &str = "results.txt";
 
 pub(crate) fn run_stats(command: StatsCommand, machine: bool) -> ExitCode {
@@ -223,8 +223,7 @@ pub(crate) fn run_stats(command: StatsCommand, machine: bool) -> ExitCode {
     }
 }
 
-/// One line per engine: its games as White, then as Black, each from its own
-/// side of the board.
+/// One line per engine: its games as White, then as Black.
 pub(crate) fn colour_lines(by_colour: &[crate::stats_replay::EngineColourResults]) -> Vec<String> {
     let record = |record: &crate::stats_replay::ColourRecord| match record.score {
         Some(score) => format!(
@@ -250,10 +249,8 @@ pub(crate) fn colour_lines(by_colour: &[crate::stats_replay::EngineColourResults
         .collect()
 }
 
-/// What a run writes to its results file at its end, in the figures `stats`
-/// replays from the same run directory: a two-engine run's colours or a
-/// tournament's standings and pairs, how the games ended, the faults and each
-/// engine's search.
+/// The text of the results file: the figures `stats` replays from the same run
+/// directory.
 pub(crate) fn run_results_lines(results: &crate::stats_replay::RunResults) -> Vec<String> {
     let mut lines = results
         .paired
@@ -312,7 +309,6 @@ pub(crate) fn run_results_lines(results: &crate::stats_replay::RunResults) -> Ve
     lines
 }
 
-/// A side's moves against its node budget in one line:
 /// `node budget 5,000: largest 5,000 nodes reported; 0 of 120 moves over`.
 pub(crate) fn node_budget_text(metric: &crate::pgn_telemetry::NodeBudgetMetric) -> String {
     let largest = metric.max_nodes.map_or_else(
@@ -336,10 +332,8 @@ pub(crate) fn node_budget_text(metric: &crate::pgn_telemetry::NodeBudgetMetric) 
     )
 }
 
-/// A two-engine run's paired score in the words its progress and final
-/// report use: `Elo -2.1 +/- 7.5; nElo -6.2 +/- 15.2 over 2000 paired games`,
-/// then `Ptnml: [24, 252, 474, 221, 29]`, and the counted games outside a
-/// complete pair when there are any.
+/// `Elo -2.1 +/- 7.5; nElo -6.2 +/- 15.2 over 2000 paired games`, then `Ptnml:
+/// [24, 252, 474, 221, 29]` and any games outside a complete pair.
 fn paired_score_lines(paired: &crate::stats_replay::PairedScore) -> Vec<String> {
     let paired_games = progress::plural(u64::from(paired.complete_pairs) * 2, "paired game");
     let estimates = match (paired.elo, paired.normalized_elo) {
@@ -366,7 +360,7 @@ fn paired_score_lines(paired: &crate::stats_replay::PairedScore) -> Vec<String> 
     lines
 }
 
-/// `+172.8`, or the bound that does not exist.
+/// `+172.8`, or `unbounded` where the score gives no finite Elo.
 fn elo_text(elo: Option<f64>) -> String {
     elo.map_or_else(|| "unbounded".to_owned(), |elo| format!("{elo:+.1}"))
 }
@@ -413,8 +407,8 @@ fn pair_line(pair: &crate::run_analysis::PairReport) -> Vec<String> {
     lines
 }
 
-/// Every participant's rating, then each pair from its engine's side: one
-/// block for a gauntlet's seed, one per engine for a round robin.
+/// The standings, then the pairs grouped by engine: one group for a gauntlet's
+/// seed, one per engine in a round robin.
 pub(crate) fn tournament_lines(
     tournament: &crate::run_analysis::TournamentAnalysis,
 ) -> Vec<String> {
@@ -549,7 +543,6 @@ pub(crate) fn fault_lines(report: &crate::run_analysis::FaultReport) -> Vec<Stri
     ]
 }
 
-/// Where a finished run wrote its results, as one line of its final report.
 pub(crate) fn print_results_file(
     results: Option<&crate::stats_replay::RunResults>,
     run_directory: &Path,
@@ -572,8 +565,7 @@ pub(crate) fn grouped(value: u64) -> String {
     text
 }
 
-/// The harness overhead of an engine's moves in one line, or nothing when the
-/// source carried none.
+/// `None` when the source recorded no overhead.
 pub(crate) fn overhead_text(metric: &crate::pgn_telemetry::OverheadMetric) -> Option<String> {
     let (Some(p50), Some(p99), Some(p999), Some(max)) =
         (metric.p50, metric.p99, metric.p999, metric.max)
@@ -749,9 +741,8 @@ mod tests {
         assert_eq!(grouped(1_190_627), "1,190,627");
     }
 
-    /// Not part of the suite: what a two-engine run would print and keep at
-    /// its end, computed by the end-of-run code from a recorded run directory
-    /// named by `COLOSSEUM_RECORDED_RUN`, without replaying its games.
+    /// Manual check: prints the end-of-run results of the run directory named
+    /// by `COLOSSEUM_RECORDED_RUN`, without replaying its games.
     #[test]
     #[ignore = "reads a recorded run directory named by COLOSSEUM_RECORDED_RUN"]
     fn the_end_of_run_results_of_a_recorded_run() {

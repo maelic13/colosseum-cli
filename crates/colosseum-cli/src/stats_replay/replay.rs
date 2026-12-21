@@ -2,11 +2,8 @@
 
 use super::*;
 
-/// Games a source recorded outside its own official sample, counted by the
-/// class that excluded them.
-///
-/// A replay that silently dropped them would report a smaller sample than the
-/// file holds with nothing to explain the difference.
+/// Games recorded outside the official sample, counted by their sample class,
+/// so a replay can say why its sample is smaller than the file.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ExcludedGames(pub(super) BTreeMap<String, u32>);
 
@@ -43,13 +40,9 @@ impl ExcludedGames {
     }
 }
 
-/// Where a game sits in the schedule: which pair, and which colour assignment
-/// of that pair.
-///
-/// A pentanomial unit is two consecutive assignments of one pair, so an
-/// encounter played with four games per pair holds two units. Deriving that
-/// from the game number instead would silently pair games from different
-/// encounters whenever a pair is not exactly two games long.
+/// A game's pair and its colour assignment in that pair. A pentanomial unit is
+/// two consecutive assignments of one pair. The game number cannot give it,
+/// because a pair may hold more or fewer than two games.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PairSlot {
     pub(super) pair_number: u32,
@@ -126,8 +119,8 @@ pub fn replay(path: &Path, subject: Option<&str>) -> Result<StatsReplayReport, S
     }
 }
 
-/// Refuse a `--subject` the run directory has no engine of, rather than
-/// silently report from another side.
+/// Refuse a `--subject` the run directory does not name, instead of reporting
+/// from another side.
 pub(super) fn check_subject(
     path: &Path,
     subject: &str,
@@ -163,11 +156,10 @@ pub(super) fn check_subject(
     }
 }
 
-/// A tournament's games are against several opponents, so pooling them into
-/// one pentanomial and one Elo gives a number that is not a rating. The pairs
-/// carry the statistics instead; the top-level W/D/L is the subject's score
-/// against the whole field, labelled as such. A tournament whose counted
-/// games are all between one pair is that pair, and keeps its statistics.
+/// A tournament's games are against several opponents, so a pooled pentanomial
+/// or Elo would be no rating: the pairs carry the statistics, and the top-level
+/// W/D/L is the subject's score against the field. With only one pair played,
+/// the statistics stay.
 pub(super) fn report_tournament_as_pairs(
     report: &mut StatsReplayReport,
     analysis: &TournamentAnalysis,
@@ -206,8 +198,8 @@ pub(super) fn report_tournament_as_pairs(
         .map(|pair| (pair.result.wins, pair.result.draws, pair.result.losses))
         .collect::<Vec<_>>();
     if own.is_empty() {
-        // A gauntlet reports from its seeds' side; an opponent's own side is
-        // the same games the other way round.
+        // A gauntlet's pairs are from its seeds' side, so an opponent's own
+        // results are those reversed.
         own = analysis
             .pairs
             .iter()
@@ -235,9 +227,8 @@ pub(super) fn replay_directory(
     path: &Path,
     subject: Option<&str>,
 ) -> Result<StatsReplayReport, String> {
-    // The final result, then the journal, which is the structured record of a
-    // run still going or stopped. A checkpoint holds aggregates, not games, so
-    // it is not a source of statistics.
+    // In order of authority. A checkpoint is not a source: it holds aggregates,
+    // not games.
     let candidates = [
         ("structured-run-store", path.join("result.json")),
         (
@@ -290,10 +281,8 @@ pub(super) fn replay_directory(
     ))
 }
 
-/// Say why a source yielded nothing to score.
-///
-/// "No games" and "games the run itself did not count" are different facts,
-/// and a reader looking at a file full of games deserves the second one.
+/// Why a source yielded nothing to score: it has no games, or only games the
+/// run did not count.
 pub(super) fn empty_detail(excluded: &ExcludedGames) -> String {
     if excluded.is_empty() {
         "contains no scored games".to_owned()
@@ -305,14 +294,9 @@ pub(super) fn empty_detail(excluded: &ExcludedGames) -> String {
     }
 }
 
-/// A run directory is one evidence set.
-///
-/// Statistics keep structured authority, but the annotations live in the
-/// directory's own `games.pgn`, so reading the journal is no reason to report
-/// telemetry as unavailable when the PGN beside it carries the moves.
-///
-/// A two-engine run's PGN is read per side, as its end-of-run results are,
-/// even when the source replayed was the PGN itself, which knows only names.
+/// A run directory's telemetry, from its `games.pgn` even when the statistics
+/// came from the journal. A two-engine run's is read per side, because the PGN
+/// alone knows only names.
 pub(super) fn directory_telemetry(
     directory: &Path,
     from_source: SearchTelemetryReport,
@@ -338,8 +322,8 @@ pub(super) fn directory_telemetry(
     }
 }
 
-/// The run directory whose journal a result names in place of its games, as
-/// a tune's `result.json` does.
+/// The run directory of a result that names its journal instead of holding its
+/// games, as a tune's `result.json` does.
 pub(super) fn directory_of_named_journal(path: &Path) -> Option<&Path> {
     let document: serde_json::Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     let directory = path.parent()?;

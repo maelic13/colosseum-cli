@@ -1,4 +1,5 @@
-//! A live tune: resolve it, open or resume its run directory, play it, report it.
+//! A live tune: resolve it, open or resume its run directory, play it, report
+//! it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -77,8 +78,8 @@ pub(crate) async fn run_spsa_command(
         resolved,
     } = prepared;
     if dry_run {
-        // A warning, never a refusal: whether a knob may start where its
-        // first arms leave the range is the registration's decision.
+        // A knob whose first arms leave its range is a warning; the tune may
+        // still run.
         let rail_warnings = match spsa_rail_warnings(&expected_schedule, &tune) {
             Ok(warnings) => warnings,
             Err(error) => {
@@ -95,8 +96,6 @@ pub(crate) async fn run_spsa_command(
                 config_sha256: resolved.sha256(),
                 resolved_configuration: resolved.value(),
                 invocations: vec![&engine],
-                // The wave shape describes the synchronous tune; an overlap
-                // states what it keeps in flight instead.
                 wave_shape: (settings.overlap == 0)
                     .then(|| spsa_wave_shape(settings.games_per_iteration, conditions.concurrency)),
                 overlap_shape: (settings.overlap > 0).then(|| {
@@ -247,11 +246,9 @@ pub(crate) async fn run_spsa_command(
         eprintln!("resume failed: an invalidated SPSA tune cannot be extended");
         return ExitCode::from(2);
     }
-    // Iteration boundaries and every centre are recomputed from the games,
-    // never read back from a stored copy of the state.
-    // The replay consumes the journal's games: once they have given their
-    // summaries, a long tune does not carry every game it resumed over to its
-    // end.
+    // Iterations and centres are recomputed from the games, never read from
+    // stored state. The replay consumes the games, so a long tune does not hold
+    // them to its end.
     let replay = match replay_journal(
         verified_schedule.clone(),
         settings,
@@ -436,9 +433,8 @@ pub(crate) async fn run_spsa_command(
             &history,
         ) {
             Ok(result) => Some(result),
-            // Stopped before there was anything to take values from: no
-            // iteration is committed, or none of the final window's is. The
-            // run is as resumable as any other stopped one.
+            // The run stopped before any iteration, or any of the final window,
+            // was committed. It can still be resumed.
             Err(
                 SpsaTuneResultError::NoCompletedIteration
                 | SpsaTuneResultError::FinalWindowNotReached { .. },
@@ -451,8 +447,7 @@ pub(crate) async fn run_spsa_command(
     } else {
         None
     };
-    // Which arms reached a range end is reported, never acted on: the
-    // driver's arms and updates are untouched.
+    // Clamped arms are only reported; they do not change the tune.
     let mut tune_audit = tune_audit;
     match spsa_clamp_counts_at(
         &expected_schedule,
@@ -514,21 +509,18 @@ pub(crate) async fn run_spsa_command(
     }
 }
 
-/// A tune's horizon: stored with a run directory that resumes, or from the
-/// command line.
+/// A tune's horizon, from the run directory it resumes or the command line.
 pub(super) struct SpsaHorizon {
     iterations: u32,
     games_per_iteration: u32,
-    /// The stored overlap of a run that resumes, or the one a new run asked
-    /// for; `None` is a new run that named none and takes the default.
+    /// `None` when a new run names no overlap and takes the default.
     overlap: Option<u32>,
     r_end: f64,
     final_window_percent: Option<u32>,
 }
 
-/// The stored horizon of a run directory that resumes, said so, or a new
-/// one from the command line. A refusal is printed here; its exit code is
-/// returned.
+/// The stored horizon when the run directory resumes, otherwise the command
+/// line's. Prints a refusal and returns its exit code.
 pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCode> {
     let conditions = &command.conditions;
     let stored_schedule_inputs = match conditions
@@ -545,9 +537,8 @@ pub(super) fn spsa_horizon(command: &SpsaCommand) -> Result<SpsaHorizon, ExitCod
         }
     };
     if let Some((stored, stored_r_end, stored_window)) = stored_schedule_inputs {
-        // The overlap is part of the run's identity: a resume keeps the one
-        // the run was started with, and an explicit other one is refused
-        // rather than silently ignored.
+        // The overlap is part of the run's identity, so a resume cannot change
+        // it.
         if let Some(requested) = command.overlap
             && requested != stored.overlap
         {
@@ -635,12 +626,9 @@ pub(super) fn prepare_spsa(
     } = horizon;
     let conditions = &command.conditions;
     let estimator = spsa_estimator_policy(final_window_percent);
-    // The overlap rides in the settings, which the resolved configuration
-    // records; at 0 it is not written, so a synchronous configuration and its
-    // hash are what they always were.
-    // A new run that names no overlap takes the smallest that keeps its
-    // slots full, resolved here to a number: the run records that number and
-    // resumes with it, whatever a later version would choose.
+    // Without `--overlap`, the smallest overlap that keeps the slots full. The
+    // run records the number, so a resume uses the same one. Overlap 0 is left
+    // out of the stored settings.
     let overlap = overlap
         .unwrap_or_else(|| spsa_default_overlap(games_per_iteration, conditions.concurrency));
     let settings = SpsaRunSettings::new(iterations, games_per_iteration)
@@ -696,8 +684,8 @@ pub(super) fn prepare_spsa(
     configure_ponder(&mut engine, conditions.ponder)?;
     let adjudication = shared.adjudication();
     let mut planning_engine = engine.clone();
-    // A tuned Hash is planned at its largest value, and a tuned thread count
-    // the same way: an arm may play at it, so the slots must suit it.
+    // An arm may play at the largest tuned Hash or thread count, so the slots
+    // are planned for it.
     for parameter in &tune.parameters {
         if colosseum_core::is_hash_option(&parameter.name)
             || colosseum_core::is_thread_option(&parameter.name)
@@ -713,8 +701,8 @@ pub(super) fn prepare_spsa(
         .iterations
         .checked_mul(settings.games_per_iteration)
         .ok_or("SPSA game horizon is too large")?;
-    // This is the only book parse in one SPSA process session. The resolved
-    // in-memory entries are reused by every iteration and game worker.
+    // The book is parsed once per process; every iteration reuses these
+    // entries.
     let openings = shared.openings(total_games.div_ceil(2), master_seed)?;
     let end_specs = tune
         .parameters
@@ -740,9 +728,8 @@ pub(super) fn prepare_spsa(
     if conditions.book.is_some() {
         path_pointers.push("/openings/path".into());
     }
-    // A forfeit is scored as the loss it is and moves the gradient like any
-    // other result; the tune is void only when faults outrun 0.5% of the
-    // games played, and never fewer than three.
+    // A forfeit counts as a loss. By default the tune is void only when faults
+    // exceed 0.5% of the games played, with at least 3 allowed.
     let fault_policy = match_runner::FaultPolicy::sequential(
         conditions.max_engine_faults,
         conditions.max_time_losses,
@@ -769,12 +756,12 @@ pub(super) fn prepare_spsa(
         "openings": openings.report(),
         "fault_policy": fault_policy,
     });
-    // A budget in games is part of what was asked for; a run given its
-    // iteration count directly keeps the configuration it always had.
+    // Written only when given, so a run without a game budget keeps its
+    // configuration hash.
     if let Some(total_games) = command.total_games {
         requested["total_games"] = json!(total_games);
     }
-    // Where the vector came from: a tune file, a completed tune, or both.
+    // The vector's origin: a tune file, a completed tune, or both.
     if let Some(path) = &command.tune {
         requested["tune"]["path"] = json!(path);
     }

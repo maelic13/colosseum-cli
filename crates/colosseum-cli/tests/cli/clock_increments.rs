@@ -1,8 +1,6 @@
-//! Each side's increment reaches the engines from that side's own control.
-//!
-//! The fixture engine logs every command it receives, so the test reads from
-//! the engines' side what every `go` told them: with unequal clocks, the
-//! mover is told its opponent's real increment, not its own twice.
+//! Each side's increment reaches both engines: with unequal clocks a `go`
+//! carries the opponent's real increment. The fixture logs every command it
+//! receives.
 
 use std::path::Path;
 
@@ -12,7 +10,6 @@ fn fixture() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
 
-/// The side to move in a logged `position` command.
 fn side_to_move(position: &str) -> char {
     let rest = position
         .strip_prefix("position ")
@@ -33,7 +30,6 @@ fn side_to_move(position: &str) -> char {
     }
 }
 
-/// The value after `name` in a `go` command.
 fn field(go: &str, name: &str) -> u64 {
     let mut words = go.split_whitespace();
     words.find(|word| *word == name);
@@ -43,7 +39,7 @@ fn field(go: &str, name: &str) -> u64 {
         .unwrap_or_else(|| panic!("`{go}` has no {name}"))
 }
 
-/// Every `go` the engine was sent, with the colour it was moving for.
+/// Every `go` the engine was sent, with the colour it had.
 fn searches(log: &Path) -> Vec<(char, String)> {
     let mut position = None;
     let mut searches = Vec::new();
@@ -101,8 +97,7 @@ fn unequal_clocks_tell_each_engine_both_sides_own_increments() {
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["report"]["games_completed"], 2, "{report}");
 
-    // Engine A's control is 10000+100 and B's 11270+113, whichever colour
-    // each plays: the increments follow the engines, and so do the colours.
+    // Engine A plays 10000+100 and B 11270+113, each with both colours.
     for (log, own, other) in [(&a_log, 100, 113), (&b_log, 113, 100)] {
         let searches = searches(log);
         let mut colours = std::collections::BTreeSet::new();

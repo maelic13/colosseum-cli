@@ -1,6 +1,6 @@
-//! The order of a read's searches: each build searches each position once
-//! a pass, in pairs of one build of each arm that alternate strictly, the
-//! pairing rotating with the pass and the position.
+//! The order of a read's searches. In each pass every build searches every
+//! position once, in A/B pairs whose partners rotate with the pass and the
+//! position.
 
 use std::collections::BTreeMap;
 
@@ -10,15 +10,15 @@ use super::{
     NpsError, NpsExperimentDesign, NpsExperimentParticipant, NpsScheduleEntry, NpsStatePolicy,
 };
 
-/// The schedule's algorithm; a read records it, and a resume under another
-/// is refused, so a run's cycles never come from two algorithms.
+/// The schedule algorithm. A resume under another one is refused, so a run
+/// never mixes two.
 pub const NPS_SCHEDULE_VERSION: &str = "nps-rotation-v1";
 
 pub(super) fn default_version() -> String {
     NPS_SCHEDULE_VERSION.to_owned()
 }
 
-/// The arms in name order and each arm's participant indices.
+/// The arms by name, each with its participant indices.
 pub(super) fn arms(
     participants: &[NpsExperimentParticipant],
 ) -> Result<Vec<(String, Vec<usize>)>, NpsError> {
@@ -58,18 +58,10 @@ pub(super) fn validate(
     Ok(())
 }
 
-/// One pass of the read: a warm-up pass or measured cycle `cycle`, from its
-/// own stream of the master seed, so any cycle is the same in every run of
-/// the same read, however many cycles came before it.
-///
-/// Positions come in a shuffled order, or in the file's under `session`,
-/// where each process carries its table from one position to the next. At
-/// position `p` of cycle `c`, build `i` of the smaller arm (arm A when they
-/// are equal) pairs with build `(i + c + p) mod n` of the larger, whose `n`
-/// builds each search once; the larger arm's surplus builds search
-/// unpaired. The pairs and the unpaired searches come in a shuffled order,
-/// every pair in the same arm order, which alternates from position to
-/// position by the stream.
+/// The searches of one warm-up pass or cycle, drawn from its own RNG stream, so
+/// a cycle does not depend on how many came before it. At position `p` of cycle
+/// `c`, build `i` of the smaller arm pairs with build `(i + c + p) mod n` of
+/// the larger; the larger arm's surplus builds search unpaired.
 pub fn nps_pass_schedule(
     participants: &[NpsExperimentParticipant],
     design: &NpsExperimentDesign,
@@ -96,7 +88,7 @@ pub fn nps_pass_schedule(
     let mut output = Vec::new();
     for position_index in positions {
         let rotation = cycle as usize + position_index;
-        // A unit is a pair (two participants) or one unpaired search.
+        // A unit is a pair or one unpaired search.
         let mut units = (0..large.len())
             .map(|i| {
                 let larger = large[(i + rotation) % large.len()];
@@ -111,7 +103,7 @@ pub fn nps_pass_schedule(
         for mut unit in units {
             let paired = unit.len() == 2;
             if paired {
-                // Every pair of the position in one arm order.
+                // All pairs of a position run in the same arm order.
                 let leads = participants[unit[0]].arm == *first_arm;
                 if leads != first_arm_first {
                     unit.swap(0, 1);
@@ -153,9 +145,6 @@ mod tests {
         counts
     }
 
-    /// Each build searches each position once a cycle, the pairs of a
-    /// position alternate strictly, and the same cycle is the same schedule
-    /// whatever came before it.
     #[test]
     fn each_build_searches_each_position_once_a_cycle_in_alternating_pairs() {
         let participants = participants(&[("A", 4), ("B", 4)]);
@@ -180,15 +169,13 @@ mod tests {
                 nps_pass_schedule(&participants, &design, false, cycle).unwrap()
             );
         }
-        // Warm-up passes have their own streams: a warm-up count changes no
-        // measured cycle.
+        // Warm-up passes use other streams, so their count changes no cycle.
         assert_ne!(
             nps_pass_schedule(&participants, &design, true, 0).unwrap(),
             nps_pass_schedule(&participants, &design, false, 0).unwrap()
         );
     }
 
-    /// The rotation pairs every A build with every B build across cycles.
     #[test]
     fn the_pairing_rotates_with_the_cycle_and_the_position() {
         let participants = participants(&[("A", 3), ("B", 3)]);
@@ -209,9 +196,6 @@ mod tests {
         assert_eq!(partners.len(), 9);
     }
 
-    /// With unequal pools every build still searches every position once;
-    /// the larger arm's surplus search is unpaired, and which build that is
-    /// rotates.
     #[test]
     fn an_unequal_pool_leaves_a_rotating_build_unpaired() {
         let participants = participants(&[("A", 3), ("B", 4)]);

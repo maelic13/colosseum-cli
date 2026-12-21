@@ -1,4 +1,4 @@
-//! Read-only platform capability probe for the CLI composition root.
+//! Read-only probe of the host's CPUs: topology, allowed set, class, affinity.
 
 use std::collections::BTreeSet;
 
@@ -48,8 +48,6 @@ impl<T> Probe<T> {
 #[derive(Debug, Serialize)]
 pub struct CapabilitiesReport {
     pub schema_version: u32,
-    /// This binary: its version, and the commit it was built from when the
-    /// build could read it.
     pub build: BuildIdentity,
     pub platform: &'static str,
     pub architecture: &'static str,
@@ -99,12 +97,8 @@ pub fn print_text(report: &CapabilitiesReport) {
     print!("{}", render_text(report));
 }
 
-/// Render the human-readable probe.
-///
-/// This is a pure function so every branch can be asserted on every platform.
-/// The headings are a contract: a host that supplies none of a fact still
-/// prints its line with the reason, because a reader scanning for topology,
-/// core class or cache domains must find an answer rather than nothing.
+/// Render the probe as text. Every heading is printed on every host; a fact the
+/// host does not supply is shown as unavailable, with the reason.
 #[must_use]
 pub fn render_text(report: &CapabilitiesReport) -> String {
     let mut out = String::new();
@@ -240,7 +234,7 @@ fn describe_characteristics(characteristics: &CpuCharacteristics, line: &mut imp
 mod tests {
     use super::*;
 
-    /// Every heading a reader scans for, on every host.
+    /// The headings printed on every host.
     const HEADINGS: [&str; 7] = [
         "platform:",
         "topology:",
@@ -252,8 +246,8 @@ mod tests {
     ];
 
     fn unavailable_report() -> CapabilitiesReport {
-        // A host like macOS: counts only, so no logical identity and therefore
-        // no class, node or cache evidence at all.
+        // A host that reports CPU counts only, as macOS does: without logical
+        // CPU identities there is no class, node or cache evidence.
         CapabilitiesReport {
             schema_version: 2,
             build: BuildIdentity::current(),
@@ -273,9 +267,8 @@ mod tests {
         }
     }
 
-    /// The regression this exists for: a host that reports no core
-    /// characteristics used to print no cache-domain line at all, so the fact
-    /// was missing rather than reported unavailable.
+    /// A host without core characteristics still prints the cache-domain line,
+    /// as unavailable.
     #[test]
     fn a_host_without_any_placement_evidence_still_reports_every_heading() {
         let text = render_text(&unavailable_report());
@@ -306,8 +299,8 @@ mod tests {
         assert!(value["hard_affinity"]["level"].is_string());
     }
 
-    /// Class, NUMA node and last-level cache domain are all reportable fields;
-    /// a core the operating system said nothing about stays explicitly null.
+    /// Core class, NUMA node and last-level cache domain are reported per core;
+    /// one the operating system does not give is null.
     #[test]
     fn host_probe_reports_class_numa_and_cache_domain_per_core() {
         let report = probe();

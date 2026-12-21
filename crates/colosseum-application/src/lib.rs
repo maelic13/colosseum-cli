@@ -1,7 +1,5 @@
-//! Runtime-neutral Colosseum application boundary.
-//!
-//! This package owns use-case inputs, outputs and ports. It deliberately has no
-//! process, filesystem, database, GUI, channel or async-runtime implementation.
+//! Use-case inputs, outputs and ports. No process, filesystem, channel or
+//! async-runtime code lives here.
 
 pub mod calibration;
 pub mod check;

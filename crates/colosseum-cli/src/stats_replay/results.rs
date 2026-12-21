@@ -1,4 +1,4 @@
-//! A finished run's results: the paired score, each engine's colours and its search.
+//! A finished run's results: paired score, games by colour and telemetry.
 
 use super::*;
 
@@ -27,7 +27,6 @@ impl ColourRecord {
     }
 }
 
-/// One engine's games as White and as Black.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineColourResults {
     pub engine: String,
@@ -35,9 +34,8 @@ pub struct EngineColourResults {
     pub as_black: ColourRecord,
 }
 
-/// Both engines' games by colour from the first engine's outcomes: whether
-/// it had White, and how it scored. The second engine's record is the same
-/// games from the other side of the board.
+/// Both engines' games by colour. Each item says whether the first engine had
+/// White and how it scored; the second engine's record is the reverse.
 pub(super) fn colour_results(
     games: impl IntoIterator<Item = (bool, PairGameResult)>,
     names: [String; 2],
@@ -65,20 +63,15 @@ pub(super) fn colour_results(
     vec![first, second]
 }
 
-/// What a run reports at its end, read back from its run directory exactly
-/// as `stats` replays it: a two-engine run's paired score and games by
-/// colour, a tournament's standings and pairs, how the counted games ended,
-/// the faults and how they were scored, and each engine's search telemetry
-/// from every game in the PGN.
+/// What a run reports at its end, read back from its run directory as `stats`
+/// replays it, so the two agree.
 #[derive(Debug, Clone, Serialize)]
 pub struct RunResults {
-    /// A two-engine run's official sample by colour-reversed pair, from
-    /// engine A's side.
+    /// The official sample by colour-reversed pair, from engine A's side;
+    /// two-engine runs only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paired: Option<PairedScore>,
-    /// Engine A first, for a two-engine run. Only games of the official
-    /// sample count: post-terminal pairs and games nobody could score are
-    /// left out, as the sample leaves them out.
+    /// The official sample by colour, engine A first; two-engine runs only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub by_colour: Vec<EngineColourResults>,
     pub telemetry: SearchTelemetryReport,
@@ -93,15 +86,14 @@ pub struct RunResults {
     pub analysis_unavailable: Option<String>,
 }
 
-/// A two-engine run's official sample counted by colour-reversed pair: the
-/// pentanomial, and the Elo and normalized Elo estimated from it with their
-/// 95% intervals, as the run's progress reports them.
+/// The official sample as colour-reversed pairs: the pentanomial, and the
+/// logistic and normalized Elo estimated from it with 95% intervals.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PairedScore {
     /// Pairs scoring 0, 0.5, 1, 1.5 and 2 for engine A.
     pub pentanomial: [u32; 5],
     pub complete_pairs: u32,
-    /// Counted games whose pair is not complete: in no paired figure.
+    /// Counted games whose pair is incomplete; no paired figure includes them.
     pub unpaired_games: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elo: Option<EloEstimate>,
@@ -152,9 +144,8 @@ impl PairedScore {
     }
 }
 
-/// The end-of-run results of the run in `root`: a two-engine run's, whose
-/// engines A and B are named `names` in its PGN, or a tournament's, which
-/// names its participants itself.
+/// The end-of-run results of the run in `root`. `names` are engines A and B as
+/// a two-engine run's PGN has them; a tournament names its own participants.
 pub fn run_results(root: &Path, names: Option<[&str; 2]>) -> RunResults {
     let journal = fs::read(root.join(crate::journal::JOURNAL_FILE)).unwrap_or_default();
     let paired = names.map(|_| PairedScore::from_journal(&journal));
@@ -209,9 +200,9 @@ pub fn run_results(root: &Path, names: Option<[&str; 2]>) -> RunResults {
     }
 }
 
-/// A run's search telemetry from its own PGN. A two-engine run's is kept per
-/// side, which its journal records for every game, so one binary run twice
-/// is still two engines; a tournament's is per participant name.
+/// A run's search telemetry from its own PGN. A two-engine run's is per side,
+/// from the journal, so one binary run twice is two engines; a tournament's is
+/// per participant name.
 pub(super) fn run_telemetry(
     pgn: &str,
     journal: &[u8],

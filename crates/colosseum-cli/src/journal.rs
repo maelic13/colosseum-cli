@@ -1,22 +1,8 @@
-//! The per-game journal, `games.jsonl`, and the PGN export appended beside it.
-//!
-//! A run directory keeps four files with four jobs. The journal is the record
-//! of every game: one checksummed line per game, appended and never
-//! rewritten, holding the game's identity, result, fault and clock summary
-//! but never its moves. `games.pgn` holds the moves, appended one game at a
-//! time. The checkpoint holds aggregates and the journal position they cover.
-//! `run.log` holds what a person reads.
-//!
-//! Rewriting any of them per game made a commit cost grow with the run: late
-//! in a 30,000-game calibration each game rewrote 167 MB, on the thread whose
-//! delay was then charged to the next engine's move. Appending costs the same
-//! at the first game and the last.
-//!
-//! Every journal line also names the byte range its game occupies in
-//! `games.pgn` and what that range hashes to. The two files are synced
-//! together, but between syncs the operating system may keep either one's
-//! latest bytes, so after a hard kill the line alone cannot say whether its
-//! game's moves reached the disk. The hash can.
+//! Append-only game journal, `games.jsonl`: one checksummed line per game with
+//! its result, fault and clock, but not its moves. Appending keeps a commit's
+//! cost constant however long the run is. Each line also holds the byte range
+//! and hash of its game in `games.pgn`: after a hard kill either file may lack
+//! its latest bytes, and the hash shows whether the moves are there.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
@@ -34,21 +20,21 @@ use crate::match_runner::{OpeningAssignment, SlotOccupancy};
 
 pub const JOURNAL_FILE: &str = "games.jsonl";
 pub const PGN_FILE: &str = "games.pgn";
-/// Version of one journal line. A reader refuses a line of another version.
+/// Version of a journal line; a reader refuses any other.
 pub const JOURNAL_LINE_VERSION: u32 = 1;
 
-/// One game as the journal records it: everything a statistic, a resume or a
-/// replay needs, and nothing it does not. The moves are in `games.pgn`.
+/// One game as the journal keeps it: what statistics, resume and replay need.
+/// The moves are in `games.pgn`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameRecord {
-    /// Harness game number in schedule order, counting from one.
+    /// Game number in schedule order, from one.
     pub number: u32,
     /// The colour-reversed pair or tournament encounter.
     pub pair_number: u32,
-    /// Which colour assignment of that pair.
+    /// Place in that pair, from one. An even place has the colours reversed.
     pub pair_game: u32,
-    /// The side or participant that had White: `a`/`b` for a two-engine
-    /// command, the participant identity for a tournament.
+    /// Who had White: `a` or `b` in a two-engine command, the participant's
+    /// identity in a tournament.
     pub white: String,
     pub black: String,
     pub result: GameResult,
@@ -57,16 +43,17 @@ pub struct GameRecord {
     pub opening: OpeningAssignment,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fault: Option<GameFault>,
-    /// The `ColosseumSample` class the game was written with.
+    /// Sample class of its pair or iteration; a game that could not be scored
+    /// keeps it, with `scorable` false.
     pub sample: String,
     /// Charged time per side: min, median and max, with the margins used.
     pub clock: ClockAccountingReport,
     /// The SPSA iteration the game belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iteration: Option<u32>,
-    /// A game of a tune run with an overlap `L`: the updates applied to the
-    /// centre its arms stood on, `max(0, k − L)` for iteration `k`. A
-    /// synchronous tune's games carry none.
+    /// In a tune with overlap `L`, the updates already applied to the centre
+    /// this game's arms stood on: `max(0, k − L)` for iteration `k`. Absent in
+    /// a synchronous tune.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center_updates: Option<u32>,
     /// The tournament round.
@@ -96,9 +83,9 @@ struct LineBody {
     pgn: PgnSpan,
 }
 
-/// The journal position a checkpoint covers: every byte before `offset`, what
-/// those bytes hash to, how many records they hold, and where `games.pgn`
-/// ended at the same moment. Both files were synced before it was written.
+/// The journal position a checkpoint covers: every byte before `offset`, their
+/// hash and record count, and the length of `games.pgn`. Both files are synced
+/// before the checkpoint is written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JournalAnchor {
     pub offset: u64,
@@ -108,7 +95,6 @@ pub struct JournalAnchor {
 }
 
 impl JournalAnchor {
-    /// The anchor of an empty journal.
     #[must_use]
     pub fn empty() -> Self {
         Self {
@@ -139,7 +125,7 @@ pub fn encode_line(seq: u64, game: &GameRecord, pgn: &PgnSpan) -> Vec<u8> {
     bytes
 }
 
-/// The checksum of a line: SHA-256 of its body in canonical key order.
+/// SHA-256 of a line's body in canonical key order.
 fn line_checksum(body: &Value) -> String {
     hex(&Sha256::digest(
         serde_json::to_vec(body).expect("JSON value is serializable"),
@@ -164,17 +150,15 @@ fn decode_line(bytes: &[u8]) -> Result<(u64, GameRecord, PgnSpan), String> {
     Ok((body.seq, body.game, body.pgn))
 }
 
-/// Every game a run directory holds, as a resume or a reader finds it.
 #[derive(Debug)]
 pub struct LoadedJournal {
-    /// The games, in the order they were committed.
+    /// In the order they were committed.
     pub records: Vec<GameRecord>,
     /// Games the last checkpoint covered; the rest are the replayed tail.
     pub covered: usize,
-    /// The journal state to keep appending from.
     pub resume: JournalResume,
-    /// What resume had to discard: a torn last line, or the games of a sync
-    /// window whose moves never reached `games.pgn`.
+    /// What could not be kept: a torn last line, or games whose moves are not
+    /// in `games.pgn`.
     pub discarded: Discarded,
 }
 
@@ -210,10 +194,10 @@ pub struct Discarded {
 /// Whether a load may repair the files it read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadMode {
-    /// Resume: truncate a torn tail and a PGN tail with no journal line, so
-    /// appending continues from a consistent pair of files.
+    /// For a resume: truncate a torn journal line, and moves without a journal
+    /// line, so both files end at the same game.
     Repair,
-    /// Status and statistics: read what is there and change nothing.
+    /// For status and statistics: change nothing.
     ReadOnly,
 }
 
@@ -248,19 +232,10 @@ pub enum JournalError {
     },
 }
 
-/// Load the journal of a run directory, verified against the checkpoint that
-/// covers it.
-///
-/// Everything the checkpoint covers must hash to what the checkpoint recorded;
-/// a mismatch is refused, because it means the directory changed after the
-/// checkpoint and nothing in it can be trusted to mean what it says. After the
-/// covered prefix, each line is verified on its own. The first line that is
-/// incomplete or fails its checksum ends the journal, provided nothing valid
-/// follows it: that is a write the kill interrupted. A valid line after an
-/// invalid one is corruption and is refused. Finally each tail game's moves
-/// must be in `games.pgn` with the hash its line recorded; the first game
-/// whose moves are missing ends the journal there, because those games were
-/// inside the last sync window and the resume will play them again.
+/// Load a journal and verify it against its checkpoint. A changed prefix, or a
+/// valid line after an invalid one, is refused. An invalid end is a write that
+/// a kill interrupted: it is dropped, as is every game from the first whose
+/// moves are not in `games.pgn`. A resume plays those games again.
 pub fn load_journal(
     root: &Path,
     anchor: Option<&JournalAnchor>,
@@ -271,7 +246,7 @@ pub fn load_journal(
     let bytes = read_all(&journal_path)?;
     let anchor = anchor.cloned().unwrap_or_else(JournalAnchor::empty);
 
-    // The covered prefix: one hash, no per-line trust needed.
+    // The prefix must hash to what the checkpoint recorded.
     let covered_end = usize::try_from(anchor.offset).unwrap_or(usize::MAX);
     if bytes.len() < covered_end {
         return Err(anchor_mismatch(
@@ -321,7 +296,7 @@ pub fn load_journal(
     }
     let covered = records.len();
 
-    // The tail: each line on its own, a torn end tolerated.
+    // The tail: each line is verified on its own, and a torn end is allowed.
     let mut valid_end = covered_end;
     let mut first_invalid: Option<(u64, String)> = None;
     let mut position = covered_end;
@@ -501,9 +476,8 @@ fn truncate_to(path: &Path, length: u64, current: u64) -> Result<(), JournalErro
         .map_err(|source| io("truncate", source))
 }
 
-/// The records of a journal on its own, for a reader that has no checkpoint
-/// to verify it against: every complete line that verifies, stopping at the
-/// first one that does not.
+/// The records of a journal read without its checkpoint: every line up to the
+/// first that does not verify.
 #[must_use]
 pub fn read_journal_bytes(bytes: &[u8]) -> Vec<GameRecord> {
     let mut records = Vec::new();
@@ -560,8 +534,8 @@ mod tests {
         }
     }
 
-    /// Append `games` games to a fresh directory the way the writer does, and
-    /// return the anchor after the first `anchored` of them.
+    /// Write `games` games as the writer does. Returns the anchor after the
+    /// first `anchored` of them.
     fn write_games(root: &Path, games: u32, anchored: u32) -> JournalAnchor {
         let mut journal = File::create(root.join(JOURNAL_FILE)).unwrap();
         let mut pgn = File::create(root.join(PGN_FILE)).unwrap();
@@ -637,7 +611,7 @@ mod tests {
         assert_eq!(loaded.records.len(), 6);
         assert_eq!(loaded.discarded.games_without_moves, 2);
         assert_eq!(loaded.resume.next_seq, 7);
-        // The journal now ends where the moves do, so the pair is consistent.
+        // The journal now ends where the moves do.
         let again = load_journal(root.path(), Some(&anchor), LoadMode::ReadOnly).unwrap();
         assert_eq!(again.records.len(), 6);
         assert_eq!(again.discarded, Discarded::default());
@@ -649,8 +623,8 @@ mod tests {
         let anchor = write_games(root.path(), 6, 4);
         let path = root.path().join(JOURNAL_FILE);
         let mut bytes = fs::read(&path).unwrap();
-        // Flip a result inside a covered line; its own checksum no longer
-        // matters, because the prefix hash catches it first.
+        // Change a covered line: the prefix hash is checked before the line's
+        // own checksum.
         let at = bytes.windows(4).position(|w| w == b"Draw").unwrap();
         bytes[at] = b'd';
         fs::write(&path, &bytes).unwrap();

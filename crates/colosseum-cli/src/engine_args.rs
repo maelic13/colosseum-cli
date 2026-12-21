@@ -42,8 +42,8 @@ pub struct EngineArgs {
 }
 
 impl EngineArgs {
-    /// Resolve CLI spellings into the runtime launch boundary. Paths are kept
-    /// relative here; the configuration resolver owns path origins in 2.4.
+    /// Turn the arguments into a launch specification. Relative paths stay as
+    /// given: the configuration resolver decides what they are relative to.
     pub fn resolve(&self) -> Result<EngineLaunchSpec, EngineArgsError> {
         if self.label.as_deref() == Some("") {
             return Err(EngineArgsError::EmptyName {
@@ -308,9 +308,8 @@ mod tests {
         }
     }
 
-    /// Asking for Chess960 under any of its option names is refused by name;
-    /// turning it off is not a request for the variant, so it is an ordinary
-    /// forwarded option.
+    /// Switching Chess960 on under any of its option names is refused;
+    /// switching it off is forwarded like any option.
     #[test]
     fn a_chess960_option_is_refused_only_when_it_switches_the_variant_on() {
         for (option, refused) in [
@@ -323,7 +322,7 @@ mod tests {
             ("UCI_Chess960=FALSE", false),
             ("uci960=false", false),
             ("FRC=false", false),
-            // Not a Chess960 option at all.
+            // Not a name of the Chess960 option.
             ("UCI_Chess960_Mode=true", false),
         ] {
             let parsed = Harness::try_parse_from(["test", "engine", "--option", option]).unwrap();

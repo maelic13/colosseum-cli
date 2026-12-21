@@ -1,10 +1,9 @@
-//! Fixed-node speed: one search, an interleaved A/B read in cycles, and a
+//! Fixed-node speed (NPS): one search, an interleaved A/B read in cycles, and a
 //! thread-scaling sweep.
 //!
-//! A read's rate is the requested nodes over the harness's time from the
-//! complete `go` to the complete `bestmove`. What the engine reports of its
-//! nodes is recorded and counted, never used to refuse or to rate a search
-//! (step 16: half of the engines probed report only completed iterations).
+//! The rate is the requested nodes over the time from sending `go` to receiving
+//! `bestmove`. An engine's own node count is recorded but does not enter the
+//! rate: many engines report only completed iterations.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -37,30 +36,24 @@ pub struct NpsRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NpsReport {
     pub requested_nodes: u64,
-    /// The last `info nodes` the engine reported before `bestmove`; absent
-    /// when it reported none.
+    /// The last `info nodes` before `bestmove`.
     pub reported_nodes: Option<u64>,
-    /// The last depth the engine reported, if any.
     #[serde(default)]
     pub reported_depth: Option<u32>,
     pub harness_elapsed_ns: u64,
-    /// Requested nodes over the harness time, whatever the engine reported.
+    /// `requested_nodes` over `harness_elapsed_ns`, per second.
     pub authoritative_nps: f64,
     pub engine_reported_time_ms: Option<u64>,
     pub engine_reported_nps: Option<u64>,
     pub best_move: String,
 }
 
-/// How a search's last reported node count stands against its budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NodeReport {
-    /// The last report reached the budget: the engine confirms the work.
     Reached,
-    /// The last report fell short of it, as an engine that reports only
-    /// completed iterations always does.
+    /// Below the budget, as in engines that report only completed iterations.
     Short,
-    /// The engine reported no node count.
     Missing,
 }
 
@@ -80,12 +73,12 @@ impl NpsReport {
 pub enum NpsStatePolicy {
     /// A fresh process for every search.
     Cold,
-    /// One process per build for the whole session, `ucinewgame` before
-    /// every search.
+    /// One process per build for the whole session, `ucinewgame` before every
+    /// search.
     Warm,
-    /// A fresh process per build per cycle, `ucinewgame` once, then every
-    /// position in the file's order with nothing cleared between them: the
-    /// hash table priced as a game prices it.
+    /// A fresh process per build per cycle and one `ucinewgame`, then every
+    /// position in file order, so the hash table carries over as it does in a
+    /// game.
     Session,
 }
 
@@ -93,48 +86,45 @@ pub enum NpsStatePolicy {
 pub struct NpsExperimentParticipant {
     pub arm: String,
     pub build: String,
-    /// The executable's SHA-256, when the caller hashed it: the build's
-    /// identity, and how two arms are known to hold the same bytes.
+    /// The executable's SHA-256; tells whether two arms hold the same bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
     pub participant: RuntimeParticipant,
 }
 
-/// What a read searches and how: everything that changes a search. The
-/// number of cycles and the bootstrap count are not part of it, so a read is
-/// extended and summarised again without changing what it is.
+/// Everything that changes a search. The cycle and bootstrap counts are left
+/// out, so a read can be extended or summarised again under the same design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NpsExperimentDesign {
     pub nodes: u64,
     pub positions: Vec<String>,
-    /// Unmeasured passes run before the first cycle of every session.
+    /// Unmeasured passes before the first cycle.
     pub warmup_repetitions: u32,
     pub deadline_ms: u64,
     pub state_policy: NpsStatePolicy,
     pub seed: u64,
-    /// Under `cold`, a `go depth D` between two `ucinewgame`s before the
-    /// charged search, so lazily built tables are built outside it.
+    /// Under `cold`, a `go depth D` between two `ucinewgame`s before the timed
+    /// search, so lazily built tables are not charged to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cold_init_depth: Option<u32>,
-    /// The schedule's algorithm, [`NPS_SCHEDULE_VERSION`].
+    /// [`NPS_SCHEDULE_VERSION`] of the read.
     #[serde(default = "schedule::default_version")]
     pub schedule: String,
 }
 
-/// One search of a pass: a warm-up pass or a measured cycle, counted from
-/// zero.
+/// One search of a warm-up pass or measured cycle. All counts start at zero.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NpsScheduleEntry {
     pub warmup: bool,
     pub cycle: u32,
-    /// The search's place in its pass, from zero.
+    /// The search's place in its pass.
     pub order: u32,
     pub position_index: usize,
     pub participant_index: usize,
     pub arm: String,
     pub build: String,
-    /// The search's pair within its position, when it has a partner of the
-    /// other arm; the larger arm's surplus searches have none.
+    /// The pair within the position; `None` for a surplus search of the larger
+    /// arm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pair: Option<u32>,
 }
@@ -309,8 +299,7 @@ fn validate_request(request: &NpsRequest) -> Result<(), NpsError> {
     Ok(())
 }
 
-/// One search's measurement. Only a search with no measurable interval is
-/// refused; the engine's node report is recorded as it came.
+/// One search's measurement; refused only when no time elapsed.
 fn report(requested_nodes: u64, observation: SearchObservation) -> Result<NpsReport, NpsError> {
     if observation.harness_elapsed_ns == 0 {
         return Err(NpsError::ZeroElapsed);
@@ -363,8 +352,6 @@ mod tests {
         assert_eq!(low_claim.reported_depth, Some(9));
     }
 
-    /// A short or missing node report is a figure, never a refusal, and
-    /// never changes the rate.
     #[test]
     fn a_short_or_missing_node_report_is_recorded_not_refused() {
         let reached = report(1_000_000, observation(10)).unwrap();

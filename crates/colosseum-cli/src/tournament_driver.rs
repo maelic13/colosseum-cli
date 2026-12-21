@@ -1,4 +1,4 @@
-//! Headless, durable execution adapter for the shared tournament use case.
+//! Runs a tournament's schedule: each game is a one-game match on a free slot.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
@@ -26,8 +26,8 @@ use crate::match_runner::{
 #[serde(rename_all = "kebab-case")]
 pub enum TournamentRunStatus {
     Completed,
-    /// Stopped cleanly on request with games left unplayed. Standings cover
-    /// the games actually played and the run directory resumes.
+    /// Stopped on request with games left. Standings cover the played games,
+    /// and the run can be resumed.
     Cancelled,
     Invalid,
     InfrastructureError,
@@ -50,22 +50,20 @@ pub struct TournamentGame {
     pub fault: Option<GameFault>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The game's moves, held only until the observer commits them to
-    /// `games.pgn`; never stored in a checkpoint, a report or the driver.
+    /// The moves, held only until the observer writes them to `games.pgn` and
+    /// never serialized.
     #[serde(skip)]
     pub pgn: String,
-    /// The CPU slot the game ran on and when it held it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::match_runner::SlotOccupancy>,
 }
 
-/// A participant identity as the journal writes it.
+/// A participant's id as the journal writes it.
 fn participant(text: &str) -> Option<ParticipantId> {
     serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
 }
 
 impl TournamentGame {
-    /// The journal record of this game.
     #[must_use]
     pub fn journal_record(&self, sample: &str) -> GameRecord {
         GameRecord {
@@ -89,7 +87,8 @@ impl TournamentGame {
         }
     }
 
-    /// The game a journal record describes, without its moves.
+    /// The game without its moves. `None` when the record is not a tournament
+    /// game's.
     #[must_use]
     pub fn from_journal(record: &GameRecord) -> Option<Self> {
         Some(Self {
@@ -111,7 +110,7 @@ impl TournamentGame {
         })
     }
 
-    /// The scoring evidence of this game, which is all the rating step reads.
+    /// What the rating step reads of a game.
     pub fn evidence(&self) -> TournamentCompletedGame {
         TournamentCompletedGame {
             number: self.number,
@@ -137,7 +136,6 @@ pub struct TournamentReport {
     pub master_seed_generated: bool,
     pub opening_policy: crate::match_runner::OpeningPolicyReport,
     pub engine_faults: u32,
-    /// The engine faults the run tolerated before it would be invalid.
     pub max_engine_faults: u32,
     pub infrastructure_faults: u32,
     pub games: Vec<TournamentGame>,
@@ -151,23 +149,21 @@ pub trait TournamentObserver: Send + Sync {
 pub struct TournamentRunRequest {
     pub plan: TournamentPlan,
     pub anchor: Option<ParticipantId>,
-    /// Participants pinned at supplied ratings; only the rest are estimated.
+    /// Pinned at supplied ratings; only the rest are estimated.
     pub fixed_ratings: Vec<TournamentFixedRating>,
     pub time_control: ConfiguredTimeControl,
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
-    /// Whether a slot keeps its engine processes from game to game.
     pub engine_processes: EngineProcesses,
     pub execution: MatchExecutionPlan,
     pub master_seed: u64,
     pub master_seed_generated: bool,
     pub openings: MatchOpenings,
-    /// Invalidate after more engine faults than this; a time loss is one.
+    /// More than this void the run. A time loss is an engine fault.
     pub max_engine_faults: u32,
     pub completed_games: Vec<TournamentGame>,
     pub cancellation: Cancellation,
     pub observer: Option<Arc<dyn TournamentObserver>>,
-    /// The run's host-load sampler; `None` when nothing samples.
     pub host_load: Option<Arc<HostLoadRun>>,
 }
 
@@ -202,14 +198,9 @@ pub enum TournamentRunError {
     Results(String),
 }
 
-/// Hand a slot's kept engines to the sides of its next game, `[white,
-/// black]`, given whom each was kept from.
-///
-/// A slot plays different encounters in turn, so each side first gets the
-/// engine its own participant left; a side whose participant left none takes
-/// an engine no other side claimed, which the runner keeps when it fits the
-/// side's launch and quits when it does not. Nothing is left over: a slot
-/// holds at most the two processes of its current game.
+/// Give a slot's kept engines to its next game's `[white, black]`. Each side
+/// gets the engine its participant left, or else one nobody claimed; the runner
+/// quits that one when it does not fit the side's launch.
 fn assign_kept_engines(
     engines: [Option<KeptEngine>; 2],
     kept_from: [Option<ParticipantId>; 2],
@@ -230,11 +221,9 @@ fn assign_kept_engines(
     assigned
 }
 
-/// The schedule identity a tournament game is written with.
-///
-/// The encounter is the pair, whatever its length, and its opening index is
-/// the one the tournament chose from the whole book, not the single entry the
-/// one-game match that plays it is handed.
+/// The identity written with a game. The encounter is the pair, whatever its
+/// length, and the opening index counts in the whole book, not in the single
+/// entry handed to the one-game match.
 fn encounter_identity(
     scheduled: &TournamentScheduleGame,
     opening: &OpeningAssignment,
@@ -248,10 +237,8 @@ fn encounter_identity(
     }
 }
 
-/// What the tournament's slot loop works through: the games still to play,
-/// per slot the participants whose engines its last game left (`[white,
-/// black]`; the slot's next game is launched only after that one ended),
-/// the games played, and whether one failed the harness.
+/// State of the slot loop. `kept_from` holds, per slot, the `[white, black]`
+/// participants whose engines its last game left.
 struct TournamentLoop {
     pending: VecDeque<TournamentScheduleGame>,
     kept_from: Vec<[Option<ParticipantId>; 2]>,
@@ -355,7 +342,7 @@ pub async fn run_tournament(
                 placement_policy: request.execution.placement_policy.clone(),
                 slots: vec![slot],
                 hash_memory: request.execution.hash_memory.clone(),
-                // Said once for the whole run, when it starts.
+                // Reported once, when the run starts.
                 threads_over_cpus: Vec::new(),
             };
             let (openings, opening) = request.openings.select_encounter(scheduled.encounter);
@@ -378,8 +365,8 @@ pub async fn run_tournament(
                     engine_b_time_control: time_control,
                     adjudication,
                     ponder,
-                    // The tournament owns the kept engines, when it keeps
-                    // them; a one-game match without them starts its own.
+                    // The tournament keeps the engines itself; without that,
+                    // each game starts its own.
                     engine_processes: EngineProcesses::PerGame,
                     fault_policy: FaultPolicy {
                         max_engine_faults: u32::MAX,
@@ -392,8 +379,7 @@ pub async fn run_tournament(
                     openings,
                     completed_games: Vec::new(),
                     progress: MatchProgress::default(),
-                    // The outer schedule owns the stop; a single game either
-                    // finishes or is abandoned with the rest.
+                    // The tournament's own loop handles the stop.
                     cancellation: Cancellation::inactive(),
                     identity_override: Some(encounter_identity(&scheduled, &opening)),
                     kept_engines,
@@ -439,8 +425,8 @@ pub async fn run_tournament(
             }
         },
         |state, game| {
-            // The one-game match returned: its engines have exited, or are
-            // kept ready for the slot's next game.
+            // The game's engines have exited or are ready for the slot's next
+            // game.
             let game = game.map_err(TournamentRunError::Game)?;
             state.infrastructure_error |=
                 matches!(game.fault, Some(GameFault::Infrastructure { .. }));
@@ -449,7 +435,7 @@ pub async fn run_tournament(
                     .game_completed(&game)
                     .map_err(TournamentRunError::Output)?;
             }
-            // Committed; the driver keeps the summary.
+            // The observer has written the moves.
             let mut game = game;
             game.pgn = String::new();
             request.cancellation.record_committed_unit();
@@ -508,7 +494,6 @@ pub async fn run_tournament(
     })
 }
 
-/// How a tournament that played `played` of its `scheduled` games ended.
 fn tournament_status(
     infrastructure_faults: u32,
     faults_exceeded: bool,
@@ -521,8 +506,7 @@ fn tournament_status(
     } else if faults_exceeded {
         TournamentRunStatus::Invalid
     } else if stopping && played < scheduled {
-        // As in a match, a stop is only a stop when it left work undone:
-        // games abandoned, or never launched.
+        // Only a stop that left games unplayed cancels.
         TournamentRunStatus::Cancelled
     } else {
         TournamentRunStatus::Completed
@@ -569,16 +553,15 @@ mod tests {
         assert_eq!(tournament_status(0, false, true, 6, 6), Completed);
         assert_eq!(tournament_status(0, false, true, 5, 6), Cancelled);
         assert_eq!(tournament_status(0, false, false, 6, 6), Completed);
-        // A fault outranks the stop: an infrastructure failure first, then
-        // an exceeded allowance.
+        // An infrastructure failure outranks an exceeded allowance, and both
+        // outrank the stop.
         assert_eq!(tournament_status(1, true, true, 5, 6), InfrastructureError);
         assert_eq!(tournament_status(0, true, true, 5, 6), Invalid);
     }
 
-    /// A tournament encounter is the pair, whatever its length: one game per
-    /// encounter is no pentanomial unit at all, two is one unit per encounter
-    /// and four is two. What the tournament writes has to say so, or a replay
-    /// of its PGN would pair games from different encounters.
+    /// One game per encounter gives no pentanomial unit, two give one and four
+    /// give two. A replay of the PGN must not pair games of different
+    /// encounters.
     #[test]
     fn a_tournament_pgn_names_each_encounter_as_its_pair_for_any_games_per_pair() {
         for (games_per_pair, expected_units) in [(1, 0), (2, 3), (4, 6)] {

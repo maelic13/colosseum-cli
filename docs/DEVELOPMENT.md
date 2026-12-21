@@ -104,6 +104,7 @@ cargo check --workspace --tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo run -p colosseum-docs -- --check
+python tools/check_comments.py
 ```
 
 Those commands are the required hermetic suite: they use only inputs owned by
@@ -125,6 +126,9 @@ How the suite is laid out:
   through `cli_command()` (`tests/cli/main.rs`), which sets
   `COLOSSEUM_IDLE_WINDOW=0` so that no run spends three seconds reading the
   host before its first game; a test that reads it names a window.
+- A test earns its time: it fails for a bug no other test catches, stays under
+  about two seconds, and waits on the clock only where time is what it tests.
+  The whole suite takes about 12 seconds on a 32-thread desktop.
 - No test asserts a wall-clock upper bound, a throughput or a memory figure,
   or depends on which CPUs the host has; measured time is checked only from
   below.
@@ -148,8 +152,7 @@ Real-engine interoperability coverage is a separate, explicit local smoke
 tier. It receives a local UCI executable through `COLOSSEUM_SMOKE_ENGINE`,
 copies that executable to a temporary directory, and fails if the variable is
 absent or invalid rather than passing by skip. `uci_smoke` expects `Threads`
-and `Hash`; `runner_smoke` additionally exercises Stockfish-style strength
-options. Run the targets appropriate to the selected
+and `Hash`; `runner_smoke` also sets `UCI_LimitStrength` and `UCI_Elo`. Run the targets appropriate to the selected
 engine, for example:
 
 ```bash
@@ -187,7 +190,8 @@ colosseum-cli/
 ├─ tools/xtask/           the build/package/release-check entry point the workflow calls
 ├─ tools/docs/            parser-derived CLI command-reference generator
 ├─ packaging/cli/         README.md, the front page of every archive
-├─ tests/fixtures/        vendored statistics fixtures and their generator
+├─ tests/fixtures/        recorded tunes and an annotated PGN that tests read
+├─ docs/fixtures/         recorded evidence: other runners' statistics, acceptance manifests
 ├─ docs/cli/              CLI user guide (shipped in every archive)
 ├─ docs/architecture/     architecture, ADRs, phase records and acceptance evidence
 ├─ docs/                  this guide and the logo
@@ -243,16 +247,18 @@ directly.
    `master` moved, so it shows only the branch's own change.
 5. **Two workflows run on every pull request into `master`**, and branch
    protection requires one check from each, which gathers the rest:
-   - `CI complete` (`ci.yml`): formatting, the generated command reference,
-     `cargo check`, clippy with `-D warnings`, the release build, and the
-     hermetic workspace tests on Windows, Linux and macOS, debug and
-     optimized;
+   - `CI complete` (`ci.yml`): the boards and the comments, formatting,
+     clippy with `-D warnings`, the generated command reference, and the
+     hermetic workspace tests on Windows, Linux and macOS, with an optimized
+     run on Linux;
    - `Verify the complete matrix` (`release.yml`): every release archive
      built, packaged and smoked, exactly as a tag would build it.
 
-   Each always runs and fails unless every job it gathers succeeded: GitHub
-   reports a job skipped after a failed dependency as passing, so a required
-   check must never be skipped. The protection also requires the branch to
+   A change to the plans, the records or the Python tools alone builds
+   nothing, and one to tests alone builds no archive. The two checks still
+   run and fail unless every job they gather succeeded or was not needed:
+   GitHub reports a skipped job as passing, so a required check must never be
+   skipped. The protection also requires the branch to
    be up to date with `master`, so the tested merge is the one that lands. A
    newer push to the pull request cancels the superseded runs. A pull
    request green in both is one a tag releases.
@@ -264,7 +270,7 @@ git fetch origin
 git switch -c <branch> origin/master
 ```
 
-The optimized test leg uses `ci-release`, which inherits the shipped release
+The optimized test job uses `ci-release`, which inherits the shipped release
 profile — same `opt-level`, assertions and overflow checks off — but drops the
 distribution-only whole-program LTO and single codegen unit, and keeps symbols
 so a CI failure still has a backtrace. Those settings change no behaviour the
@@ -275,8 +281,9 @@ the same way:
 cargo test --workspace --all-targets --profile ci-release
 ```
 
-The shipped binary is still built with the full `release` profile; only the
-test legs use `ci-release`.
+The shipped binary is still built with the full `release` profile. Test builds
+keep line tables only and optimize the statistics crate (`Cargo.toml`), which
+makes them smaller to link and their simulations quick.
 
 ## Releases
 

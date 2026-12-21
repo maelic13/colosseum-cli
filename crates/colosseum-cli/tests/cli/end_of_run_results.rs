@@ -1,10 +1,7 @@
-//! What a two-engine run reports at its end beyond its statistics: each
-//! engine's official games by colour and its search telemetry, in
-//! `results.txt`, in its `--json` value and in `run-record.json`, in the
-//! figures `stats` replays from the same directory. The console keeps the
-//! command's own report and names the file.
-//!
-//! How the games are counted is unit-tested in `stats_replay`.
+//! Results at the end of a two-engine run: each engine's games by colour and
+//! its search telemetry, in `results.txt`, the `--json` value,
+//! `run-record.json` and the replay by `stats`. The counting is unit-tested in
+//! `stats_replay`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -47,7 +44,6 @@ fn replay(run: &Path) -> Value {
     json(&output)["report"].clone()
 }
 
-/// A match between two labelled stub engines, `games` long.
 fn labelled_match(run: &Path, games: u32) -> Command {
     let mut command = cli();
     command
@@ -81,8 +77,8 @@ fn count(record: &Value, field: &str) -> u64 {
     record[field].as_u64().unwrap()
 }
 
-/// Each engine's record by colour is the other's from across the board, and
-/// together they are the run's W/D/L.
+/// Each engine's record with one colour mirrors the other's with the opposite
+/// colour, and both cover all the games.
 fn assert_mirrored(by_colour: &Value, games: u64) {
     let [first, second] = [&by_colour[0], &by_colour[1]];
     for (colour, other) in [("as_white", "as_black"), ("as_black", "as_white")] {
@@ -114,7 +110,7 @@ fn a_match_ends_with_each_engines_games_by_colour_and_its_search() {
     let by_colour = &results["by_colour"];
     assert_eq!(by_colour[0]["engine"], "Alpha");
     assert_eq!(by_colour[1]["engine"], "Beta");
-    // Colours alternate, so each engine had White in half the games.
+    // Colours alternate, so each engine has White in half the games.
     assert_eq!(by_colour[0]["as_white"]["games"], 2);
     assert_mirrored(by_colour, 4);
     let engine_a = &output["report"]["engine_a"];
@@ -126,7 +122,7 @@ fn a_match_ends_with_each_engines_games_by_colour_and_its_search() {
         );
     }
 
-    // Both engines' searches, read from the run's PGN.
+    // Search telemetry, read from the run's PGN.
     let engines = results["telemetry"]["engines"].as_array().unwrap();
     let names = engines
         .iter()
@@ -139,8 +135,7 @@ fn a_match_ends_with_each_engines_games_by_colour_and_its_search() {
         assert!(engine["nodes_per_second"].is_number(), "{engine}");
     }
 
-    // The run record keeps exactly what the run printed, and a later replay
-    // of the directory reaches the same figures.
+    // The run record holds what the run printed, and a replay reproduces it.
     let stored = record(&run);
     assert_eq!(stored["schema_version"], 7);
     assert_eq!(&stored["results"], results);
@@ -160,7 +155,7 @@ fn the_results_file_has_the_colours_and_the_search_of_each_engine() {
         String::from_utf8_lossy(&played.stderr)
     );
     let stdout = String::from_utf8(played.stdout).unwrap();
-    // The console keeps to the match's own report and names the file.
+    // The console names the file and leaves the colour lines to it.
     assert!(
         stdout
             .lines()
@@ -184,9 +179,8 @@ fn the_results_file_has_the_colours_and_the_search_of_each_engine() {
     }
 }
 
-/// One binary run as both engines with different options and no labels: the
-/// two sides keep their own search, named by side, and between them they
-/// account for every engine move the run played.
+/// The two sides of one binary without labels are told apart by side, and their
+/// searches together cover every engine move.
 #[test]
 fn one_binary_with_two_option_sets_reports_two_searches() {
     let root = tempfile::tempdir().unwrap();
@@ -234,8 +228,7 @@ fn one_binary_with_two_option_sets_reports_two_searches() {
         .collect::<Vec<_>>();
     assert_eq!(names, ["colosseum-cli (A)", "colosseum-cli (B)"]);
 
-    // Every engine move in the PGN carries one annotation; the two searches
-    // split them between them, and colours alternate, so evenly.
+    // Each engine move in the PGN has one annotation.
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     assert!(pgn.contains("[White \"colosseum-cli (A)\"]"), "{pgn}");
     assert!(pgn.contains("[White \"colosseum-cli (B)\"]"), "{pgn}");
@@ -257,13 +250,12 @@ fn one_binary_with_two_option_sets_reports_two_searches() {
         .filter(|line| line.contains("annotated"))
         .count();
     assert_eq!(searches, 2, "{text}");
-    // A later replay of the directory keeps them apart the same way.
     assert_eq!(
         replay(&run)["telemetry"]["engines"],
         output["results"]["telemetry"]["engines"]
     );
 
-    // The dry run says how the two will be named before anything is played.
+    // The dry run says how the two will be named.
     let dry = cli()
         .arg("match")
         .arg(stub())
@@ -281,8 +273,8 @@ fn one_binary_with_two_option_sets_reports_two_searches() {
     );
 }
 
-/// An SPRT counts its official pairs by colour; the pairs it finished after
-/// its boundary are evidence, not sample, and stay out.
+/// Only the official pairs count. Pairs finished after the boundary stay out of
+/// the sample.
 #[test]
 fn an_sprt_splits_only_its_official_pairs_by_colour() {
     let root = tempfile::tempdir().unwrap();
@@ -345,14 +337,12 @@ fn an_sprt_splits_only_its_official_pairs_by_colour() {
     assert_eq!(by_colour[0]["engine"], "colosseum-cli");
     assert_eq!(by_colour[1]["engine"], "colosseum-uci-fixture");
     assert_mirrored(by_colour, official * 2);
-    // A pair is one game with each colour.
     assert_eq!(count(&by_colour[0]["as_white"], "games"), official);
     assert_eq!(record(&run)["results"], output["results"]);
     assert_eq!(&replay(&run)["by_colour"], by_colour);
 }
 
-/// A calibration plays one executable against itself: its two sides share a
-/// name, so the colour split names them by side.
+/// Both sides of a calibration have one name, so they are named by side.
 #[test]
 fn a_calibration_tells_its_two_identical_sides_apart_by_side() {
     let root = tempfile::tempdir().unwrap();
@@ -384,7 +374,7 @@ fn a_calibration_tells_its_two_identical_sides_apart_by_side() {
         .arg("--json")
         .output()
         .unwrap();
-    // Every game is a draw, so the calibration is inconclusive by design.
+    // Every game is a draw, so the calibration is inconclusive.
     assert_eq!(played.status.code(), Some(4), "{played:?}");
     let output = json(&played);
     let by_colour = &output["results"]["by_colour"];
@@ -395,17 +385,13 @@ fn a_calibration_tells_its_two_identical_sides_apart_by_side() {
     assert_eq!(record(&run)["results"], output["results"]);
 }
 
-/// Three openings whose scripted games make every pair a known score for
-/// engine A: each side's line answers from its own script, so a game
-/// alternates the White engine's moves with the Black engine's. From the
-/// start position both sides play Fool's Mate, Black wins both games and the
-/// pair scores 1; from the second opening A mates with either colour (2); from
-/// the third B does (0).
+/// Fixture scripts, one move per ply; an engine plays the moves of its own
+/// colour. The first beats the second with either colour, a pair score of 2 or
+/// 0. With Fool's Mate on both sides Black always wins and the pair scores 1.
 const MATES: [&str; 2] = [
-    // Played by the side that wins both games: as White it mates with Qh5
-    // after 1.e4 f6 2.d4 g5; as Black it mates with Qh4 after 1.f3 e5 2.g4.
+    // Mates with Qh5 as White, after 1.e4 f6 2.d4 g5, and with Qh4 as Black,
+    // after 1.f3 e5 2.g4.
     "e2e4 e7e5 d2d4 d8h4 d1h5",
-    // Played by the side that loses both games.
     "f2f3 f7f6 g2g4 g7g5",
 ];
 const FOOLS_MATE: &str = "f2f3 e7e5 g2g4 d8h4";
@@ -415,8 +401,7 @@ const OPENINGS: [&str; 3] = [
     "r1bqkbnr/pppppppp/n7/8/8/N7/PPPPPPPP/R1BQKBNR w KQkq -",
 ];
 
-/// The PGN's games recounted by colour-reversed pair from engine A's side:
-/// pairs scoring 0, 0.5, 1, 1.5 and 2.
+/// Pentanomial from engine A's side: pairs scoring 0, 0.5, 1, 1.5 and 2.
 fn pentanomial_from_pgn(pgn: &str, a: &str) -> [u64; 5] {
     let tag = |game: &str, name: &str| {
         let open = format!("[{name} \"");
@@ -481,13 +466,12 @@ fn a_match_keeps_its_pentanomial_and_paired_estimates() {
     let output = json(&played);
     assert_eq!(output["report"]["games_completed"], 6, "{output}");
 
-    // Every pair has a known score, so the sample has spread and estimates.
+    // Three pairs of different scores give the sample a variance to estimate.
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     let recount = pentanomial_from_pgn(&pgn, "Alpha");
     assert_eq!(recount.iter().sum::<u64>(), 3, "{recount:?}");
     assert_eq!(recount.iter().filter(|&&count| count > 0).count(), 3);
 
-    // The run record's sample is that recount.
     let stored = record(&run);
     let sample = &stored["official_sample"];
     assert_eq!(
@@ -503,7 +487,7 @@ fn a_match_keeps_its_pentanomial_and_paired_estimates() {
     );
     assert_eq!(stored["results"]["paired"], output["results"]["paired"]);
 
-    // `results.txt` carries the figures the last progress block printed.
+    // `results.txt` has the figures of the last progress block.
     let progress = |label: &str| {
         stored["progress"]["fields"]
             .as_array()

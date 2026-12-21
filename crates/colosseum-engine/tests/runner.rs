@@ -1,7 +1,6 @@
-//! Explicitly opt-in real-engine smoke coverage for the single-game runner.
-//!
-//! Cargo compiles this target only with `real-engine-smoke`; it requires
-//! `COLOSSEUM_SMOKE_ENGINE` and is never part of required CI or release evidence.
+//! Smoke tests of the one-game runner with a real engine. They are built only
+//! with the `real-engine-smoke` feature, need `COLOSSEUM_SMOKE_ENGINE`, and are
+//! neither run by CI nor release evidence.
 
 mod common;
 
@@ -43,18 +42,18 @@ fn spec(
 }
 
 #[tokio::test]
-async fn stockfish_self_play_one_game() {
+async fn an_engine_plays_itself_for_one_game() {
     let (_guard, exe) = common::smoke_engine();
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-Strong",
+        "Strong",
         &exe,
         vec![("Threads", "1"), ("Hash", "16")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-Weak",
+        "Weak",
         &exe,
         vec![
             ("Threads", "1"),
@@ -110,10 +109,9 @@ async fn stockfish_self_play_one_game() {
     assert!(!report.san_moves.is_empty(), "no moves were played");
     assert_eq!(report.san_moves.len(), report.uci_moves.len());
     assert_eq!(report.stats.plies as usize, report.san_moves.len());
-    assert!(report.pgn.contains("[White \"SF-Strong\"]"));
-    assert!(report.pgn.contains("[Black \"SF-Weak\"]"));
+    assert!(report.pgn.contains("[White \"Strong\"]"));
+    assert!(report.pgn.contains("[Black \"Weak\"]"));
     assert!(report.pgn.contains(report.result.pgn()));
-    // nps should have been observed for at least the side that moved first.
     assert!(report.stats.white_nps.is_some());
 
     eprintln!(
@@ -122,21 +120,19 @@ async fn stockfish_self_play_one_game() {
     );
 }
 
-/// A game with assigned opening moves should pre-play them, then continue, and
-/// surface the opening in the PGN movetext.
 #[tokio::test]
 async fn game_pre_plays_opening_moves() {
     let (_guard, exe) = common::smoke_engine();
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-W",
+        "One",
         &exe,
         vec![("Threads", "1")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-B",
+        "Two",
         &exe,
         vec![("Threads", "1")],
     );
@@ -175,7 +171,6 @@ async fn game_pre_plays_opening_moves() {
     let live = live_for(&game);
     let report = run_game(game, live).await;
     assert!(report.error.is_none(), "engine error: {:?}", report.error);
-    // The first three plies are exactly the assigned opening.
     assert!(
         report.uci_moves.len() >= 3,
         "expected at least the opening plies, got {}",
@@ -183,28 +178,25 @@ async fn game_pre_plays_opening_moves() {
     );
     assert_eq!(&report.uci_moves[0..3], &["e2e4", "e7e5", "g1f3"]);
     assert_eq!(&report.san_moves[0..3], &["e4", "e5", "Nf3"]);
-    // The game continued past the opening.
     assert!(report.san_moves.len() > 3, "game did not continue");
 }
 
-/// A game starting from an EPD FEN should embed that FEN in the PGN and report
-/// no error.
 #[tokio::test]
 async fn game_starts_from_fen() {
     let (_guard, exe) = common::smoke_engine();
 
-    // Position after 1.e4 e5 2.Nf3 (Black to move).
+    // After 1.e4 e5 2.Nf3, Black to move.
     let fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-W",
+        "One",
         &exe,
         vec![("Threads", "1")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-B",
+        "Two",
         &exe,
         vec![("Threads", "1")],
     );
@@ -244,7 +236,6 @@ async fn game_starts_from_fen() {
     let report = run_game(game, live).await;
     assert!(report.error.is_none(), "engine error: {:?}", report.error);
     assert!(!report.san_moves.is_empty(), "no moves were played");
-    // The PGN carries the start FEN tag for faithful replay.
     assert!(report.pgn.contains(&format!("[FEN \"{fen}\"]")));
     assert!(report.pgn.contains("[SetUp \"1\"]"));
 }

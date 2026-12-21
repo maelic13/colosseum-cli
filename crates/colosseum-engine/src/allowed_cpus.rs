@@ -1,7 +1,5 @@
-//! Current-process CPU availability adapters.
-//!
-//! Topology describes the machine. Availability describes the subset the
-//! operating system currently permits the calling process/thread to use.
+//! The CPUs the operating system lets this process use: the scheduler affinity
+//! mask on Linux; the processor groups, affinity mask and CPU sets on Windows.
 
 #[cfg(any(windows, target_os = "linux", test))]
 use std::collections::BTreeSet;
@@ -84,8 +82,7 @@ pub enum AllowedCpuError {
     UnsupportedPlatform(&'static str),
 }
 
-/// Detect the CPUs available to the calling process/thread and validate them
-/// against the previously detected machine topology.
+/// Fails when the operating system allows a CPU that `topology` does not have.
 pub fn detect_allowed_cpu_set(topology: &CpuTopology) -> Result<AllowedCpuSet, AllowedCpuError> {
     detect_platform(topology)
 }

@@ -18,10 +18,9 @@ use crate::composition::spsa::{
 pub(crate) struct SpsaStatusOutput {
     pub(crate) run_status: RunStatus,
     pub(crate) diagnostics: SpsaStatusReport,
-    /// Per knob, in tune-file order: the completed iterations whose arm
-    /// `centre - c` was sent as the minimum, or `centre + c` as the maximum.
-    /// A knob can be clamped on every iteration while its centre never
-    /// touches a bound, which bound contact does not show.
+    /// Per knob, in tune-file order: the iterations whose arms were sent as a
+    /// range end. A knob can be clamped on every iteration while its centre
+    /// never touches a bound.
     pub(crate) arm_clamps: Vec<SpsaKnobClamps>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) candidate_result: Option<SpsaTuneResult>,
@@ -56,9 +55,8 @@ pub(crate) fn run_spsa_status(run_directory: &Path, machine: bool) -> ExitCode {
             centers: iteration.centers_after.clone(),
         })
         .collect::<Vec<_>>();
-    // The run's own elapsed time, which its checkpoint carries across every
-    // invocation. A run directory from before it did has only the record's
-    // start and last update, which are the tune's time only if it never
+    // The checkpoint carries the elapsed time across invocations. Without it,
+    // the record's start and last update give the tune's time only if it never
     // stopped.
     let resumed = record
         .anomalies
@@ -146,7 +144,8 @@ pub(crate) fn run_spsa_status(run_directory: &Path, machine: bool) -> ExitCode {
         });
     } else {
         print_spsa_status(&output, run_directory);
-        // The trajectory the console deliberately does not print every block.
+        // The last iteration's detail, which progress blocks record but do not
+        // print.
         if let Some(iteration) = &replay.last {
             for (label, value) in spsa_iteration_detail(
                 iteration,
@@ -161,8 +160,7 @@ pub(crate) fn run_spsa_status(run_directory: &Path, machine: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The lifecycle view. The caller adds the last iteration's trajectory after
-/// it, from the checkpoint it already verified.
+/// The caller prints the last iteration's detail after this.
 pub(crate) fn print_spsa_status(report: &SpsaStatusOutput, run_directory: &Path) {
     println!(
         "SPSA {:?}: {}/{} iterations ({:.2}%)",

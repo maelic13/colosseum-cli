@@ -91,10 +91,9 @@ fn clock_match(root: &Path, sleep_ms: u64, budget_ms: u64, margin_ms: u64) -> Ou
 #[test]
 fn sleeping_fixture_is_charged_and_margin_outcomes_are_attributed() {
     let root = tempfile::tempdir().unwrap();
-    // A sleep is a floor, never a ceiling: the 80 ms fixture always overruns
-    // its 50 ms budget, and a margin far beyond any scheduler delay keeps the
-    // overrun accepted. Exact sub/equal/super-margin boundaries are
-    // deterministic runner unit tests.
+    // A sleep only guarantees a minimum, so the 80 ms fixture always overruns
+    // its 50 ms budget, and the margin is far above any scheduler delay. The
+    // exact boundaries are unit-tested in the runner.
     let accepted = successful_json(clock_match(&root.path().join("accepted"), 80, 50, 10_000));
     let charged_ns =
         accepted["report"]["games"][0]["clock_accounting"]["white_charged_elapsed"]["min_ns"]
@@ -106,10 +105,9 @@ fn sleeping_fixture_is_charged_and_margin_outcomes_are_attributed() {
     );
     assert_eq!(accepted["report"]["faults"]["time_losses_a"], 0);
 
-    // The 200 ms sleep can only exceed the 70 ms budget and margin. The
-    // fixture runs allow 1000 engine faults, and an omitted time-loss limit
-    // follows that allowance; a limit of zero makes the one forfeit
-    // invalidate the match.
+    // A 200 ms sleep always exceeds the 70 ms of budget and margin. The
+    // time-loss limit follows the 1000 allowed engine faults unless it is set;
+    // zero makes the one forfeit invalidate the match.
     let mut forfeited = base_match(&root.path().join("forfeited"), 1);
     forfeited.arg("--a-engine-arg=--sleep-ms=200").args([
         "--a-movetime-ms",

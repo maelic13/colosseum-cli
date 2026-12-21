@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// The distribution over a run's games of each phase of a game's wall time,
-/// in milliseconds. Every journalled game that reached its first search
-/// counts, in or out of the official sample: this is about the harness, not
-/// the result.
+/// Distribution over a run's games of each phase of their wall time, in
+/// milliseconds. It measures the harness, so every journaled game that reached
+/// its first search counts, in or out of the official sample.
 #[derive(Debug, Clone, Serialize)]
 pub struct GamePhaseReport {
     pub games: u32,
@@ -22,9 +21,9 @@ pub struct PhaseDistribution {
     pub max_ms: f64,
 }
 
-/// The phases, in the order a game passes through them. `outside-runner` is
-/// the slot span less start-up, play and teardown: what the driver spends on
-/// a game before the runner starts and after it returns.
+/// The report's rows. `play` is `charged` plus `uncharged-play`, and the next
+/// three divide the latter. `outside-runner` is the slot span less start-up,
+/// play and teardown: the driver's own time per game.
 pub(super) const PHASES: [&str; 9] = [
     "startup",
     "play",
@@ -69,8 +68,8 @@ pub(super) fn game_phase_report(journal: &Path) -> Option<GamePhaseReport> {
                 .startup_ns
                 .saturating_add(phases.play_ns)
                 .saturating_add(phases.teardown_ns);
-            // Wall-clock microseconds against monotonic nanoseconds: a small
-            // negative residue is resolution, not time, and reads as zero.
+            // Wall-clock microseconds less monotonic nanoseconds: a small
+            // negative rest is clock resolution and reads as zero.
             columns[8].push(ms(span_ns.saturating_sub(runner_ns)));
         }
     }

@@ -1,12 +1,9 @@
-//! The CLI's integration tests: the `colosseum-cli` binary driven as a user
-//! drives it, against the repository's own UCI fixture engines.
-//!
-//! One test binary with a module per behaviour, so the suite links once.
-//! Logic that needs no process is unit-tested beside its code in `src/`.
+//! Integration tests of the `colosseum-cli` binary against the repository's
+//! fixture engines. One test binary with a module per behaviour, so the suite
+//! links once. Logic that needs no process is unit-tested in `src/`.
 
-/// The CLI under test. Its runs skip the start reading of host load
-/// (`--idle-window 0`), which would add three seconds to every run; the
-/// tests that read it name a window themselves.
+/// The CLI under test, without the host-load reading at a run's start, which
+/// takes three seconds. The tests of that reading set their own window.
 pub(crate) fn cli_command() -> std::process::Command {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_colosseum-cli"));
     command.env("COLOSSEUM_IDLE_WINDOW", "0");

@@ -6,8 +6,8 @@ use super::*;
 #[serde(rename_all = "kebab-case")]
 pub enum MatchStatus {
     Completed,
-    /// Stopped cleanly on request before every requested game was played. The
-    /// games already scored are kept and the run directory resumes.
+    /// Stopped on request before the last game. The played games are kept and
+    /// the run can be resumed.
     Cancelled,
     Invalid,
     InfrastructureError,
@@ -52,20 +52,15 @@ pub struct FixedMatchRequest {
     pub completed_games: Vec<MatchGame>,
     pub progress: MatchProgress,
     pub cancellation: Cancellation,
-    /// Schedule identity to write instead of the one this match would derive.
-    ///
-    /// A tournament plays each game through a one-game match, which would
-    /// otherwise call every game the first assignment of its own first pair.
-    /// The tournament knows the encounter and the opening it selected, so it
-    /// supplies them rather than having them patched into the written text.
+    /// Schedule identity to write in place of the derived one. A tournament
+    /// plays each game as a one-game match, which would call every game the
+    /// first of the first pair.
     pub identity_override: Option<GamePairIdentity>,
-    /// Engines a caller keeps across matches, indexed by slot. When set, the
-    /// match plays with them instead of a store of its own, whatever
-    /// `engine_processes` says, and leaves them running for the caller.
+    /// Engines the caller keeps across matches, indexed by slot. They replace
+    /// the match's own store whatever `engine_processes` says, and keep running
+    /// after it.
     pub kept_engines: Option<Arc<SlotEngines>>,
     pub observer: Option<Arc<dyn MatchObserver>>,
-    /// The run's host-load sampler, which each game reports its slot's
-    /// figure from; `None` when nothing samples.
     pub host_load: Option<Arc<HostLoadRun>>,
 }
 
@@ -164,10 +159,8 @@ pub enum MatchError {
     SlotCountMismatch { slots: usize, concurrency: usize },
 }
 
-/// Run exactly `games`, alternating colours by game number and retaining
-/// deterministic report order independently of completion order.
-/// The same executable path is valid for both sides because side identity is
-/// the resolved launch specification, not the path.
+/// Play exactly `games`, alternating colours by game number. The report is in
+/// game order, whatever order the games finish in.
 pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchReport, MatchError> {
     let FixedMatchRequest {
         engine_a,
@@ -280,9 +273,8 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
         |report, mut game: MatchGame| {
             if let Some(observer) = &observer {
                 observer.game_completed(&game).map_err(MatchError::Output)?;
-                // The observer committed the moves; the report keeps the
-                // summary. A match with no observer is a tournament's one-game
-                // match, whose caller commits the moves itself.
+                // The observer has written the moves. Without one this is a
+                // tournament's one-game match, whose caller still needs them.
                 game.strip_moves();
             }
             progress.record(&game);
@@ -316,7 +308,6 @@ pub async fn run_fixed_match(request: FixedMatchRequest) -> Result<FixedMatchRep
     Ok(report)
 }
 
-/// How a match that played `played` of `requested` games ended.
 pub(super) fn match_status(
     played: &[MatchGame],
     faults: MatchFaultCounts,
@@ -332,9 +323,8 @@ pub(super) fn match_status(
     } else if fault_policy.exceeded(faults, played.len() as u64) {
         MatchStatus::Invalid
     } else if stopping && played.len() < requested as usize {
-        // A stop is only a stop when work was actually left undone. An
-        // interrupt that arrives while the last game is being joined still
-        // produced every requested game, and that is a completed match.
+        // An interrupt while the last game was being joined left nothing
+        // undone, so the match is complete.
         MatchStatus::Cancelled
     } else {
         MatchStatus::Completed

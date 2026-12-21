@@ -1,8 +1,6 @@
-//! Per-move search annotations in `games.pgn`, and what reads them back.
-//!
-//! The comment form itself and how `stats` reads the frozen fixture are
-//! unit-tested beside the writer (`colosseum_engine::pgn`) and the readers
-//! (`pgn_telemetry`, `stats_replay`).
+//! Search annotations of each move in `games.pgn`, and the commands that read
+//! them back. The comment form and its readers are unit-tested in
+//! `colosseum_engine::pgn`, `pgn_telemetry` and `stats_replay`.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,9 +8,8 @@ use std::process::Command;
 use colosseum_core::{OpeningBook, OpeningFormat, OpeningOrder};
 use colosseum_engine::load_openings;
 
-/// The committed specimen of the writer form. Freezing it means a change to
-/// the comment shape has to be a deliberate edit here, not a silent drift that
-/// breaks every reader a user already wrote.
+/// Games in the current comment form. The file is committed so that a change of
+/// the form, which breaks its readers, needs an edit here.
 const ANNOTATED: &str = include_str!("../../../../tests/fixtures/annotated-games.pgn");
 
 fn cli() -> Command {
@@ -60,7 +57,7 @@ fn a_stub_match_annotates_every_post_opening_move_and_marks_book_moves() {
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     assert!(pgn.contains("[OpeningPlyCount \"4\"]"), "{pgn}");
     assert_eq!(pgn.matches("{book}").count(), 8, "{pgn}");
-    // Every engine move carries score, depth, charged time and nodes.
+    // Every engine move has a score, depth, charged time and node count.
     for comment in pgn
         .split('{')
         .skip(1)
@@ -76,7 +73,7 @@ fn a_stub_match_annotates_every_post_opening_move_and_marks_book_moves() {
         assert!(comment.contains("ms"), "{{{comment}}} has no time unit");
     }
 
-    // The run record names the comment form it was written in.
+    // The run record names the comment form.
     let record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
     assert_eq!(
@@ -101,13 +98,12 @@ fn the_workspace_pgn_reader_still_reads_the_frozen_fixture_as_openings() {
     };
     let openings = load_openings(&book).unwrap();
     assert_eq!(openings.len(), 2);
-    // Comments never leak into the replayed opening line.
+    // Comments must not get into the opening line.
     assert!(!openings.label(0).contains('{'), "{}", openings.label(0));
 }
 
-/// A run directory is one evidence set: the checkpoint is the authority for
-/// statistics and its own PGN supplies the telemetry, and replaying that PGN
-/// on its own must reach the same pentanomial vector.
+/// The statistics of a run directory come from its checkpoint and the telemetry
+/// from its PGN. The PGN alone must give the same pentanomial.
 #[test]
 fn a_run_directory_and_its_pgn_replay_to_the_same_statistics() {
     let root = tempfile::tempdir().unwrap();
@@ -174,8 +170,7 @@ fn a_run_directory_and_its_pgn_replay_to_the_same_statistics() {
     }
     assert_eq!(directory["complete_pairs"], 2);
 
-    // Reading the checkpoint is no reason to lose the annotations beside it,
-    // and every engine move of the PGN is annotated.
+    // Both sources report the telemetry, and every engine move is annotated.
     for (name, report) in [("run directory", &directory), ("PGN", &pgn)] {
         let engines = report["telemetry"]["engines"].as_array().unwrap();
         assert!(!engines.is_empty(), "{name} reported no telemetry engines");

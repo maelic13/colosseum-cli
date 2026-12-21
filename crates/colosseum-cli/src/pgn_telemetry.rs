@@ -29,36 +29,32 @@ pub struct EngineTelemetryReport {
     pub annotated_moves: u32,
     pub annotation_coverage: f64,
     pub depth: TelemetryMetric,
-    /// Depth over the moves whose score is in centipawns: a move reporting a
-    /// mate score often reports a huge depth, and those moves swamp the mean.
-    /// Its `samples` are the moves counted.
+    /// Depth over the moves with a centipawn score. A move that reports a mate
+    /// often reports a huge depth, which would swamp the mean.
     pub non_mate_depth: TelemetryMetric,
     pub elapsed_seconds: TelemetryMetric,
     pub nodes: TelemetryMetric,
-    /// Per-move nodes divided by that move's time: every move weighs the
-    /// same, so short searches pull the mean up.
+    /// Each move's nodes over its own time. Every move weighs the same, so
+    /// short searches pull the mean up.
     pub implied_nps: TelemetryMetric,
-    /// Total nodes over total search time, over the moves that reported both:
-    /// the rate the engine searched at across the run.
+    /// Total nodes over total search time, over the moves that reported both.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nodes_per_second: Option<f64>,
-    /// Reported score in centipawns from the mover's point of view. A mate
-    /// score is a claim about distance to mate, not an evaluation, so it is
-    /// counted as covered but excluded from the centipawn statistics.
+    /// Score in centipawns from the mover's side. A mate score is a distance,
+    /// not an evaluation: it counts as covered but is in no centipawn figure.
     pub score_cp: TelemetryMetric,
-    /// Mean |score|, the usual way to read how decided the games looked.
+    /// Mean |score|: how decided the games looked.
     pub mean_absolute_score_cp: TelemetryMetric,
-    /// Harness overhead per move (`h=`): charged time minus the time the
-    /// engine reported, in milliseconds.
+    /// Harness overhead per move (`h=`) in milliseconds: charged time less the
+    /// time the engine reported.
     pub harness_overhead_ms: OverheadMetric,
-    /// How the side kept to its node budget, when its games had one.
+    /// Node counts against the side's budget, when its games had one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_budget: Option<NodeBudgetMetric>,
 }
 
-/// A side's moves against its node budget, over the moves whose game named
-/// one (`WhiteNodeBudget` or `BlackNodeBudget`): an engine that overshoots or
-/// ignores its budget reports more nodes than it was given.
+/// Node counts against a side's node budget, over the moves whose game named
+/// one (`WhiteNodeBudget` or `BlackNodeBudget`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NodeBudgetMetric {
     /// The side's budget; the largest when its games named different ones.
@@ -66,16 +62,14 @@ pub struct NodeBudgetMetric {
     pub moves_with_budget: u32,
     /// Of those, the moves that reported a node count.
     pub reported_moves: u32,
-    /// The largest node count any of them reported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_nodes: Option<u64>,
     /// The moves that reported more nodes than their game's budget.
     pub over_budget: u32,
 }
 
-/// The distribution of per-move harness overhead, and how often it exceeded
-/// the time margin: the moves that would have forfeited had the engine used
-/// its whole clock.
+/// Per-move harness overhead, and how often it exceeded the time margin. Those
+/// moves would have lost on time had the engine used its whole clock.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OverheadMetric {
     pub status: &'static str,
@@ -123,9 +117,8 @@ struct MoveTelemetry {
 struct ParsedMove {
     white: bool,
     telemetry: MoveTelemetry,
-    /// Not a move: the search that lost on time without playing one. It
-    /// counts towards the overhead of the side that forfeited and nothing
-    /// else.
+    /// A search that lost on time without playing a move. It counts only
+    /// towards its side's overhead.
     forfeit: bool,
 }
 
@@ -166,28 +159,25 @@ pub fn unavailable(reason: impl Into<String>) -> SearchTelemetryReport {
     }
 }
 
-/// Search telemetry per engine, each game's players named by its `White` and
-/// `Black` tags: what a PGN from anywhere says about who played.
+/// Search telemetry per engine, named by each game's `White` and `Black` tags.
 pub fn analyze_pgn(text: &str) -> SearchTelemetryReport {
     analyze_games(text, |_| None)
 }
 
-/// Which side had White in each game of a two-engine run, by `GameNumber`.
-///
-/// A run's journal knows which side played White; its PGN only names the
-/// players. Two sides of one name are still two engines, so a run's
-/// telemetry is kept per side through this rather than per name.
+/// Which side had White in each game of a two-engine run, by `GameNumber`, as
+/// the run's journal records it. It keeps two sides of one name apart, which
+/// the PGN's tags cannot.
 #[derive(Debug, Clone, Default)]
 pub struct RunSides {
-    /// Engine A's name, then engine B's, as the run reports them.
+    /// Engine A's name, then engine B's.
     pub names: [String; 2],
-    /// Whether engine A had White, by game number. A game number the journal
-    /// gives both sides is left out, and that game falls back to its tags.
+    /// Whether engine A had White, by game number. A number the journal gives
+    /// both sides is left out, and its game is named by its tags.
     pub a_white: BTreeMap<u32, bool>,
 }
 
 impl RunSides {
-    /// Sides from `(game number, engine A had White)` pairs.
+    /// From `(game number, engine A had White)` pairs.
     #[must_use]
     pub fn new(names: [String; 2], games: impl IntoIterator<Item = (u32, bool)>) -> Self {
         let mut a_white = BTreeMap::new();
@@ -206,8 +196,7 @@ impl RunSides {
         Self { names, a_white }
     }
 
-    /// White's and Black's names for the PGN game `game`, when the journal
-    /// says which side was which.
+    /// White's and Black's names, for a game whose sides the journal gives.
     fn players(&self, game: &str) -> Option<(String, String)> {
         let number = pgn_tag(game, "GameNumber")?.parse::<u32>().ok()?;
         let [a, b] = &self.names;
@@ -219,14 +208,14 @@ impl RunSides {
     }
 }
 
-/// [`analyze_pgn`] for a two-engine run's own PGN, per side rather than per
+/// [`analyze_pgn`] for a two-engine run's own PGN, per side instead of per
 /// name.
 pub fn analyze_run_pgn(text: &str, sides: &RunSides) -> SearchTelemetryReport {
     analyze_games(text, |game| sides.players(game))
 }
 
-/// The telemetry of every game in `text`; `players` names a game's White and
-/// Black, and a game it has no answer for is named by its tags.
+/// The telemetry of every game in `text`. `players` names White and Black;
+/// where it has no answer, the game's tags do.
 fn analyze_games(
     text: &str,
     players: impl Fn(&str) -> Option<(String, String)>,
@@ -427,9 +416,8 @@ fn metric(mut values: Vec<f64>, eligible: u32) -> TelemetryMetric {
     }
 }
 
-/// Nearest-rank quantiles of the per-move overhead: the value at or below
-/// which that fraction of moves fell. With fewer samples than a quantile can
-/// resolve it is the largest value, which is the honest answer.
+/// Nearest-rank quantiles of the per-move overhead. A quantile finer than the
+/// sample can resolve is the largest value.
 fn overhead_metric(
     mut values: Vec<f64>,
     eligible: u32,
@@ -460,8 +448,8 @@ fn overhead_metric(
     }
 }
 
-/// A score metric whose coverage counts mate scores, which are reported but
-/// deliberately excluded from the centipawn values themselves.
+/// A score metric whose coverage includes mate scores, which are in no
+/// centipawn figure.
 fn score_metric(values: Vec<f64>, eligible: u32, mate_scores: u32) -> TelemetryMetric {
     let mut reported = metric(values, eligible);
     let covered = reported.samples.saturating_add(mate_scores);
@@ -585,7 +573,7 @@ fn is_move_token(token: &str) -> bool {
             .all(|value| value.is_ascii_digit() || value == '.'))
 }
 
-/// `{forfeit …}`: Colosseum's comment for a search that lost on time.
+/// `{forfeit …}`: the comment written for a search that lost on time.
 fn is_forfeit_comment(comment: &str) -> bool {
     comment.split_whitespace().next() == Some("forfeit")
 }
@@ -618,8 +606,8 @@ fn merge_comment(telemetry: &mut MoveTelemetry, comment: &str) {
 fn set_field(telemetry: &mut MoveTelemetry, key: &str, value: &str, bracketed: bool) {
     let key = key.to_ascii_lowercase();
     match key.as_str() {
-        // An engine that reports depth 0 reported it; the writer omits a field
-        // it has no value for, so a zero here is evidence, not a placeholder.
+        // The writer omits a field it has no value for, so depth 0 is what the
+        // engine reported.
         "depth" | "d" => {
             if let Ok(value) = value.parse::<u32>() {
                 telemetry.depth = Some(f64::from(value));
@@ -627,8 +615,7 @@ fn set_field(telemetry: &mut MoveTelemetry, key: &str, value: &str, bracketed: b
         }
         "emt" if bracketed => telemetry.elapsed_seconds = parse_seconds(value, true),
         "time" | "t" => telemetry.elapsed_seconds = parse_seconds(value, false),
-        // Overhead is a difference, so it may be negative; it is written in
-        // milliseconds.
+        // In milliseconds, and a difference, so it may be negative.
         "h" | "overhead" => {
             let value = value.trim_matches(|character: char| matches!(character, ',' | ';'));
             let value = value.strip_suffix("ms").unwrap_or(value);
@@ -660,8 +647,8 @@ fn set_field(telemetry: &mut MoveTelemetry, key: &str, value: &str, bracketed: b
 
 fn parse_seconds(value: &str, unitless_seconds: bool) -> Option<f64> {
     let value = value.trim_matches(|character: char| matches!(character, ',' | ';'));
-    // An explicit unit makes zero a measurement — a move that took under one
-    // millisecond — rather than the placeholder a bare `0` usually is.
+    // With a unit, zero is a measurement: a move that took under a millisecond.
+    // A bare `0` is usually a placeholder.
     if let Some(value) = value.strip_suffix("ms") {
         let seconds = value.parse::<f64>().ok()? / 1_000.0;
         return (seconds.is_finite() && seconds >= 0.0).then_some(seconds);
@@ -749,8 +736,8 @@ mod tests {
         assert_eq!(b.implied_nps.mean, Some(3_000.0));
     }
 
-    /// One binary run twice: the PGN names both players alike, and only the
-    /// journal's sides tell their searches apart.
+    /// One binary run twice: the PGN names both players alike, so only the
+    /// journal tells their searches apart.
     #[test]
     fn a_run_keeps_two_sides_of_one_name_apart_by_side() {
         let game = |number: u32, white_depth: u32, black_depth: u32| {
@@ -760,8 +747,8 @@ mod tests {
                  1. e4 {{d={white_depth} t=1s n=10}} e5 {{d={black_depth} t=1s n=10}} 1/2-1/2\n\n"
             )
         };
-        // Engine A searches to depth 10, engine B to depth 20, whichever
-        // colour each has.
+        // Engine A searches to depth 10 and engine B to depth 20, with either
+        // colour.
         let pgn = game(1, 10, 20) + &game(2, 20, 10) + &game(3, 10, 20);
         assert_eq!(analyze_pgn(&pgn).engines.len(), 1, "one name, one engine");
 
@@ -791,7 +778,7 @@ mod tests {
     fn a_game_the_journal_does_not_place_is_named_by_its_tags() {
         let pgn = "[Event \"e\"]\n[White \"x\"]\n[Black \"y\"]\n[Result \"1/2-1/2\"]\n\
                    [GameNumber \"7\"]\n\n1. e4 {d=1 t=1s n=1} e5 {d=1 t=1s n=1} 1/2-1/2\n\n";
-        // Game 7 is given both sides, so it is not placed at all.
+        // Game 7 is given both sides, so its tags name it.
         let sides = RunSides::new(["a".into(), "b".into()], [(7, true), (7, false)]);
         let report = analyze_run_pgn(pgn, &sides);
         let names = report
@@ -815,7 +802,7 @@ mod tests {
                 time_ms: Some(time_ms),
                 overhead_ms: Some(overhead_ms),
                 nodes: Some(1),
-                // The reader passes over the clock field it does not use.
+                // The reader ignores the clock field.
                 clock_ms: Some(60_000),
             })
         };
@@ -915,9 +902,9 @@ mod tests {
 
     #[test]
     fn node_counts_are_held_against_each_sides_own_budget() {
-        // A has 1,000 nodes in the first game and 2,000 in the second; B has
-        // no budget. A book move is not a search, and a move without `n=`
-        // is under the budget but reports nothing.
+        // A has 1,000 nodes in the first game and 2,000 in the second; B has no
+        // budget. A book move is not a search, and a move without `n=` reports
+        // no count.
         let pgn = "[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\
                    [WhiteNodeBudget \"1000\"]\n\n\
                    1. e4 {book} e5 {n=9000} 2. Nf3 {n=1000} Nc6 {n=5} 3. Bb5 {n=1001} a6 {n=5} \
@@ -946,8 +933,8 @@ mod tests {
         assert_eq!(engine("B").node_budget, None);
     }
 
-    /// The committed specimen of the writer form: a change to the comment
-    /// shape that its reader no longer understands fails here.
+    /// A committed sample of the writer's comment format: a reader that no
+    /// longer understands it fails here.
     #[test]
     fn the_frozen_annotated_fixture_reads_as_documented() {
         let report = analyze_pgn(include_str!("../../../tests/fixtures/annotated-games.pgn"));
@@ -968,26 +955,24 @@ mod tests {
         assert_eq!(alpha.eligible_moves, 5);
         assert_eq!(alpha.annotation_coverage, 1.0);
         assert_eq!(alpha.score_cp.coverage, 1.0);
-        // Two of Alpha's five scores are mates, counted as covered but
-        // excluded from the centipawn values.
+        // Two of the five scores are mates: covered, but in no centipawn
+        // figure.
         assert_eq!(alpha.score_cp.samples, 3);
         assert_eq!(alpha.score_cp.mean, Some(14.0));
         assert_eq!(alpha.mean_absolute_score_cp.mean, Some(22.0));
-        // One Alpha move reported no nodes, so that field is covered for four
-        // of five; depth and time are complete.
+        // One move reported no nodes; depth and time are complete.
         assert_eq!(alpha.nodes.samples, 4);
         assert_eq!(alpha.nodes.coverage, 0.8);
         assert_eq!(alpha.depth.coverage, 1.0);
         assert_eq!(alpha.elapsed_seconds.coverage, 1.0);
-        // Two of Alpha's five moves reported a mate: the non-mate depth is
-        // over the other three.
+        // Non-mate depth leaves out the same two mate scores.
         assert_eq!(alpha.non_mate_depth.samples, 3);
 
         let beta = engine("Beta 2.3.1");
         assert_eq!(beta.score_cp.mean, Some(-89.5));
         assert_eq!(beta.mean_absolute_score_cp.mean, Some(120.5));
         // One Beta move reported depth 0 and 0 nodes. Those are reports, not
-        // missing fields, so both stay fully covered.
+        // missing fields, so coverage stays full.
         assert_eq!(beta.depth.samples, 5);
         assert_eq!(beta.depth.coverage, 1.0);
         assert_eq!(beta.nodes.samples, 5);

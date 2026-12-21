@@ -1,19 +1,18 @@
-//! Arms clamped at a range end, and knobs whose first arms leave the range.
+//! SPSA arms clamped at a range end, and knobs whose first arms leave the
+//! range.
 
 use crate::spsa_driver;
 use colosseum_application::{SpsaTune, SpsaTuneWarning};
 use colosseum_core::{SpsaDerivedKnob, SpsaScheduleArtifact};
 use serde::Serialize;
 
-/// How many completed iterations clamped one knob's arms at each range end.
+/// How many iterations clamped one knob's arms at each range end.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct SpsaClampCount {
     pub(crate) at_min: u32,
     pub(crate) at_max: u32,
 }
 
-/// The running clamp counts of a synchronous tune; [`spsa_clamp_counts_at`]
-/// with overlap 0.
 #[cfg(test)]
 pub(crate) fn spsa_clamp_counts(
     schedule: &SpsaScheduleArtifact,
@@ -23,12 +22,9 @@ pub(crate) fn spsa_clamp_counts(
     spsa_clamp_counts_at(schedule, 0, initial, completed)
 }
 
-/// The running clamp counts of a tune run at `overlap`: entry `n` holds every
-/// knob's counts over its first `n` completed iterations, so entry 0 is all
-/// zeros. Each iteration's arms are rebuilt, exactly as the driver built
-/// them, from the schedule's gain and the centre they stood on: for
-/// iteration `k`, the centre after `max(0, k − overlap)` updates, which is
-/// the one it started from only in a synchronous tune.
+/// Running clamp counts: entry `n` covers the first `n` completed iterations,
+/// so entry 0 is all zeros. Each iteration's arms are rebuilt from the schedule
+/// and the centre they stood on, the one after `max(0, k - overlap)` updates.
 pub(crate) fn spsa_clamp_counts_at(
     schedule: &SpsaScheduleArtifact,
     overlap: u32,
@@ -62,7 +58,6 @@ pub(crate) fn spsa_clamp_counts_at(
     Ok(running)
 }
 
-/// One audit warning per knob whose arms were clamped at all.
 pub(crate) fn spsa_clamp_warnings(
     schedule: &SpsaScheduleArtifact,
     counts: &[SpsaClampCount],
@@ -84,8 +79,8 @@ pub(crate) fn spsa_clamp_warnings(
         .collect()
 }
 
-/// A knob whose first arms, `seed ± c_0`, already leave its range: from the
-/// first iteration on, one arm is sent as a range end.
+/// A knob whose first arms, `seed ± c_0`, leave its range, so one of them is
+/// sent as a range end.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct SpsaRailWarning {
     pub(crate) name: String,
@@ -99,8 +94,6 @@ pub(crate) struct SpsaRailWarning {
     pub(crate) clamped_at_max: bool,
 }
 
-/// Every knob whose iteration-1 arms leave its range, by the test the tune's
-/// clamp counts use.
 pub(crate) fn spsa_rail_warnings(
     schedule: &SpsaScheduleArtifact,
     tune: &SpsaTune,
@@ -133,10 +126,9 @@ mod tests {
 
     use crate::match_runner::MatchFaultCounts;
 
-    /// The arms of iteration `k` stood on the centre after `max(0, k − L)`
-    /// updates. Starting mid-range, with every committed centre beside the
-    /// maximum, the newest centre would clamp from iteration 1 on; the arms
-    /// that were played clamp only from iteration `L + 1`.
+    /// The centres start mid-range and are beside the maximum from the first
+    /// update on. Arms stand on a centre `L` updates old, so they clamp from
+    /// iteration `L + 1`, not from iteration 1.
     #[test]
     fn clamp_counts_rebuild_the_arms_on_the_centre_they_stood_on() {
         let schedule = SpsaScheduleArtifact::derive(

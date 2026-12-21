@@ -1,11 +1,9 @@
-//! The overlap rule, driven with games whose lengths the test chooses.
+//! The overlap rule under chosen completion orders. Test games sleep a scripted
+//! time on a paused clock.
 //!
-//! Each game is played by a test player on a paused clock: it sleeps the
-//! time the case gives its number, so the order games finish in is the
-//! case's, adversarial on purpose. Its result is drawn from the plus arm's
-//! sent value, so the centres a tune commits depend on which centre its arms
-//! stood on, and a wrong `b(k)` changes them. The expected tune is computed
-//! here from the core's kernel alone, never from the driver or the state.
+//! A game's result depends on the plus arm's sent value, so arms on the wrong
+//! centre give other centres. The expected tune comes from the core functions
+//! alone.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -52,8 +50,7 @@ fn artifact(iterations: u32) -> SpsaScheduleArtifact {
     .unwrap()
 }
 
-/// The plus arm's result in game `number` when it was sent `plus`: a win, a
-/// draw or a loss, from the value alone.
+/// Win, draw or loss for the plus arm, from the value it was sent.
 fn plus_score(number: u32, plus: i64) -> i32 {
     match (plus + i64::from(number)).rem_euclid(3) {
         0 => 1,
@@ -62,9 +59,8 @@ fn plus_score(number: u32, plus: i64) -> i32 {
     }
 }
 
-/// The tune the definitions give, from the kernel: iteration `k`'s arms on
-/// `θ[max(0, k − L)]`, its score from those arms, its update applied to
-/// `θ[k]`. Returns each iteration's prepared arms and every centre.
+/// The tune by definition: iteration `k`'s arms are on `θ[max(0, k − L)]` and
+/// its update moves `θ[k]`. Returns every iteration's arms and every centre.
 fn expected_tune(iterations: u32, games: u32, overlap: u32) -> (Vec<SpsaIteration>, Vec<Vec<f64>>) {
     let artifact = artifact(iterations);
     let knobs = artifact
@@ -94,8 +90,8 @@ enum Event {
     Commit { iteration: u32 },
 }
 
-/// Every launch, finish and commit of a run, in the order they happened,
-/// and the games whose futures are still alive.
+/// A run's launches, finishes and commits in order, and the number of game
+/// futures still alive.
 #[derive(Default)]
 struct Timeline {
     events: Mutex<Vec<Event>>,
@@ -122,7 +118,7 @@ impl Timeline {
     }
 }
 
-/// A game in flight; its drop is the game's future going away.
+/// Counts a game's future as alive until it is dropped.
 struct LiveGame(Arc<Timeline>);
 
 impl Drop for LiveGame {
@@ -131,12 +127,11 @@ impl Drop for LiveGame {
     }
 }
 
-/// How each game of a case is played.
 #[derive(Clone)]
 struct Script {
     /// Milliseconds game `number` takes.
     duration: Arc<dyn Fn(u32) -> u64 + Send + Sync>,
-    /// A fault for game `number`, and whether it can be scored.
+    /// Game `number`'s fault, and whether the game can be scored.
     fault: Arc<dyn Fn(u32) -> (Option<GameFault>, bool) + Send + Sync>,
 }
 
@@ -224,8 +219,8 @@ fn player(
 
 type Journal = Vec<(SpsaCommittedIteration, Vec<CompletePair<MatchGame>>)>;
 
-/// The observer: what it was handed, in order, and an action to take when
-/// an iteration commits (a stop, as an interrupt would ask for one).
+/// Observer that records what it is handed and calls `on_commit` after each
+/// commit, for example to request a stop.
 struct Watcher {
     timeline: Arc<Timeline>,
     committed: Mutex<Journal>,
@@ -287,7 +282,6 @@ impl SpsaObserver for Watcher {
     }
 }
 
-/// One controlled tune's shape.
 #[derive(Clone)]
 struct Case {
     iterations: u32,
@@ -356,7 +350,6 @@ impl Case {
         }
     }
 
-    /// Play the case from `checkpoint`.
     async fn play(
         &self,
         script: &Script,
@@ -371,7 +364,7 @@ impl Case {
         .await
     }
 
-    /// The checkpoint a resume would build from `journal`.
+    /// The checkpoint a resume builds from `journal`.
     fn resume_from(&self, journal: BTreeMap<u32, Vec<CompletePair<MatchGame>>>) -> SpsaCheckpoint {
         let artifact = artifact(self.iterations);
         let replay = replay_iterations(
@@ -388,18 +381,16 @@ impl Case {
     }
 }
 
-/// The rule's invariants over one run: launches in game-number order, one
-/// game per slot, at most `L + 1` iterations in flight, no iteration begun
-/// before the centre under its arms was committed, and every committed
-/// iteration journalled whole, in order, once, with the arms and centres of
-/// the recurrence. Returns how many iterations began while the one before
-/// was uncommitted.
+/// Check a run: launches in number order, one game per slot, at most `L + 1`
+/// iterations in flight, no iteration begun before its centre was committed,
+/// and the journalled iterations whole, in order and equal to the recurrence.
+/// Returns how many iterations began before the previous one was committed.
 fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usize {
     let games = case.games;
     let events = watcher.timeline.events();
     let iteration_of = |game: u32| (game - 1) / games;
 
-    // Launches in number order, from the first game not yet committed.
+    // Launches in number order, from the first uncommitted game.
     let launched = watcher.timeline.launched();
     let first_game = first_iteration * games + 1;
     assert_eq!(
@@ -425,7 +416,7 @@ fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usiz
         }
     }
 
-    // One game per slot at a time, and only the plan's slots.
+    // One game per slot, and only the plan's slots.
     let mut holder = BTreeMap::<usize, u32>::new();
     let mut slot_of = BTreeMap::<u32, usize>::new();
     for (at, event) in events.iter().enumerate() {
@@ -436,7 +427,7 @@ fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usiz
                     panic!("game {game} launched on slot {slot} while game {other} held it");
                 }
                 slot_of.insert(game, slot);
-                // At most L + 1 iterations begun and uncommitted.
+                // At most `L + 1` iterations begun and uncommitted.
                 let in_flight = first_launch
                     .iter()
                     .filter(|(iteration, begun)| {
@@ -457,7 +448,7 @@ fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usiz
         }
     }
 
-    // No iteration began before iteration k − L − 1 was committed.
+    // No iteration began before iteration `k − L − 1` was committed.
     let mut overlapped_starts = 0;
     for (&iteration, &begun) in &first_launch {
         if let Some(needed) = iteration.checked_sub(case.overlap + 1)
@@ -479,7 +470,7 @@ fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usiz
         }
     }
 
-    // Whole iterations, in order, once, each with the recurrence's arms and
+    // The iterations are whole, in order, and have the recurrence's arms and
     // centres.
     let (prepared, theta) = expected_tune(case.iterations, games, case.overlap);
     let committed = watcher.committed.lock().unwrap();
@@ -512,9 +503,9 @@ fn assert_the_rule(case: &Case, watcher: &Watcher, first_iteration: u32) -> usiz
     overlapped_starts
 }
 
-/// A game of iteration 0 outlasts every game of iteration 1. Iteration 1
-/// finishes first and waits; it commits only after 0 does, and iteration 2,
-/// whose arms need iteration 0's update, does not begin until then.
+/// Game 1, of iteration 0, outlasts all of iteration 1. Iteration 1 waits to
+/// commit, and iteration 2 waits to begin, since its arms need iteration 0's
+/// update.
 #[tokio::test(start_paused = true)]
 async fn an_iteration_that_finishes_first_waits_for_the_one_before_it() {
     let case = Case::new(6, 4, 1, 3);
@@ -541,7 +532,6 @@ async fn an_iteration_that_finishes_first_waits_for_the_one_before_it() {
 
     let events = timeline.events();
     let at = |wanted: Event| events.iter().position(|event| *event == wanted).unwrap();
-    // Every game of iteration 1 finished before game 1 did.
     for game in 5..=8 {
         assert!(at(Event::Finish { game }) < at(Event::Finish { game: 1 }));
     }
@@ -551,7 +541,7 @@ async fn an_iteration_that_finishes_first_waits_for_the_one_before_it() {
         .position(|event| matches!(event, Event::Launch { game: 9, .. }))
         .unwrap();
     assert!(at(Event::Commit { iteration: 0 }) < iteration_2_begins);
-    // The lag is in the tune: the same results at overlap 0 end elsewhere.
+    // The same scoring at overlap 0 ends on another centre, so the lag shows.
     let (_, lagged) = expected_tune(6, 4, 1);
     let (_, synchronous) = expected_tune(6, 4, 0);
     assert_ne!(lagged.last(), synchronous.last());
@@ -559,9 +549,8 @@ async fn an_iteration_that_finishes_first_waits_for_the_one_before_it() {
     assert_eq!(timeline.live.load(AtomicOrdering::SeqCst), 0);
 }
 
-/// Overlap 2 with a mini-match smaller than the slot count: three
-/// iterations' games share the slots, and a long game holds two iterations
-/// back.
+/// The games of three iterations share the slots, and a long game holds two
+/// iterations back.
 #[tokio::test(start_paused = true)]
 async fn overlap_two_fills_more_slots_than_one_mini_match_has_games() {
     let case = Case::new(10, 2, 2, 4);
@@ -577,8 +566,7 @@ async fn overlap_two_fills_more_slots_than_one_mini_match_has_games() {
         .unwrap();
     assert_eq!(report.status, SpsaStatus::Completed);
     assert!(assert_the_rule(&case, &watcher, 0) > 0);
-    // Three iterations were in flight at once at some point: more games ran
-    // together than one mini-match holds.
+    // More games ran at once than one mini-match has.
     let events = watcher.timeline.events();
     let mut running = 0_usize;
     let mut most = 0_usize;
@@ -593,8 +581,6 @@ async fn overlap_two_fills_more_slots_than_one_mini_match_has_games() {
     assert!(most > 2, "at most {most} games ran at once");
 }
 
-/// Many completion orders: every case's invariants and recurrence hold,
-/// whatever order its games finish in.
 #[tokio::test(start_paused = true)]
 async fn any_completion_order_commits_the_recurrence() {
     let mut state = 0x9E37_79B9_u64;
@@ -628,12 +614,12 @@ async fn any_completion_order_commits_the_recurrence() {
     }
 }
 
-/// Uneven lengths used by the stop and resume cases.
+/// Uneven lengths for the stop and resume cases.
 fn uneven() -> Script {
     Script::lengths(|game| 3 + u64::from(game * 29 % 41) + if game % 9 == 0 { 120 } else { 0 })
 }
 
-/// The uninterrupted tune a stopped one must finish as.
+/// The same tune without a stop.
 async fn uninterrupted(case: &Case) -> SpsaDriverReport {
     let whole = Case {
         stop_after_iteration: None,
@@ -650,8 +636,8 @@ async fn uninterrupted(case: &Case) -> SpsaDriverReport {
         .unwrap()
 }
 
-/// Resume a stopped run from its journal and check it finishes as the
-/// uninterrupted tune, playing only the iterations the journal lacks.
+/// Resume from `journal`. The tune must end as the uninterrupted one does and
+/// play only the missing iterations.
 async fn resume_and_compare(case: &Case, journal: BTreeMap<u32, Vec<CompletePair<MatchGame>>>) {
     let whole = uninterrupted(case).await;
     let replayed = journal.len() as u32;
@@ -668,12 +654,11 @@ async fn resume_and_compare(case: &Case, journal: BTreeMap<u32, Vec<CompletePair
     assert_eq!(resumed.status, SpsaStatus::Completed);
     assert_eq!(resumed.completed_iterations, whole.completed_iterations);
     assert_eq!(resumed.final_centers, whole.final_centers);
-    // The first iteration after the resume stood on the centre the rule
-    // gives, `L` updates back, exactly as it did uninterrupted.
+    // The first resumed iteration also plays on the centre `L` updates back.
     assert_the_rule(&resumed_case, &watcher, replayed);
 }
 
-/// Iterations whose games had begun when `stop` happened.
+/// The iterations with a game launched before `stop`.
 fn begun_by(timeline: &Timeline, games: u32, stop: Event) -> Vec<u32> {
     let events = timeline.events();
     let at = events.iter().position(|event| *event == stop).unwrap();
@@ -688,7 +673,7 @@ fn begun_by(timeline: &Timeline, games: u32, stop: Event) -> Vec<u32> {
     begun
 }
 
-/// Assert a stopped run holds whole committed iterations only, from 0.
+/// Only whole iterations are committed, counted from 0.
 fn assert_whole_iterations(watcher: &Watcher, games: u32) {
     for (index, (iteration, pairs)) in watcher.committed.lock().unwrap().iter().enumerate() {
         assert_eq!(iteration.iteration, index as u32);
@@ -697,7 +682,7 @@ fn assert_whole_iterations(watcher: &Watcher, games: u32) {
 }
 
 /// A staged stop at `S` launches no game of iteration `S` or later and ends
-/// when `S − 1` commits; resumed, the tune finishes as if never stopped.
+/// when `S − 1` commits.
 #[tokio::test(start_paused = true)]
 async fn a_staged_stop_lands_on_its_boundary_and_resumes_exactly() {
     for overlap in [1, 2] {
@@ -721,7 +706,7 @@ async fn a_staged_stop_lands_on_its_boundary_and_resumes_exactly() {
             "a game of iteration 4 or later was launched"
         );
         assert_whole_iterations(&watcher, 4);
-        // Repeating the same stop on the stopped run plays nothing more.
+        // The same stop again plays nothing more.
         let again = Arc::new(Watcher::new(Arc::new(Timeline::default())));
         let repeated = case
             .play(
@@ -738,9 +723,8 @@ async fn a_staged_stop_lands_on_its_boundary_and_resumes_exactly() {
     }
 }
 
-/// An interrupt launches no game of an iteration that has not begun; the
-/// iterations that had begun are launched to their last game and commit, in
-/// order. Resumed, the tune finishes as if never stopped.
+/// Iterations that had begun are launched to their last game and commit; no
+/// other begins.
 #[tokio::test(start_paused = true)]
 async fn an_interrupt_finishes_the_begun_iterations_and_resumes_exactly() {
     let cancellation = Cancellation::new(Duration::from_secs(3_600));
@@ -775,7 +759,6 @@ async fn an_interrupt_finishes_the_begun_iterations_and_resumes_exactly() {
     resume_and_compare(&case, watcher.journal()).await;
 }
 
-/// The same through a spent unit budget, the interrupt's other trigger.
 #[tokio::test(start_paused = true)]
 async fn a_spent_unit_budget_stops_as_an_interrupt_does() {
     let cancellation = Cancellation::new(Duration::from_secs(3_600)).with_unit_budget(3);
@@ -799,9 +782,8 @@ async fn a_spent_unit_budget_stops_as_an_interrupt_does() {
     resume_and_compare(&case, watcher.journal()).await;
 }
 
-/// When the grace period runs out, or at a second interrupt, what is
-/// uncommitted is abandoned: the run holds whole committed iterations only,
-/// no game is left alive, and the resumed tune finishes exactly.
+/// When the grace period runs out, or at a second interrupt, uncommitted
+/// iterations are dropped and no game stays alive.
 #[tokio::test(start_paused = true)]
 async fn an_abandoned_stop_keeps_whole_iterations_and_resumes_exactly() {
     for second_interrupt in [false, true] {
@@ -854,8 +836,8 @@ async fn an_abandoned_stop_keeps_whole_iterations_and_resumes_exactly() {
     }
 }
 
-/// A kill leaves the journal cut inside an iteration: the replay drops that
-/// iteration, and the resumed tune plays it again and finishes exactly.
+/// The journal is cut inside an iteration; the replay drops it and the resumed
+/// tune plays it again.
 #[tokio::test(start_paused = true)]
 async fn a_journal_cut_by_a_kill_resumes_exactly() {
     let case = Case {
@@ -883,16 +865,16 @@ fn crash() -> Option<GameFault> {
     })
 }
 
-/// A void tune journals its invalid iteration, nothing of the iteration in
-/// flight behind it, and leaves no game alive when the driver returns.
+/// The iteration in flight behind the invalid one is not journalled, and no
+/// game stays alive.
 #[tokio::test(start_paused = true)]
 async fn a_void_tune_writes_its_invalid_iteration_and_nothing_behind_it() {
     let case = Case {
         fault_policy: FaultPolicy::sequential(Some(0), None),
         ..Case::new(6, 4, 1, 6)
     };
-    // Iteration 2 crashes; iteration 3's games are long, so in flight when
-    // iteration 2 commits.
+    // Iteration 2 crashes. Iteration 3's games are long, so they are in flight
+    // when iteration 2 commits.
     let script = Script::lengths(|game| match game {
         9..=12 => 50,
         13..=16 => 10_000,
@@ -931,7 +913,7 @@ async fn a_void_tune_writes_its_invalid_iteration_and_nothing_behind_it() {
         .flat_map(|pair| [pair.first.number, pair.second.number])
         .collect::<Vec<_>>();
     assert_eq!(numbers, [9, 10, 11, 12]);
-    // Iteration 3 was in flight, and none of it finished or was handed on.
+    // Iteration 3 was in flight, and none of its games finished.
     let launched = timeline.launched();
     assert!(launched.contains(&13), "{launched:?}");
     assert!(
@@ -947,12 +929,11 @@ async fn a_void_tune_writes_its_invalid_iteration_and_nothing_behind_it() {
     );
 }
 
-/// A game that could not be scored fails the run at its iteration's commit,
-/// even when it finishes while older iterations are still playing, and the
-/// games in flight behind it are ended.
+/// The run fails at the commit of the game's iteration, even when the game
+/// finishes while older iterations still play.
 #[tokio::test(start_paused = true)]
 async fn an_unscorable_game_fails_the_run_at_its_iterations_commit() {
-    // Overlap 2, so iteration 3 may begin once iteration 0 commits and is in
+    // At overlap 2, iteration 3 begins once iteration 0 commits and is in
     // flight when iteration 2 fails.
     let case = Case::new(6, 4, 2, 6);
     // Game 9, of iteration 2, finishes long before iteration 1 commits.

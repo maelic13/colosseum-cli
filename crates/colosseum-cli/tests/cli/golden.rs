@@ -1,22 +1,15 @@
-//! Golden outputs that a change to how the CLI is put together must leave
-//! unchanged: each game-playing command's dry run — its resolved
-//! configuration, the configuration's hash, what it prints and its exit code
-//! — and each driver's run directory, reduced to what depends neither on time
-//! nor on the host.
-//!
-//! The configuration hash holds the absolute paths of the temporary
-//! directory, so a golden file keeps the configuration with those paths
-//! replaced, and the test checks that the hash is the SHA-256 of the
-//! configuration's canonical bytes: together they pin the hash for any
-//! directory. A run directory keeps every file it writes, with times,
-//! durations, byte offsets and hashes of time-bearing bytes removed.
+//! Golden files: each game-playing command's dry run and each driver's run
+//! directory. Paths of the temporary directory become placeholders, and
+//! anything that depends on time or the host is removed. The configuration hash
+//! covers those paths, so the test recomputes it from the configuration's
+//! canonical bytes.
 //!
 //! After an intended change, `COLOSSEUM_BLESS=1 cargo test -p colosseum-cli
-//! --test cli golden` rewrites `tests/cli/golden/`; the diff is the review.
+//! --test cli golden` rewrites `tests/cli/golden/`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -36,10 +29,8 @@ const BOOK: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -\n\
 rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n\
 rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq -\n";
 
-/// Moves for the fixture engine from each book position: White mates, a
-/// quiet game the move limit ends, Black mates. Both engines play the same
-/// script, so every game is legal and its result follows from its opening
-/// and colours.
+/// Fixture moves from each book position, one script for both engines: White
+/// mates, a quiet game that the move limit ends, Black mates.
 const SCRIPT: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - | e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7
 rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - | e2e3 e7e6 d2d4 d7d5 c2c4 c7c6 b1c3 b8d7 f1d3 f8d6 e1g1 e8g8 a2a3 a7a6
 rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - | f2f3 b8c6 g2g4 d8h4
@@ -48,10 +39,9 @@ rnbqkbnr/pppp1ppp/8/4p3/8/8/PPPPPPPP/RNBQKBNR w KQkq - | f2f3 b8c6 g2g4 d8h4
 const TUNE: &str =
     "[[parameters]]\nname = \"Hash\"\ninitial = 16\nmin = 1\nmax = 1024\nc_end = 1.0\n";
 
-/// A temporary directory laid out the same way for every case: a book, a
-/// tune, a subdirectory with run files, and three files standing in for
-/// engines a dry run never starts (two of them byte-identical, as
-/// `calibrate` requires).
+/// A temporary directory with the same layout for every case. `cand`, `twin`
+/// and `base` stand in for engines a dry run never starts; the first two are
+/// byte-identical, as `calibrate` requires.
 struct Root {
     dir: tempfile::TempDir,
     replacements: Vec<(String, &'static str)>,
@@ -93,8 +83,8 @@ impl Root {
                 replacements.push((native, placeholder));
             }
         }
-        // Longest first: on macOS the canonical temporary directory is the
-        // raw one behind `/private`.
+        // Longest first: on macOS the canonical path is `/private` plus the raw
+        // one, which would match inside it.
         replacements.sort_by_key(|replacement| std::cmp::Reverse(replacement.0.len()));
         replacements.dedup();
         Self { dir, replacements }
@@ -105,16 +95,15 @@ impl Root {
     }
 
     fn run(&self, args: &[String]) -> Output {
-        Command::new(cli_path())
+        crate::cli_command()
             .args(args)
             .current_dir(self.path())
             .output()
             .unwrap()
     }
 
-    /// The temporary directory and the binaries named by placeholders, with
-    /// `/` as the separator after them, so one golden file serves every
-    /// platform.
+    /// Replace the temporary directory and the binaries by placeholders, and
+    /// use `/` after them, so one golden file serves every platform.
     fn text(&self, text: &str) -> String {
         let mut text = text.to_owned();
         for (from, to) in &self.replacements {
@@ -133,8 +122,7 @@ impl Root {
     }
 }
 
-/// A command line written as one string (no argument holds a space), with
-/// the placeholders standing for the binaries.
+/// Split a command line on spaces, with placeholders for the binaries.
 fn args(line: &str) -> Vec<String> {
     line.split_whitespace()
         .map(|part| match part {
@@ -145,18 +133,15 @@ fn args(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// What to remove from a value before it is compared.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scrub {
-    /// Paths only: a dry run depends on nothing else.
+    /// Paths only: nothing else in a dry run varies.
     Paths,
-    /// Paths, times, durations, byte offsets, hashes over bytes that carry
-    /// times, and the host.
+    /// Also times, durations, byte offsets, hashes that cover times, and the
+    /// host.
     Run,
 }
 
-/// Keys whose values are times, durations, positions in time-bearing files
-/// or descriptions of the host.
 const VOLATILE_KEYS: &[&str] = &[
     "clock",
     "ended_unix_us",
@@ -175,11 +160,10 @@ const VOLATILE_KEYS: &[&str] = &[
     "product_version",
 ];
 
-/// Keys present only sometimes, left out: a speed once a move took measurable
-/// time, the engine process's own figures, read on x86-64 Windows only, the
-/// searches a busy host held up, counted only when there were any, a
-/// game's host load, present once a sampling interval closed during it, and
-/// the commit the CLI was built from, present when the build could read it.
+/// Keys that are present only sometimes: a speed, if a move took measurable
+/// time; the engine process's own figures, on x86-64 Windows only; searches
+/// held up by a busy host; a game's host load, if a sampling interval closed
+/// during it; the build's commit.
 const OPTIONAL_KEYS: &[&str] = &[
     "nodes_per_second",
     "outside_share_max",
@@ -192,7 +176,6 @@ const OPTIONAL_KEYS: &[&str] = &[
     "product_dirty",
 ];
 
-/// Progress fields whose values are rates or forecasts.
 const VOLATILE_FIELDS: &[&str] = &["rate", "time remaining", "time to stop"];
 
 fn scrub_value(root: &Root, value: &Value, scrub: Scrub) -> Value {
@@ -231,8 +214,7 @@ fn scrub_value(root: &Root, value: &Value, scrub: Scrub) -> Value {
             Value::Object(scrubbed)
         }
         Value::Number(number) => match number.as_f64() {
-            // Ten significant digits: the platforms' maths libraries may
-            // disagree in the last bits, never in the figure.
+            // Ten significant digits: maths libraries differ in the last bits.
             Some(float) if !number.is_i64() && !number.is_u64() => {
                 let rounded: f64 = format!("{float:.9e}").parse().unwrap();
                 json!(rounded)
@@ -251,7 +233,7 @@ fn scrub_text(root: &Root, text: &str, scrub: Scrub) -> String {
     }
 }
 
-/// A SHA-256 quoted in text: in a run it covers paths or times.
+/// Hide each SHA-256: in a run it covers paths or times.
 fn scrub_hashes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut run = String::new();
@@ -272,7 +254,7 @@ fn scrub_hashes(text: &str) -> String {
     out
 }
 
-/// `20261122-143624-000`, the time an incident file is named after.
+/// Hide the time in an incident file's name, `20261122-143624-000`.
 fn scrub_stamps(text: &str) -> String {
     let bytes = text.as_bytes();
     let shape = b"dddddddd-dddddd-ddd";
@@ -300,9 +282,9 @@ fn scrub_stamps(text: &str) -> String {
     out
 }
 
-/// Timing in text: a move's search time, harness overhead and clock left in
-/// its PGN comment (`t=3ms`, `h=-1ms`, `c=2997ms`), a mean time per move, a speed (shown only
-/// once a move took measurable time) and the harness-overhead line.
+/// Hide timing in text: search time, harness overhead and clock in a PGN
+/// comment (`t=3ms`, `h=-1ms`, `c=2997ms`), mean time per move, speed, and the
+/// harness-overhead line.
 fn scrub_times(text: &str) -> String {
     let mut lines = Vec::new();
     for line in text.split('\n') {
@@ -339,8 +321,8 @@ fn scrub_times(text: &str) -> String {
     lines.join("\n")
 }
 
-/// PGN with each game's moves on one line: they are wrapped by width, and a
-/// search time of one more digit moves every break after it.
+/// Put each game's moves on one line: a search time of one more digit moves
+/// every line break after it.
 fn unwrap_movetext(pgn: &str) -> String {
     let mut out = String::with_capacity(pgn.len());
     let mut in_moves = false;
@@ -355,7 +337,7 @@ fn unwrap_movetext(pgn: &str) -> String {
     out
 }
 
-/// A CSV table with its speed column emptied: present only once a move took
+/// Empty the speed column of a CSV table: it is filled only if a move took
 /// measurable time.
 fn scrub_csv(text: &str) -> String {
     let mut rows = text.split('\n');
@@ -422,10 +404,9 @@ fn case_document(
     document
 }
 
-/// Every file of a run directory, by its path inside it: JSON parsed and
-/// scrubbed, JSON lines likewise with the timing-dependent progress events
-/// left out, text scrubbed, and the incident files by name only (they hold
-/// engine logs).
+/// Every file of a run directory, scrubbed, by its relative path. Progress
+/// events are left out because they depend on timing, and incident files keep
+/// only their name because they hold engine logs.
 fn run_directory(root: &Root, run: &Path) -> Value {
     let mut files = Vec::new();
     collect_files(run, run, &mut files);
@@ -437,7 +418,7 @@ fn run_directory(root: &Root, run: &Path) -> Value {
         let content = if name.starts_with("failed-games/") || name.starts_with("logs/") {
             Value::String("<incident>".into())
         } else if name.ends_with(".sha256") {
-            // The hash of a configuration that holds the temporary paths.
+            // It covers the temporary paths.
             Value::String("<sha256>".into())
         } else if name.ends_with(".jsonl") || name == "run.log" {
             Value::Array(
@@ -487,8 +468,8 @@ fn golden_dir() -> PathBuf {
         .join("golden")
 }
 
-/// Compare a document with its golden file, or write it when blessing.
-/// Returns a description of the difference, if there is one.
+/// Compare a document with its golden file and describe the difference, or
+/// write the file when blessing.
 fn check(kind: &str, name: &str, document: &Value) -> Option<String> {
     let mut actual = serde_json::to_string_pretty(document).unwrap();
     actual.push('\n');
@@ -534,8 +515,6 @@ fn report(failures: Vec<String>) {
     );
 }
 
-/// Dry runs: the resolved configuration, its hash, what is printed and the
-/// exit code, each case in a fresh root.
 fn dry_runs(cases: &[(&str, &str)]) {
     let mut failures = Vec::new();
     for (name, line) in cases {
@@ -564,8 +543,8 @@ fn dry_runs(cases: &[(&str, &str)]) {
     report(failures);
 }
 
-/// Durable runs: each case is a sequence of invocations on one run
-/// directory, each recorded with the directory as it left it.
+/// Each case is a sequence of invocations on one run directory, which is
+/// recorded after each of them.
 fn runs(cases: &[(&str, Vec<String>)]) {
     let mut failures = Vec::new();
     for (name, invocations) in cases {
@@ -607,6 +586,7 @@ fn golden_match_dry_runs() {
              --a-cwd sub --a-engine-arg=--uci --a-env RUST_LOG=warn --a-option Hash=16 \
              --b-option Hash=32 --b-option Threads=1 --memory-budget-mb 512 \
              --a-nodes 1000 --a-margin-ms 5 --b-base-ms 2000 --b-increment-ms 20 \
+             --b-margin-ms 0 \
              --draw-adjudication --draw-move 30 --draw-moves 6 --draw-score-cp 8 \
              --resign-adjudication --one-sided-resign-adjudication --resign-moves 4 \
              --resign-score-cp 700 --max-moves 200 --max-engine-faults 3 \
@@ -630,6 +610,10 @@ fn golden_match_dry_runs() {
             "match cand base --games 4 --a-movetime-ms 10 --a-depth 3 --dry-run --json",
         ),
         (
+            "match-increment-without-base",
+            "match cand base --games 4 --b-increment-ms 10 --dry-run --json",
+        ),
+        (
             "match-option-syntax",
             "match cand base --games 4 --a-option NoEquals --dry-run --json",
         ),
@@ -642,28 +626,8 @@ fn golden_match_dry_runs() {
             "match cand base --games 4 --book book.epd --book-start 5 --dry-run --json",
         ),
         (
-            "match-first-of-book-and-limits",
-            "match cand base --games 4 --book-plies 4 --a-movetime-ms 10 --a-depth 3 \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-limits-and-option",
-            "match cand base --games 4 --b-movetime-ms 10 --b-depth 3 --a-option NoEquals \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-option-and-budget",
-            "match cand base --games 4 --a-option NoEquals --memory-budget-mb 100 \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-budget-and-book",
-            "match cand base --games 4 --memory-budget-mb 100 --book book.epd \
-             --book-start 5 --dry-run --json",
-        ),
-        (
             "match-book-too-small",
-            "match cand base --games 8 --book book.epd --dry-run --json",
+            "match cand base --games 6 --book book.epd --book-start 1 --dry-run --json",
         ),
     ]);
 }
@@ -699,11 +663,6 @@ fn golden_sprt_dry_runs() {
             "sprt-two-limits",
             "sprt cand base --model normalized --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --max-pairs 10 \
              --b-nodes 10 --b-depth 3 --dry-run --json",
-        ),
-        (
-            "sprt-first-of-limits-and-option",
-            "sprt cand base --model normalized --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --max-pairs 10 \
-             --a-nodes 10 --a-depth 3 --b-option Bad --dry-run --json",
         ),
         (
             "sprt-book-start-outside",
@@ -872,8 +831,7 @@ fn golden_spsa_runs() {
     let spsa = "spsa <cli> --engine-arg=__uci-stub --tune tune.toml --r-end 0.002 \
          --iterations 2 --games-per-iteration 2 --depth 1 --max-moves 2 --seed 7 \
          --concurrency 1 --dir run --json";
-    // The synchronous tune, as it has always been written, and the default,
-    // which overlaps one iteration.
+    // A synchronous tune, and the default overlap of one iteration.
     let synchronous = format!("{spsa} --overlap 0");
     let stopped = |spsa: &str| format!("{spsa} --stop-after-iteration 1");
     runs(&[

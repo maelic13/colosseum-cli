@@ -1,11 +1,7 @@
-//! A CPU slot belongs to one game — or one colour-reversed pair — at a time.
-//!
-//! Games of deliberately uneven length run on a few slots. Every game's
-//! journal record names the slot it ran on and when it held it, from before
-//! its first engine was spawned to after both engines had exited. On any one
-//! slot those spans must never overlap. Choosing a slot by game number, as the
-//! drivers once did, puts a new game on a slot whose previous game is still
-//! playing as soon as lengths differ, and fails here.
+//! CPU slots: a slot runs one game, or one colour-reversed pair, at a time.
+//! Games of uneven length run on a few slots, and the spans in which the
+//! journal says a slot was held must not overlap. A span runs from before the
+//! first engine starts until both have exited.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -63,13 +59,10 @@ fn spans(directory: &Path) -> Vec<Span> {
         .collect()
 }
 
-/// The invariant, checked over a whole run on `slots` slots: no two live
-/// units ever hold the same slot, every slot is used, and the PGN names the
-/// slot the journal does. `pairs` makes the unit a colour-reversed pair, whose
-/// two games share one slot and run one after the other.
-///
-/// The first wave fills every slot, so the only timing a run can vary is
-/// which slot a later unit reuses, and the invariant holds for any of them.
+/// Check a whole run on `slots` slots: no two units overlap on a slot, every
+/// slot is used, and the PGN names the journal's slot. With `pairs` a unit is a
+/// colour-reversed pair, whose two games share a slot. Timing changes only
+/// which slot a later unit reuses.
 fn assert_one_unit_per_slot(directory: &Path, pairs: bool, slots: u64) -> Vec<Span> {
     let spans = spans(directory);
     let units = if pairs { spans.len() / 2 } else { spans.len() };
@@ -127,8 +120,8 @@ fn assert_one_unit_per_slot(directory: &Path, pairs: bool, slots: u64) -> Vec<Sp
     spans
 }
 
-/// Games of uneven length: each engine process draws a delay factor from its
-/// process identifier.
+/// Games of uneven length: each engine process draws its delay from its process
+/// identifier.
 fn uneven(command: &mut Command, prefix: &str) {
     command.args([
         &format!("--{prefix}engine-arg=__uci-stub"),
@@ -158,8 +151,8 @@ fn a_match_never_puts_two_games_on_one_slot() {
             "2",
             "--seed",
             "3",
-            // Uneven stubs overrun their movetime on purpose; slots, not
-            // clocks, are under test here.
+            // The uneven stubs overrun their move time, so the margins are
+            // wide.
             "--a-margin-ms",
             "2000",
             "--b-margin-ms",
@@ -170,7 +163,6 @@ fn a_match_never_puts_two_games_on_one_slot() {
     assert_eq!(value["report"]["status"], "completed", "{value}");
     let spans = assert_one_unit_per_slot(&directory, false, 4);
     assert_eq!(spans.len(), 8);
-    // Every game's report carries its slot too.
     assert!(
         value["report"]["games"]
             .as_array()
@@ -223,12 +215,8 @@ fn an_sprt_pair_holds_one_slot_for_both_of_its_games() {
     assert_eq!(spans.len(), 8);
 }
 
-/// Inside an SPSA iteration the game, not the pair, holds a slot.
-///
-/// Three pairs on four slots. Were the pair the unit, the three pairs would
-/// hold three slots and the fourth would stand idle for the whole iteration;
-/// each game taking a free slot fills all four with the first wave. The
-/// gradient still sees whole pairs.
+/// An SPSA iteration holds a slot per game. Its six games use all four slots at
+/// once, where three slots held per pair would leave one idle.
 #[test]
 fn an_spsa_iteration_places_each_game_on_a_free_slot() {
     let root = tempfile::tempdir().unwrap();
@@ -267,12 +255,9 @@ fn an_spsa_iteration_places_each_game_on_a_free_slot() {
         .arg(&directory);
     let value = run(&mut command);
     assert_eq!(value["report"]["driver"]["status"], "completed", "{value}");
-    // The per-slot invariants hold for games: never two on one slot, every
-    // slot used, and the PGN names the slot the journal does.
     let mut spans = assert_one_unit_per_slot(&directory, false, 4);
     assert_eq!(spans.len(), 6);
-    // Games are numbered in pairs, and a pair's two games may run at once,
-    // on different slots.
+    // The two games of a pair may run at once, on different slots.
     spans.sort_by_key(|span| span.game);
     for pair in spans.chunks(2) {
         let (first, second) = (pair[0], pair[1]);
@@ -281,8 +266,7 @@ fn an_spsa_iteration_places_each_game_on_a_free_slot() {
             assert_ne!(first.slot, second.slot);
         }
     }
-    // The gradient still used whole pairs: the iteration committed its three,
-    // games 1 to 6 of the journal, with a full score.
+    // The iteration scored all three of its pairs, games 1 to 6.
     let iterations = value["report"]["driver"]["completed_iterations"]
         .as_array()
         .unwrap();

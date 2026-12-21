@@ -1,8 +1,6 @@
-//! The conditions every game-playing command resolves alike: the book and the
-//! flags that need it, the master seed, adjudication, CPU placement with the
-//! execution plan, and the openings. Each command keeps its own arguments —
-//! their help texts differ — and lends these resolvers a view of the flags
-//! they share, under the same names.
+//! Resolvers every game-playing command shares: book, master seed,
+//! adjudication, CPU placement and openings. Each command has its own
+//! arguments, whose help texts differ, and lends them here as [`SharedFlags`].
 
 use crate::composition::shared::{
     BookOrderArg, MatchConditions, TimeControlFlags, configure_ponder, read_stored_seed,
@@ -44,7 +42,7 @@ pub(crate) struct SharedFlags<'a> {
     pub(crate) memory_budget_mb: Option<u64>,
 }
 
-/// The [`SharedFlags`] view of a command's arguments, which name them alike.
+/// Builds [`SharedFlags`] from any argument struct with the same field names.
 macro_rules! shared_flags {
     ($flags:expr) => {
         $crate::composition::conditions::SharedFlags {
@@ -77,7 +75,6 @@ macro_rules! shared_flags {
 pub(crate) use shared_flags;
 
 impl SharedFlags<'_> {
-    /// Book order, start and plies mean nothing without a book.
     pub(crate) fn require_book_for_book_flags(&self) -> Result<(), String> {
         if self.book.is_none()
             && (self.book_start != 0
@@ -89,9 +86,8 @@ impl SharedFlags<'_> {
         Ok(())
     }
 
-    /// The master seed and whether it was generated: the stored one when an
-    /// existing run directory resumes and no seed is given, else the given
-    /// one, else a fresh one.
+    /// The seed and whether it was generated. A run that resumes without
+    /// `--seed` uses its stored one.
     pub(crate) fn master_seed(&self) -> Result<(u64, bool), String> {
         let resumed = self
             .run_directory
@@ -119,8 +115,7 @@ impl SharedFlags<'_> {
         }
     }
 
-    /// The placement policy, then the execution plan for engines planned as
-    /// `a` and `b`.
+    /// The execution plan for slots that play `a` against `b`.
     pub(crate) fn execution(
         &self,
         a: &EngineLaunchSpec,
@@ -129,9 +124,10 @@ impl SharedFlags<'_> {
         self.execution_hosting(a, b, &[a, b])
     }
 
-    /// The same, for slots that host every engine in `hosted` in turn, as a
-    /// tournament's do: the placement policy follows any of them that runs
-    /// more than one thread, and each is checked against its slot's CPUs.
+    /// The execution plan for slots that host every engine in `hosted` in turn,
+    /// as a tournament's do. `auto` placement keeps one SMT sibling per core
+    /// when any of them runs several threads, and each is checked against its
+    /// slot's CPUs.
     pub(crate) fn execution_hosting(
         &self,
         a: &EngineLaunchSpec,
@@ -154,7 +150,8 @@ impl SharedFlags<'_> {
         .map_err(|error| error.to_string())
     }
 
-    /// The openings for `required` book entries: startpos without a book.
+    /// The openings for `required` book entries: the start position without a
+    /// book.
     pub(crate) fn openings(
         &self,
         required: u32,
@@ -179,8 +176,7 @@ impl MatchConditions {
         shared_flags!(self)
     }
 
-    /// Engine A's and engine B's controls, A's checked first, and pondering
-    /// checked against both.
+    /// Both engines' controls, with pondering checked against each.
     pub(crate) fn time_controls(
         &self,
     ) -> Result<
@@ -218,7 +214,6 @@ impl MatchConditions {
         Ok((a, b))
     }
 
-    /// One side's engine from its executable and that side's flags.
     pub(crate) fn engine(
         &self,
         side: match_runner::MatchSide,
@@ -249,8 +244,7 @@ impl MatchConditions {
         arguments.resolve().map_err(|error| error.to_string())
     }
 
-    /// Both engines, A's first, each resolved before either is configured to
-    /// ponder.
+    /// Both engines, with `--ponder` applied.
     pub(crate) fn engines(
         &self,
         a: PathBuf,
@@ -262,7 +256,6 @@ impl MatchConditions {
         Ok((a, b))
     }
 
-    /// `--ponder` on both engines, A's first.
     pub(crate) fn configure_ponder(
         &self,
         a: &mut EngineLaunchSpec,
@@ -278,8 +271,7 @@ pub(crate) fn current_directory() -> Result<PathBuf, String> {
     std::env::current_dir().map_err(|error| error.to_string())
 }
 
-/// The paths a two-engine configuration resolves: both executables, and the
-/// book when there is one.
+/// JSON pointers to the paths in a two-engine configuration.
 pub(crate) fn paired_path_pointers(book: bool) -> Vec<String> {
     let mut pointers = vec!["/engine_a/executable".into(), "/engine_b/executable".into()];
     if book {

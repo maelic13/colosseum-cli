@@ -1,10 +1,7 @@
-//! Explicitly opt-in platform smoke coverage for hard CPU affinity.
-//!
-//! Cargo compiles this target only with `platform-smoke`. It spawns real
-//! processes, pins them and samples where the operating system schedules
-//! them, so it depends on the host: run it on a machine with enforceable
-//! affinity (Windows or Linux). Where hard affinity is unavailable it fails
-//! rather than passing by skip, because running it is a request for evidence.
+//! Smoke test of hard CPU affinity, built only with the `platform-smoke`
+//! feature. It pins real processes and samples the CPUs they run on. Where the
+//! host cannot enforce affinity it fails instead of skipping, because running
+//! it asks for evidence.
 
 use std::collections::BTreeSet;
 use std::process::{Child, Command, Stdio};

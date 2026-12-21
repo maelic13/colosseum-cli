@@ -1,7 +1,5 @@
-//! OS-reported physical-core and SMT-sibling topology.
-//!
-//! Logical processor numbering is identity only. It is never used to infer
-//! which processors share a physical core.
+//! Physical cores and their SMT siblings, as the operating system reports them.
+//! CPU numbers are identities only and say nothing about shared cores.
 
 #[cfg(any(windows, target_os = "linux", test))]
 use std::collections::BTreeSet;
@@ -15,7 +13,7 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhysicalCore {
-    /// Exact logical processors reported as siblings by the operating system.
+    /// The core's SMT siblings, as the operating system reports them.
     pub logical_cpus: Vec<LogicalCpuId>,
 }
 
@@ -146,7 +144,6 @@ pub enum TopologyError {
     UnsupportedPlatform(&'static str),
 }
 
-/// Detect the host topology through the platform's authoritative interface.
 pub fn detect_cpu_topology() -> Result<CpuTopology, TopologyError> {
     detect_platform()
 }
@@ -184,7 +181,7 @@ mod windows {
 
     pub(super) fn detect() -> Result<CpuTopology, TopologyError> {
         let mut byte_length = 0_u32;
-        // The first call obtains the required variable-length buffer size.
+        // The first call returns the buffer size.
         unsafe {
             GetLogicalProcessorInformationEx(
                 RelationProcessorCore,

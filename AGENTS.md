@@ -125,6 +125,24 @@ create a misleading completion commit. Small corrective commits discovered
 during verification are allowed, but each must have a precise single-purpose
 subject.
 
+## Comments and names
+
+- A comment is one to three short, plain sentences: the mechanism by its
+  usual name, then what it does here or why. "Pentanomial variance: each
+  colour-reversed pair is one observation, so the opening's bias cancels."
+  Where the code already says it, write none.
+- It explains the problem or the invariant. A measured reason to keep a shape
+  stays, in one sentence.
+- It never cites a plan, a step, a decision record or a person, and tells no
+  story of an earlier version. The plans and `docs/architecture/` hold that.
+- Name a thing for what it is or does. No other engine, engine project or
+  match runner is named in the code, its tests, fixtures and tools included.
+- Rewrite a mechanism's comments when you rewrite the mechanism.
+- Help text (the doc comment of a command-line argument) is written for users
+  and follows the same rules, except for its length.
+- `python tools/check_comments.py` checks the names, the citations and the
+  length, and CI runs it.
+
 ## Verification baseline
 
 Unless a step specifies more, use what CI enforces, in this order:
@@ -134,12 +152,17 @@ cargo fmt --all --check
 cargo check --workspace --tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
+python tools/check_comments.py
 ```
 
 `cargo fmt --all --check` is not optional and is not cosmetic: `ci.yml` fails
 the pull request on it, and a formatting failure is indistinguishable from a
 real one in a release gate. The same applies to `--all-targets -- -D
 warnings`, which lints the test code the shorter form skips.
+
+A test earns its time (`PLAN.md` §S6, item 12): under about 2 seconds, for a
+bug no other test catches. Before removing one, plant the bug it catches and
+see another test fail.
 
 Run debug and release/platform-specific checks where PLAN or GUIDE requires
 them. Documentation-only changes require at least `git diff --check` and

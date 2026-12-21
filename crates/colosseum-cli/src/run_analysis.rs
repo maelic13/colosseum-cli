@@ -1,11 +1,7 @@
-//! What a run's games say beyond its statistics, read back from its run
-//! directory: how the counted games ended, which faults were scored and how,
-//! and a tournament's standings and its pairs.
-//!
-//! Everything here is computed from the files every run writes — the journal,
-//! `games.pgn` and the resolved configuration — so a run's own end-of-run
-//! summary, `stats` and `status` report the same figures, and a run directory
-//! an earlier version left is read the same way.
+//! What a run's games say beyond its statistics: how they ended, which faults
+//! were scored and how, and a tournament's standings and pairs. It reads only
+//! the journal and the resolved configuration, so the end-of-run summary,
+//! `stats` and `status` report the same figures.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -30,9 +26,8 @@ const Z95: f64 = 1.959_963_984_540_054;
 /// The sample class of a game that counts.
 const OFFICIAL: &str = "official";
 
-/// The engines of a run, by the key its journal names them with — `a` and
-/// `b` for a two-engine run, the participant identity for a tournament — in
-/// the order a report lists them.
+/// The engines of a run by journal key, in report order: `a` and `b` for a
+/// two-engine run, the participant identity for a tournament.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Participants {
     order: Vec<(String, String)>,
@@ -44,7 +39,6 @@ impl Participants {
         Self { order }
     }
 
-    /// Engines A and B of a two-engine run.
     #[must_use]
     pub fn two_engines(names: [&str; 2]) -> Self {
         Self::new(vec![
@@ -53,7 +47,7 @@ impl Participants {
         ])
     }
 
-    /// The name a journal key stands for; an unknown key stands for itself.
+    /// The name of a journal key; an unknown key stands for itself.
     #[must_use]
     pub fn name(&self, key: &str) -> String {
         self.order
@@ -79,10 +73,9 @@ fn termination_name(termination: Termination) -> String {
 /// The counted games by how they ended, overall and for each engine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct TerminationReport {
-    /// Every counted game, by termination.
     pub overall: BTreeMap<String, u32>,
-    /// Each engine's counted games by its own outcome and termination: a
-    /// decisive game is a win for one engine and a loss for the other.
+    /// Each engine's counted games by its own outcome, so a decisive game is a
+    /// win for one engine and a loss for the other.
     pub by_engine: Vec<EngineTerminations>,
 }
 
@@ -138,8 +131,7 @@ pub fn terminations(records: &[GameRecord], participants: &Participants) -> Term
 /// Faulted games of the official sample, and the games lost on time.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct FaultReport {
-    /// Faulted games grouped by the engine at fault, how the game ended, the
-    /// kind of fault, when it happened and how the game was scored.
+    /// Faulted games, grouped by every field of [`FaultGroup`] but the count.
     pub faults: Vec<FaultGroup>,
     /// Every engine's games lost on time, zeros included.
     pub time_losses: Vec<EngineCount>,
@@ -151,15 +143,13 @@ pub struct FaultReport {
 pub struct FaultGroup {
     pub engine: String,
     pub termination: String,
-    /// The fault as the runner classified it: `disconnect`, `crash`,
-    /// `timeout`, `protocol` or `illegal-move`, or the operation the harness
-    /// failed in.
+    /// The runner's classification: `disconnect`, `crash`, `timeout`,
+    /// `protocol` or `illegal-move`, or the operation the harness failed in.
     pub kind: String,
-    /// `setup` when neither side made a search — the engine failed while it
-    /// was started, configured or readied — and `play` otherwise.
+    /// `setup` when neither side made a search (an engine failed while it was
+    /// started, configured or readied), otherwise `play`.
     pub phase: &'static str,
-    /// The faulted engine's result: `loss`, `draw` or `win` when the game was
-    /// scored, `not scored` when it was not.
+    /// The faulted engine's result: `loss`, `draw`, `win`, or `not scored`.
     pub scored_as: &'static str,
     pub games: u32,
 }
@@ -252,8 +242,7 @@ pub fn faults(records: &[GameRecord], participants: &Participants) -> FaultRepor
     }
 }
 
-/// What a tournament needs to be rated again: its plan, anchor and pinned
-/// ratings, as its resolved configuration keeps them.
+/// What rating a tournament again needs, from its resolved configuration.
 #[derive(Debug, Clone)]
 pub struct TournamentInputs {
     pub plan: TournamentPlan,
@@ -262,8 +251,7 @@ pub struct TournamentInputs {
 }
 
 impl TournamentInputs {
-    /// The inputs of the tournament in `root`; `None` when the directory is
-    /// not a tournament's.
+    /// `None` when `root` is not a tournament's run directory.
     pub fn read(root: &Path) -> Option<Result<Self, String>> {
         let config: Value =
             serde_json::from_slice(&fs::read(root.join("resolved-config.json")).ok()?).ok()?;
@@ -300,8 +288,8 @@ impl TournamentInputs {
         )
     }
 
-    /// The engines whose side a pair is reported from: a gauntlet's seeds,
-    /// or every engine of a round robin.
+    /// The engines pairs are reported from: a gauntlet's seeds, every engine of
+    /// a round robin.
     #[must_use]
     pub fn subjects(&self) -> Vec<String> {
         let names = self.participants();
@@ -329,15 +317,14 @@ pub struct PairReport {
     /// W/D/L, score and the trinomial Elo with its 95% interval.
     #[serde(flatten)]
     pub result: ScoreElo,
-    /// Encounters played as two games of one opening with the colours
-    /// reversed, and the games outside them.
+    /// Colour-reversed pairs on one opening, and the games in no such pair.
     pub colour_pairs: u32,
     pub unpaired_games: u32,
-    /// The colour pairs' pentanomial vector, absent without one.
+    /// Pentanomial counts of the colour pairs, absent without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pentanomial: Option<[u32; 5]>,
-    /// Its logistic Elo and 95% interval, absent when the sample is too small
-    /// or degenerate to give one.
+    /// Logistic Elo of those counts with its 95% interval; absent when the
+    /// sample is too small or degenerate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pentanomial_elo: Option<EloInterval>,
     /// Scored games that ended on a fault.
@@ -347,33 +334,28 @@ pub struct PairReport {
     pub excluding_faults: Option<ScoreElo>,
 }
 
-/// A tournament's standings and pairs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TournamentAnalysis {
     /// `gauntlet` or `round-robin`.
     pub format: &'static str,
-    /// The engines whose side the pairs are reported from: a gauntlet's
-    /// seeds, every engine in a round robin.
+    /// The engines pairs are reported from; see [`TournamentInputs::subjects`].
     pub subjects: Vec<String>,
-    /// Every participant, rated by the tournament's own joint recompute on
-    /// the counted games; a pinned rating is marked fixed and has no
-    /// interval.
+    /// Every participant, from one joint rating of the counted games. A pinned
+    /// rating is marked fixed and has no interval.
     pub standings: Vec<TournamentStanding>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub standings_unavailable: Option<String>,
     /// A gauntlet's pairs from each seed's side; a round robin's from both
-    /// sides, the full matrix.
+    /// sides.
     pub pairs: Vec<PairReport>,
-    /// Colour pairs and unpaired games over the tournament, each pair of
-    /// engines counted once.
+    /// Totals over the tournament, with each pair of engines counted once.
     pub colour_pairs: u32,
     pub unpaired_games: u32,
-    /// Pairs of participants with a counted game between them. With more
-    /// than one, the games are against several opponents.
+    /// Pairs of participants with a counted game. Above one, the games are
+    /// against several opponents, so no pooled Elo is a rating.
     pub pairs_played: u32,
 }
 
-/// The participant a journal key names.
 fn participant_id(key: &str) -> Option<ParticipantId> {
     serde_json::from_value(Value::String(key.to_owned())).ok()
 }
@@ -481,7 +463,6 @@ pub fn tournament_analysis(
     }
 }
 
-/// `engine`'s outcome in `record`.
 fn outcome_for(record: &GameRecord, engine: &str) -> PairGameResult {
     let white = PairGameResult::for_white(record.result);
     if record.white.eq_ignore_ascii_case(engine) {
@@ -525,8 +506,8 @@ fn pair_report(
             .filter(|record| record.fault.is_none())
             .map(|record| outcome_for(record, engine)))
     });
-    // A colour pair is two consecutive assignments of one encounter, the
-    // odd one first, on one opening.
+    // A colour pair is two consecutive games of one encounter, the odd one
+    // first, on one opening.
     let mut units = BTreeMap::<(u32, u32), Vec<&GameRecord>>::new();
     for record in &scored {
         units
@@ -569,7 +550,6 @@ fn pair_report(
     }
 }
 
-/// What a run directory's games say beyond its statistics.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DirectoryAnalysis {
     pub terminations: TerminationReport,
@@ -578,9 +558,8 @@ pub struct DirectoryAnalysis {
     pub tournament: Option<TournamentAnalysis>,
 }
 
-/// The analysis of the run in `root` from its journal: a tournament's by its
-/// resolved configuration, a two-engine run's under `names`. `None` when the
-/// directory has no journal.
+/// Analyse the run in `root` from its journal; `names` are the engines of a
+/// two-engine run. `None` when there is no journal.
 pub fn analyse_directory(
     root: &Path,
     names: Option<[&str; 2]>,
@@ -638,8 +617,8 @@ mod tests {
         Participants::two_engines(["Alpha", "Beta"])
     }
 
-    /// Terminations count the counted games only; each engine's decisive
-    /// games are a win for one and a loss for the other.
+    /// Only counted games appear, and a decisive one is a win for one engine
+    /// and a loss for the other.
     #[test]
     fn terminations_are_counted_overall_and_for_each_engine() {
         let mut stalemate = played(2, "b", Draw);
@@ -656,9 +635,8 @@ mod tests {
         assert_eq!(report.by_engine[1].draws.get("Stalemate"), Some(&1));
     }
 
-    /// A crash before either side searched is a setup fault, and the game
-    /// scored as the crashed engine's loss says so; a time loss is counted
-    /// for the engine that lost it.
+    /// A crash before either side searched is a setup fault, and a time loss
+    /// counts for the engine that lost it.
     #[test]
     fn faults_say_when_they_happened_and_how_they_were_scored() {
         let mut setup_crash = record(1);
@@ -715,8 +693,8 @@ mod tests {
         );
     }
 
-    /// One encounter of four games is two colour pairs; a fault-scored game
-    /// is counted, and set aside in the figure without faults.
+    /// One encounter of four games is two colour pairs. A fault-scored game
+    /// counts, but not in the figure without faults.
     #[test]
     fn a_pair_reports_its_trinomial_elo_its_pentanomial_and_its_result_without_faults() {
         let game = |number: u32, white: &str, result: GameResult| GameRecord {

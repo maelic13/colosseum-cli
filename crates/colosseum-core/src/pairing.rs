@@ -1,18 +1,11 @@
-//! Pairing / schedule generation.
-//!
-//! Round-robin uses the classic **circle method**: with `n` engines (a bye is added
-//! when `n` is odd), each of the `n-1` (or `n`) rounds is a near-perfect matching in
-//! which every engine plays at most once. Each encounter then expands to
-//! `games_per_pair` games with alternating colors, and the whole schedule repeats
-//! `cycles` times.
+//! Schedules. A round-robin uses the circle method: `n` engines, plus a bye
+//! when `n` is odd, meet in rounds where each plays at most once. An encounter
+//! is `games_per_pair` games with alternating colours.
 
 use crate::{game::Pairing, ids::EngineId};
 
-/// Generate round-robin pairings: every engine meets every other, `games_per_pair`
-/// games per encounter (colors alternating), repeated `cycles` times.
-///
-/// Returns an empty schedule if there are fewer than two engines, or if `cycles` or
-/// `games_per_pair` is zero.
+/// Round-robin schedule, repeated `cycles` times with new round numbers. Empty
+/// for fewer than two engines or a zero count.
 #[must_use]
 pub fn round_robin(engines: &[EngineId], cycles: u32, games_per_pair: u32) -> Vec<Pairing> {
     if engines.len() < 2 || cycles == 0 || games_per_pair == 0 {
@@ -28,7 +21,6 @@ pub fn round_robin(engines: &[EngineId], cycles: u32, games_per_pair: u32) -> Ve
             round_no += 1;
             for &(a, b) in round_pairs {
                 for game in 0..games_per_pair {
-                    // Alternate colors per game so each pair plays both colors evenly.
                     let (white_idx, black_idx) = if game % 2 == 0 { (a, b) } else { (b, a) };
                     pairings.push(Pairing {
                         white: engines[white_idx],
@@ -43,12 +35,9 @@ pub fn round_robin(engines: &[EngineId], cycles: u32, games_per_pair: u32) -> Ve
     pairings
 }
 
-/// Generate gauntlet pairings: each of the first `seeds` engines plays every engine
-/// that is *not* a seed, `games_per_pair` games per encounter (colors alternating),
-/// repeated `cycles` times. Each cycle is one round.
-///
-/// Returns an empty schedule if there are fewer than two engines, if `seeds` is zero
-/// or leaves no opponents (`seeds >= n`), or if `cycles`/`games_per_pair` is zero.
+/// Gauntlet schedule: each of the first `seeds` engines meets every engine that
+/// is not a seed, and each cycle is one round. Empty for a zero count or when
+/// no opponent is left.
 #[must_use]
 pub fn gauntlet(
     engines: &[EngineId],
@@ -68,7 +57,6 @@ pub fn gauntlet(
         for seed in 0..seeds {
             for opponent in seeds..n {
                 for game in 0..games_per_pair {
-                    // Alternate colors per game so each pairing is color-balanced.
                     let (white_idx, black_idx) = if game % 2 == 0 {
                         (seed, opponent)
                     } else {
@@ -87,9 +75,8 @@ pub fn gauntlet(
     pairings
 }
 
-/// Circle-method rounds for `n` players, as index pairs. A bye is inserted for odd
-/// `n` and any pairing involving it is dropped. Each returned inner `Vec` is one
-/// round in which every (real) player appears at most once.
+/// Circle-method rounds for `n` players, as index pairs. A pairing with the bye
+/// is dropped.
 fn circle_rounds(n: usize) -> Vec<Vec<(usize, usize)>> {
     if n < 2 {
         return Vec::new();
@@ -115,7 +102,7 @@ fn circle_rounds(n: usize) -> Vec<Vec<(usize, usize)>> {
         }
         rounds.push(pairs);
 
-        // Rotate everything except the fixed first element one step clockwise.
+        // Rotate all but the first one step.
         let last = arrangement[m - 1];
         for i in (2..m).rev() {
             arrangement[i] = arrangement[i - 1];
@@ -135,7 +122,6 @@ mod tests {
         (0..n).map(|_| EngineId::new()).collect()
     }
 
-    /// Map each engine id back to its index for assertions.
     fn index_of(engines: &[EngineId]) -> HashMap<EngineId, usize> {
         engines.iter().enumerate().map(|(i, e)| (*e, i)).collect()
     }
@@ -161,7 +147,6 @@ mod tests {
             let expected_total = (n * (n - 1) / 2) * games_per_pair as usize * cycles as usize;
             assert_eq!(schedule.len(), expected_total, "n={n}");
 
-            // Every unordered pair appears exactly games_per_pair*cycles times.
             let mut pair_counts: HashMap<(usize, usize), u32> = HashMap::new();
             for p in &schedule {
                 let (w, b) = (idx[&p.white], idx[&p.black]);
@@ -181,7 +166,7 @@ mod tests {
         let idx = index_of(&engines);
         let schedule = round_robin(&engines, 1, 2);
 
-        // For each unordered pair, each engine should be White exactly once.
+        // Each engine of a pair is White once.
         let mut white_counts: HashMap<(usize, usize), [u32; 2]> = HashMap::new();
         for p in &schedule {
             let (w, b) = (idx[&p.white], idx[&p.black]);
@@ -210,20 +195,19 @@ mod tests {
 
     #[test]
     fn gauntlet_seed_plays_every_opponent_only() {
-        // 1 seed vs 3 opponents, 2 games each, 1 cycle => 3 * 2 = 6 games.
+        // 3 opponents * 2 games.
         let engines = ids(4);
         let idx = index_of(&engines);
         let schedule = gauntlet(&engines, 1, 1, 2);
         assert_eq!(schedule.len(), 6);
 
-        // The seed (index 0) is in every game; opponents (1..4) never face each other.
         for p in &schedule {
             let (w, b) = (idx[&p.white], idx[&p.black]);
             assert!(w == 0 || b == 0, "every gauntlet game involves the seed");
             assert!(w != b);
         }
 
-        // Each opponent meets the seed exactly twice (once each color).
+        // Each opponent meets the seed once with each colour.
         let mut counts: HashMap<usize, [u32; 2]> = HashMap::new();
         for p in &schedule {
             let (w, b) = (idx[&p.white], idx[&p.black]);
@@ -243,14 +227,13 @@ mod tests {
 
     #[test]
     fn gauntlet_multiple_seeds_and_cycles() {
-        // 2 seeds vs 2 opponents, 1 game each, 2 cycles.
-        // Per cycle: 2 seeds * 2 opponents * 1 game = 4. Two cycles => 8.
+        // 2 seeds * 2 opponents * 1 game * 2 cycles.
         let engines = ids(4);
         let idx = index_of(&engines);
         let schedule = gauntlet(&engines, 2, 2, 1);
         assert_eq!(schedule.len(), 8);
 
-        // Seeds (0,1) never play each other; opponents (2,3) never play each other.
+        // Seeds (0, 1) never meet, nor do opponents (2, 3).
         for p in &schedule {
             let (w, b) = (idx[&p.white], idx[&p.black]);
             let both_seeds = w < 2 && b < 2;
@@ -275,7 +258,7 @@ mod tests {
             entry.push(idx[&p.white]);
             entry.push(idx[&p.black]);
         }
-        // 4 engines -> 3 rounds, each round 2 games, each engine appears once.
+        // Four engines: three rounds of two games.
         assert_eq!(per_round.len(), 3);
         for (_round, mut players) in per_round {
             players.sort_unstable();

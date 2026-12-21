@@ -1,6 +1,5 @@
 //! Lowercase hexadecimal: the form of every hash the CLI writes.
 
-/// Bytes as lowercase hexadecimal, two digits each.
 pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut output = String::with_capacity(bytes.len() * 2);

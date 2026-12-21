@@ -1,4 +1,5 @@
-//! The `calibrate` command: identical-binary symmetry on this machine.
+//! The `calibrate` command: a match between two copies of one binary, which
+//! should measure zero Elo.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -199,8 +200,7 @@ pub(crate) async fn run_calibration(
         &completed_games,
     ));
     let progress = match_runner::MatchProgress::default();
-    // Progress counts the games in complete pairs: the sample the interval
-    // is computed over.
+    // Progress counts the games in complete pairs, the interval's sample.
     let resumed_games = PairedProgress::from_games(&completed_games).paired_games();
     let games_planned = u64::from(prepared.design.games / 2) * 2;
     let resume = ResumeFacts::of(
@@ -303,8 +303,8 @@ pub(crate) async fn run_calibration(
             return ExitCode::from(3);
         }
         match_runner::MatchStatus::Invalid => (CalibrationStatus::Invalid, None, None, 5),
-        // A calibration measures a fixed sample; stopping short of it has no
-        // interval to classify, so it reports the stop rather than a verdict.
+        // The interval needs the whole fixed sample, so a stopped calibration
+        // has none.
         match_runner::MatchStatus::Cancelled => (
             CalibrationStatus::Inconclusive,
             None,
@@ -472,15 +472,9 @@ pub(crate) fn prepare_calibration(
     })
 }
 
-/// What a calibration tells the operator.
-///
-/// A calibration is a fixed paired sample, so it reports the same paired
-/// evidence an SPRT does; what it does not have is a sequential boundary, so
-/// there is no LLR and nothing to extrapolate towards one.
-///
-/// `sample` is the paired sample committed so far, as
-/// [`DurableMatchOutput::sample`] reports it; the block counts the games in
-/// its complete pairs against `games_planned`.
+/// The calibration's progress block: paired statistics without an LLR, since a
+/// fixed sample has no sequential boundary. It counts the games in complete
+/// pairs against `games_planned`.
 pub(crate) fn calibration_progress_block(
     sample: &PairedProgress,
     schedule: &ProgressSchedule,
@@ -611,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_calibration_block_reports_its_paired_sample() {
-        // Identical engines draw every game: a zero-variance sample.
+        // All draws: a zero-variance sample.
         let mut sample = PairedProgress::default();
         for _ in 0..4 {
             sample
@@ -641,11 +635,10 @@ mod tests {
         }
         assert!(text.contains("[0, 0, 4, 0, 0]"), "{text}");
         assert!(text.contains("time remaining  0s"), "{text}");
-        // Counted and timed in games, as every match-playing command is.
+        // The unit is games, not pairs.
         assert!(text.contains(" games/hour"), "{text}");
         assert!(!text.contains("pair"), "{text}");
-        // A degenerate sample has no estimate in either model, and the block
-        // says so for both rather than dropping a line a reader looks for.
+        // A zero-variance sample has no estimate in either Elo model.
         assert_eq!(text.matches("unavailable:").count(), 2, "{text}");
         assert!(text.contains("nElo"), "{text}");
     }

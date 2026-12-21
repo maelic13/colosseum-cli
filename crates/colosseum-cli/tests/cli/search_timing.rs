@@ -1,17 +1,8 @@
-//! The round-trip instrument names the phase a search's time went to.
-//!
-//! A fixture engine is told to spend a known delay in each engine-side phase —
-//! before its first `info`, between its `info` lines, and between its last
-//! `info` and its `bestmove` — and to report a known search time. The harness
-//! side is exercised by blocking the game task while the `bestmove` is on its
-//! way. Each delay must land in its own phase, in the session's stamps, the
-//! journal's per-side maxima, the PGN's `h=` and the forfeit forensic.
-//!
-//! Only lower bounds are asserted on measured time, and the exact ones on time
-//! since the `go`: a busy host can add to that, never take from it. A single
-//! phase it can shorten, by stamping the line that starts it late, which moves
-//! the difference to the phase before. The phase arithmetic itself is
-//! unit-tested in `colosseum-uci` with synthetic stamps.
+//! Search round trip: the fixture delays each engine-side phase by a known time
+//! and reports a known search time, and a blocked game task delays the harness
+//! side. Each delay must show in its own phase in the session's stamps, the
+//! journal, the PGN's `h=` and the forfeit forensic. A busy host only adds to
+//! the time since `go`, so measured times have lower bounds only.
 
 use std::path::Path;
 use std::time::Duration;
@@ -41,10 +32,10 @@ fn ms(value: u64) -> Duration {
     Duration::from_millis(value)
 }
 
-/// Each phase holds its injected delay: the phases up to and including it,
-/// which run from the `go`, hold every delay so far, give or take the timer's
-/// granularity, and it holds at least half of its own, so no delay sits in
-/// another phase.
+/// Each delay is in its own phase. The time from `go` to a phase's end covers
+/// all delays so far, less the timer's granularity. The phase alone needs only
+/// half its delay: a late stamp of the line that starts it moves time to the
+/// phase before.
 fn assert_injected(go_write: Duration, phases: [(&str, Duration, u64); 3]) {
     let mut since_go = go_write;
     let mut injected_so_far = 0;
@@ -64,12 +55,10 @@ fn assert_injected(go_write: Duration, phases: [(&str, Duration, u64); 3]) {
 
 #[test]
 fn each_injected_delay_lands_in_its_own_phase() {
-    // How long the game task is kept from reading once the last `info` has
-    // been handed to it.
+    // How long the game task is blocked after the last `info`.
     const HARNESS_BLOCK_MS: u64 = 100;
-    // One thread, so blocking it inside the `info` callback delays the game
-    // task exactly as a busy runtime would, while the reader thread keeps
-    // stamping each line as it arrives.
+    // One thread: blocking the `info` callback delays the game task as a busy
+    // runtime would, while the reader thread still stamps each line.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -118,9 +107,8 @@ fn each_injected_delay_lands_in_its_own_phase() {
                 ("last info to bestmove", tail, AFTER_INFO_MS),
             ],
         );
-        // The game task took nothing off the channel for the block after the
-        // last info, so the block is behind that info's stamp: in the tail if
-        // the answer came late, and otherwise after the answer, where it is
+        // The block began after the last info's stamp: it falls into the tail
+        // until the answer arrives, and then into the consume delay, which is
         // not charged.
         let consumed = timing.phase(RoundTripPhase::BestmoveToConsumed).unwrap();
         assert!(
@@ -130,8 +118,8 @@ fn each_injected_delay_lands_in_its_own_phase() {
         assert_eq!(Some(output.elapsed), timing.charged());
         assert!(output.elapsed <= timing.since_go(timing.consumed.unwrap()));
 
-        // The engine's own account is the time on its last info line; the
-        // overhead is everything charged beyond it.
+        // The engine's own time is that of its last `info`. Overhead is the
+        // charged time beyond it.
         assert_eq!(timing.engine_time_ms, Some(REPORTED_MS));
         let overhead = timing.overhead_ns().unwrap();
         assert_eq!(
@@ -171,8 +159,8 @@ fn a_ponderhit_search_has_no_overhead_against_a_clock_started_at_go_ponder() {
         let timing = engine
             .take_search_timing()
             .expect("the ponderhit was timed");
-        // The engine's clock started at `go ponder`, the charge at
-        // `ponderhit`: there is no overhead to speak of, and none is claimed.
+        // The engine's clock started at `go ponder` and the charge at
+        // `ponderhit`, so the two give no overhead.
         assert!(timing.earlier_origin);
         assert!(timing.charged().is_some());
         assert_eq!(timing.overhead_ns(), None);
@@ -180,7 +168,7 @@ fn a_ponderhit_search_has_no_overhead_against_a_clock_started_at_go_ponder() {
     });
 }
 
-/// One game: engine A, with `a_arguments`, plays white.
+/// One game with engine A as White.
 fn run_game(run: &Path, a_arguments: &[String], extra: &[&str]) -> std::process::Output {
     let mut command = crate::cli_command();
     command
@@ -207,7 +195,6 @@ fn run_game(run: &Path, a_arguments: &[String], extra: &[&str]) -> std::process:
     command.output().unwrap()
 }
 
-/// The one game of the run.
 fn journalled_game(run: &Path) -> Value {
     let journal = std::fs::read_to_string(run.join("games.jsonl")).unwrap();
     let mut games = journal
@@ -242,10 +229,9 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
             "20",
             "--b-movetime-ms",
             "1000",
-            // End inside the fixture's scripted moves: its closing illegal
-            // move is timed into the journal's maxima but never annotated in
-            // the PGN, so when it was the slowest search the two could not
-            // agree.
+            // Stay inside the fixture's scripted moves: its final illegal move
+            // would be timed in the journal but not annotated in the PGN, and
+            // the two maxima could differ.
             "--max-moves",
             "2",
         ],
@@ -259,8 +245,7 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
     let game = journalled_game(&run);
     let a = &game["clock"]["white_round_trip"];
     assert!(a["searches"].as_u64().unwrap() > 0, "{game}");
-    // Maxima over the side's searches: their sum is at least any one
-    // search's.
+    // Maxima over the side's searches: their sum is at least any one search's.
     assert_injected(
         millis(&a["go_write_ns"]),
         [
@@ -281,7 +266,7 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
             ),
         ],
     );
-    // Engine B was not delayed, and is journalled on its own side.
+    // Engine B has no delays and figures of its own.
     let b = &game["clock"]["black_round_trip"];
     assert!(b["searches"].as_u64().unwrap() > 0, "{game}");
     for phase in [
@@ -292,9 +277,8 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
         assert!(b[phase].is_u64(), "{phase}: {game}");
     }
 
-    // Every searched move carries h= beside t=, and h is the charged time
-    // minus the 35 ms engine A reported: `t` is truncated to the millisecond
-    // and `h` rounded to the nearest, so the two agree to within one.
+    // `h` is the charged time less the 35 ms engine A reported. `t` is
+    // truncated to the millisecond and `h` rounded, so they agree to 1 ms.
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     assert!(pgn.contains("[WhiteTimeMarginMs \""), "{pgn}");
     let comments = pgn
@@ -308,7 +292,7 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
             .find_map(|field| field.strip_prefix(key))
             .map(|value| value.trim_end_matches("ms").parse::<i64>().unwrap())
     };
-    // Engine A is white: its moves are the even-numbered comments.
+    // Engine A is White: its moves are the even-numbered comments.
     let a_overheads = comments
         .iter()
         .step_by(2)
@@ -321,8 +305,8 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
         .collect::<Vec<_>>();
     assert!(!a_overheads.is_empty(), "no move by engine A:\n{pgn}");
 
-    // One rounding: the game's largest h= for engine A is its journal
-    // maximum in nanoseconds, to the nearest millisecond.
+    // The game's largest `h=` is the journal maximum, rounded to the nearest
+    // millisecond.
     let nanos = a["overhead_ns"].as_i64().unwrap();
     assert_eq!(
         a_overheads.iter().max().copied(),
@@ -336,11 +320,10 @@ fn a_forfeit_forensic_prints_the_last_searches_and_when_the_late_answer_came() {
     const LATE_MS: u64 = 800;
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
-    // Engine A reports at once and answers 800 ms later, far past its 300 ms
-    // move and 20 ms margin, and well inside the second the harness waits to
-    // learn when a late answer came: its first search forfeits. Just before
-    // the late answer it writes a line longer than the protocol allows; that
-    // fails one read, and the wait for the answer goes on past it.
+    // Engine A reports at once and answers after 800 ms: past its 300 ms move
+    // and 20 ms margin, within the second the harness waits for a late answer.
+    // An over-long line just before the answer fails one read and does not end
+    // the wait.
     let mut arguments = phase_arguments(0, 0, LATE_MS);
     arguments.push("--overlong-before-bestmove".into());
     let output = run_game(
@@ -364,8 +347,7 @@ fn a_forfeit_forensic_prints_the_last_searches_and_when_the_late_answer_came() {
     let forfeit = journalled_game(&run);
     assert_eq!(forfeit["termination"], "TimeForfeit", "{forfeit}");
     assert_eq!(forfeit["fault"]["side"], "white", "A did not forfeit");
-    // The late answer was waited for and timed: the search that forfeited
-    // counts, and its tail phase holds the late answer.
+    // The forfeited search is timed too, with the late answer in its tail.
     let a = &forfeit["clock"]["white_round_trip"];
     assert_injected(
         millis(&a["go_write_ns"]),
@@ -389,8 +371,7 @@ fn a_forfeit_forensic_prints_the_last_searches_and_when_the_late_answer_came() {
     ] {
         assert!(forensic.contains(column), "missing {column}:\n{forensic}");
     }
-    // The forfeited search's bestmove is marked as having come after the
-    // deadline, 800 ms after the go.
+    // `!` marks a bestmove that came after the deadline.
     let late = forensic
         .lines()
         .find(|line| line.contains('!') && !line.starts_with('('))
@@ -403,8 +384,8 @@ fn a_forfeit_forensic_prints_the_last_searches_and_when_the_late_answer_came() {
         .unwrap();
     assert!(arrived >= (LATE_MS - 2) as f64, "{late}");
 
-    // The forfeited search played no move, but its overhead is in the PGN,
-    // on the side that forfeited.
+    // The forfeited search played no move, so its overhead is in a `forfeit`
+    // comment.
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     let forfeit_comment = pgn
         .split('{')

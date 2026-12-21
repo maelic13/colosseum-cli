@@ -1,12 +1,8 @@
-//! Both engines of a game are prepared at once; a setup failure still belongs
-//! to the side that failed.
-//!
-//! Engine B fails its handshake (an over-long protocol line) while engine A
-//! prepares normally. B is Black in game 1 and White in game 2, so the fault
-//! must name Black, then White, and each game's forensic must be B's.
+//! Both engines of a game are set up at once, and a setup failure belongs to
+//! the side that failed. Engine B's handshake sends an over-long line; B is
+//! Black in game 1 and White in game 2.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -15,7 +11,7 @@ fn a_setup_failure_is_attributed_to_its_own_side_when_both_prepare_at_once() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
     let engine = Path::new(env!("CARGO_BIN_EXE_colosseum-cli"));
-    let output = Command::new(engine)
+    let output = crate::cli_command()
         .args(["--json", "match", "--games", "2"])
         .arg(engine)
         .arg(engine)

@@ -1,6 +1,5 @@
-//! Where two resolved configurations differ, each field named by its JSON
-//! Pointer, so a refused resume can say what changed rather than only that
-//! two hashes disagree.
+//! The differences between two resolved configurations, each named by its JSON
+//! Pointer, so a refused resume can say what changed.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -11,13 +10,12 @@ pub const LISTED_DIFFERENCES: usize = 20;
 /// A value longer than this, written as JSON, is summarised instead of shown.
 const SHOWN_VALUE_CHARS: usize = 120;
 
-/// One field whose stored and requested values differ.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ConfigDifference {
-    /// The field's RFC 6901 JSON Pointer in the resolved configuration.
+    /// RFC 6901 JSON Pointer in the resolved configuration.
     pub pointer: String,
-    /// The stored run's value; absent when the stored run has no such field.
-    /// A long value is replaced by a summary such as `<array of 200 items>`.
+    /// The stored value; absent when the stored run has no such field. A long
+    /// value is a summary such as `<array of 200 items>`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stored: Option<Value>,
     /// This invocation's value; absent when it has no such field.
@@ -25,9 +23,8 @@ pub struct ConfigDifference {
     pub requested: Option<Value>,
 }
 
-/// The differing fields, in pointer order. Objects are compared field by
-/// field and arrays of equal length item by item; an array whose length
-/// changed is one difference.
+/// The differing fields, in pointer order. Arrays are compared item by item,
+/// but one whose length changed is a single difference.
 #[must_use]
 pub fn differences(stored: &Value, requested: &Value) -> Vec<ConfigDifference> {
     let mut found = Vec::new();
@@ -84,7 +81,7 @@ fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// A value as a refusal shows it: itself when short, otherwise a summary.
+/// The value itself when short, otherwise a summary.
 fn shown(value: &Value) -> Value {
     let text = serde_json::to_string(value).expect("a JSON value serializes");
     if text.chars().count() <= SHOWN_VALUE_CHARS {
@@ -104,9 +101,8 @@ fn shown(value: &Value) -> Value {
     })
 }
 
-/// The differences as one clause of a sentence: the first
-/// [`LISTED_DIFFERENCES`], each with its stored and requested value, and how
-/// many more there are.
+/// The first [`LISTED_DIFFERENCES`] differences as one clause of a sentence,
+/// and how many more there are.
 #[must_use]
 pub fn describe(differences: &[ConfigDifference]) -> String {
     let value = |value: &Option<Value>| {

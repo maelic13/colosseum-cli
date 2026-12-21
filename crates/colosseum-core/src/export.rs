@@ -1,24 +1,17 @@
-//! Tabular export of tournament results as RFC-4180 CSV.
-//!
-//! Pure string builders with no I/O, so they are trivially testable. A
-//! tournament fills in [`ExportRow`]s (already joined with engine names and
-//! ratings) and its run directory keeps the result.
+//! Tournament results as RFC 4180 CSV.
 
 use crate::ids::EngineId;
 use crate::standings::Standings;
 
-/// A fully-resolved standings row.
 #[derive(Debug, Clone)]
 pub struct ExportRow {
     pub rank: usize,
     pub name: String,
     pub version: String,
     pub elo: f64,
-    /// `None` when the tournament does not update this engine's rating
-    /// (exports as an empty field).
+    /// `None`, an empty field, when the rating is pinned.
     pub elo_delta: Option<f64>,
-    /// The rating is a supplied input pinned for this tournament rather than
-    /// an estimate produced by it.
+    /// The rating was given and held fixed, not estimated.
     pub fixed: bool,
     pub points: f64,
     pub games: u32,
@@ -28,7 +21,7 @@ pub struct ExportRow {
     pub nps: Option<u64>,
 }
 
-/// Quote a CSV field if it contains a comma, quote, CR, or LF (RFC 4180).
+/// Quote a field that holds a comma, a quote or a line break (RFC 4180).
 fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
@@ -37,7 +30,7 @@ fn csv_field(s: &str) -> String {
     }
 }
 
-/// Join already-escaped-or-plain fields into one CSV line (CRLF-terminated).
+/// One CRLF-terminated line; the fields are already quoted.
 fn csv_line<I: IntoIterator<Item = String>>(fields: I) -> String {
     let mut line = String::new();
     for (i, f) in fields.into_iter().enumerate() {
@@ -50,7 +43,6 @@ fn csv_line<I: IntoIterator<Item = String>>(fields: I) -> String {
     line
 }
 
-/// Final standings as CSV: one row per engine, ordered as given.
 #[must_use]
 pub fn standings_csv(rows: &[ExportRow]) -> String {
     let mut out = csv_line(
@@ -68,8 +60,8 @@ pub fn standings_csv(rows: &[ExportRow]) -> String {
             csv_field(&r.version),
             format!("{:.1}", r.elo),
             r.elo_delta.map_or(String::new(), |d| format!("{d:+.1}")),
-            // A pinned rating is an input, not an estimate; saying so in the
-            // export keeps a reader from averaging it with the measured ones.
+            // A pinned rating is an input; marking it keeps a reader from
+            // averaging it with the measured ones.
             if r.fixed { "yes" } else { "no" }.to_string(),
             format!("{:.1}", r.points),
             r.games.to_string(),
@@ -82,12 +74,10 @@ pub fn standings_csv(rows: &[ExportRow]) -> String {
     out
 }
 
-/// Head-to-head crosstable as CSV. `order` lists the participants (id + display
-/// name) row/column order; each cell is `wins-draws-losses` from the row
-/// engine's perspective, blank on the diagonal.
+/// Crosstable with `order` as both its rows and its columns. A cell is the row
+/// engine's `wins-draws-losses`, blank on the diagonal.
 #[must_use]
 pub fn crosstable_csv(order: &[(EngineId, String)], standings: &Standings) -> String {
-    // Header: empty corner, then each opponent's name.
     let mut header = vec![String::new()];
     header.extend(order.iter().map(|(_, name)| csv_field(name)));
     let mut out = csv_line(header);

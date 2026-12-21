@@ -1,18 +1,14 @@
-//! One clean-stop case per durable command.
-//!
-//! A clean stop takes the same cancellation path a console interrupt takes;
-//! only the trigger differs, so these cases exercise the interrupt behaviour
-//! without needing a signal a test can portably deliver to one child process.
-//! What each case asserts is the contract: stop launching new units, write the
-//! checkpoint, record the run `cancelled`, exit with the documented code, and
-//! resume to statistics identical to an uninterrupted run.
+//! Clean stop, one case per durable command: it launches no new unit, writes a
+//! checkpoint, records `cancelled`, exits with its code and resumes to the same
+//! statistics as an uninterrupted run. `--__stop-after-units` takes the path of
+//! a console interrupt, which a test cannot send portably to one child.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 
-/// The documented exit status of a run that stopped cleanly on request.
+/// Exit status of a run stopped cleanly on request.
 const CANCELLED: i32 = 6;
 
 fn cli() -> Command {
@@ -25,8 +21,8 @@ fn engine() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-cli"))
 }
 
-/// A small ordinary UCI executable with a `Hash` option, for a tune whose
-/// games are synthetic and whose engine is only probed and hashed.
+/// An engine with a `Hash` option. A tune with synthetic games only probes and
+/// hashes it.
 fn probed_engine() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
@@ -214,7 +210,7 @@ fn an_sprt_stops_cleanly_without_claiming_a_verdict_and_resumes() {
         .unwrap();
     assert_eq!(stopped.status.code(), Some(CANCELLED));
     let stopped = json(stopped);
-    // A stop is not an inconclusive verdict: no boundary and no cap was reached.
+    // Cancelled, since neither a boundary nor the cap was reached.
     assert_eq!(stopped["report"]["status"], "cancelled");
     assert_eq!(stopped["report"]["schedule"]["cancelled"], true);
     assert_eq!(record(&run)["status"], "cancelled");
@@ -286,16 +282,14 @@ fn a_calibration_stops_cleanly_rather_than_classifying_a_short_sample() {
     assert_eq!(record(&run)["status"], "cancelled");
 }
 
-/// Stop a three-engine tournament of `format` after two games, resume it, and
-/// compare it with the same tournament played straight through.
-fn assert_tournament_stops_and_resumes(format: &[&str]) {
+#[test]
+fn a_tournament_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
     let root = tempfile::tempdir().unwrap();
 
     let arguments = |directory: &Path| {
         let mut command = cli();
         command
             .args(["tournament", "run"])
-            .args(format)
             .arg("--engine")
             .arg(engine())
             .arg("--engine")
@@ -345,9 +339,8 @@ fn assert_tournament_stops_and_resumes(format: &[&str]) {
         resumed["report"]["plan"]["schedule"], expected["report"]["plan"]["schedule"],
         "the resumed run planned a different schedule"
     );
-    // `AvgNps` is a measured speed, not a result: two runs of the same games
-    // search at different speeds, and a stub whose moves all take under a
-    // millisecond has none to report.
+    // `AvgNps` is measured, so it differs between runs, and it is absent when
+    // every move took under a millisecond.
     let without_speeds = |results: &Value| {
         let mut results = results.clone();
         let csv = results["standings_csv"].as_str().unwrap().to_owned();
@@ -374,18 +367,6 @@ fn assert_tournament_stops_and_resumes(format: &[&str]) {
             .any(|anomaly| anomaly["code"] == "run-resumed"),
         "the resume is not on the record: {record}"
     );
-}
-
-#[test]
-fn a_tournament_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
-    assert_tournament_stops_and_resumes(&[]);
-}
-
-/// Two seeds against one opponent: a multi-seed gauntlet resumes onto the
-/// schedule and standings it would have reached uninterrupted.
-#[test]
-fn a_gauntlet_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
-    assert_tournament_stops_and_resumes(&["--format", "gauntlet", "--seeds", "2"]);
 }
 
 #[test]
@@ -419,8 +400,6 @@ fn a_position_suite_stops_cleanly_and_resumes_without_repeating_a_position() {
         .args(["--__stop-after-units", "2"])
         .output()
         .unwrap();
-    // Every driver that writes `cancelled` exits with the same code, so a
-    // script does not have to know which command it interrupted.
     assert_eq!(
         stopped.status.code(),
         Some(CANCELLED),
@@ -479,8 +458,7 @@ fn an_spsa_tune_stops_cleanly_between_iterations_and_resumes_the_schedule() {
                 "2",
                 "--seed",
                 "7",
-                // Instant in-process games: the stop and the resumed schedule
-                // are the driver's, not the engines'.
+                // Synthetic in-process games: only the driver is tested.
                 "--__synthetic-games",
                 "--dir",
             ])
@@ -522,8 +500,7 @@ fn an_spsa_tune_stops_cleanly_between_iterations_and_resumes_the_schedule() {
     );
 }
 
-/// A tune stopped before it has values to give — no iteration committed, or
-/// its final window not reached — is cancelled like any other stopped tune.
+/// Stopped with no iteration committed, or before its final window.
 #[test]
 fn a_tune_stopped_before_it_has_values_is_cancelled_without_a_tuned_result() {
     let root = tempfile::tempdir().unwrap();
@@ -578,9 +555,8 @@ fn log_events(run: &Path, event: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A resumed run says where it stood — on stderr, in `--json` mode too, and in
-/// the JSON value — and `run.log` records where one invocation stopped and the
-/// next resumed.
+/// The resume note is on standard error, with `--json` too, and in the JSON
+/// value. `run.log` has the stop and the resume.
 #[test]
 fn a_resumed_match_names_its_completed_and_remaining_games_and_logs_the_stop_and_the_resume() {
     let root = tempfile::tempdir().unwrap();
@@ -602,7 +578,7 @@ fn a_resumed_match_names_its_completed_and_remaining_games_and_logs_the_stop_and
     let stopped = invoke(Some("2"));
     assert_eq!(stopped.status.code(), Some(CANCELLED));
     let stopped = json(stopped);
-    // A fresh run carries no resume facts at all.
+    // A fresh run has no resume facts.
     assert!(stopped.get("resume").is_none(), "{stopped}");
     let played = stopped["report"]["games"].as_array().unwrap().len() as u64;
     let stops = log_events(&run, "stopped");
@@ -630,8 +606,7 @@ fn a_resumed_match_names_its_completed_and_remaining_games_and_logs_the_stop_and
     assert_eq!(resumes[0]["remaining_units"], 4 - played);
 }
 
-/// Once a tune has been stopped and resumed, `spsa status` still has the
-/// tune's whole elapsed time to estimate from.
+/// The estimate uses the elapsed time of all the tune's invocations.
 #[test]
 fn a_resumed_tune_keeps_a_finite_eta_in_spsa_status() {
     let root = tempfile::tempdir().unwrap();

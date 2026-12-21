@@ -1,27 +1,18 @@
-//! The operating system's counters behind the host-load sampler.
+//! The operating system's CPU-time counters behind the host-load sampler.
 //!
-//! - Windows x64: a CPU's busy time is the time-stamp counter less its idle
-//!   cycles (`QueryIdleProcessorCycleTimeEx`), a process's is
-//!   `QueryProcessCycleTime`; both count TSC cycles. Elsewhere on Windows,
-//!   the tick-based `SystemProcessorPerformanceInformation` and
-//!   `GetProcessTimes` (100 ns units, 15.6 ms steps). A registered engine's
-//!   descendants are the other processes of its job object.
-//! - Linux: `/proc/stat` and `/proc/<pid>/stat`, in clock ticks; descendants
-//!   from `/proc/<pid>/task/*/children`.
-//! - macOS: `host_processor_info` and `proc_pid_rusage`, in nanoseconds;
-//!   descendants from `proc_listchildpids`.
-//!
-//! On Linux and macOS a process's last moments before it is reaped are
-//! recovered from the CLI's totals of its reaped children; on Windows a
-//! handle held until the final reading does it.
+//! - Windows x64: idle and process cycles, against the time-stamp counter.
+//!   Other Windows: 100 ns units, in steps of 15.6 ms.
+//! - Linux: `/proc/stat` and `/proc/<pid>/stat`, in clock ticks.
+//! - macOS: `host_processor_info` and `proc_pid_rusage`, in nanoseconds.
 
 use super::{CounterSource, CpuCounter, HostLoadError, Reading, RegisteredProcess, TreeTime};
 use colosseum_application::LogicalCpuId;
 
-/// What identifies a registered process for later readings, taken when it
-/// is registered, while it is certainly alive.
+/// Tells a registered process from a later one that reuses its id: by start
+/// time, or on Windows by an open handle, which also keeps an exited process's
+/// times readable.
 pub(crate) enum ProcessIdentity {
-    /// Accounted for by a test's counter source.
+    /// A test's counter source accounts for it.
     Scripted,
     #[cfg(windows)]
     Windows {
@@ -59,7 +50,6 @@ impl ProcessIdentity {
     }
 }
 
-/// The operating system as a [`CounterSource`].
 pub struct OsCounters {
     #[cfg(windows)]
     inner: windows::Counters,
@@ -74,7 +64,7 @@ impl std::fmt::Debug for OsCounters {
 }
 
 impl OsCounters {
-    /// The counters of this host; `Unsupported` where none are read.
+    /// `Unsupported` on a platform with no counters here.
     pub fn new() -> Result<Self, HostLoadError> {
         #[cfg(windows)]
         {
@@ -94,8 +84,8 @@ impl OsCounters {
         }
     }
 
-    /// The tick-based Windows counters, which other architectures use, so
-    /// that a test on x64 reads them too.
+    /// The counters of Windows on other architectures, so that a test on x64
+    /// covers them.
     #[cfg(windows)]
     #[must_use]
     pub fn windows_ticks() -> Self {
@@ -126,9 +116,8 @@ impl CounterSource for OsCounters {
     }
 }
 
-/// Run the calling thread on `cpus` only, where the platform allows it
-/// (Windows: the processor group with the most of them; macOS has no
-/// affinity and leaves the thread where it is).
+/// Windows uses the one processor group with the most of `cpus`. macOS has no
+/// affinity, so the thread stays where it is.
 pub fn pin_current_thread(cpus: &[LogicalCpuId]) -> Result<(), HostLoadError> {
     if cpus.is_empty() {
         return Ok(());
@@ -189,9 +178,9 @@ mod windows {
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Mode {
-        /// Time-stamp-counter cycles: exact.
+        /// Time-stamp counter cycles.
         Cycles,
-        /// 100 ns units in clock ticks.
+        /// 100 ns units, updated at each clock tick.
         Ticks,
     }
 
@@ -240,8 +229,8 @@ mod windows {
                     job,
                 } => {
                     members.insert(process.pid, Member { handle, last: 0 });
-                    // Without its descendants, its job's other processes are
-                    // not its own.
+                    // Registered alone, a process does not own the rest of its
+                    // job.
                     (job.filter(|_| process.descendants), false)
                 }
                 ProcessIdentity::Scripted => (None, true),
@@ -329,7 +318,7 @@ mod windows {
         }
     }
 
-    /// The idle cycles of a processor group, against the time-stamp counter.
+    /// A CPU's busy cycles are the time-stamp counter less its idle cycles.
     fn group_cycles(group: u16) -> Result<Vec<CpuCounter>, HostLoadError> {
         #[cfg(target_arch = "x86_64")]
         {
@@ -381,8 +370,8 @@ mod windows {
         ) -> i32;
     }
 
-    /// `SystemProcessorPerformanceInformation` for one processor group:
-    /// kernel time includes idle time, in 100 ns units.
+    /// `SystemProcessorPerformanceInformation`, in 100 ns units. Kernel time
+    /// includes idle time.
     fn group_ticks(group: u16) -> Result<Vec<CpuCounter>, HostLoadError> {
         const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: i32 = 8;
         let mut buffer = vec![ProcessorPerformance::default(); 64];
@@ -422,7 +411,8 @@ mod windows {
         match mode {
             Mode::Cycles => {
                 let mut cycles = 0_u64;
-                // SAFETY: a process handle with query access; a live out-pointer.
+                // SAFETY: a process handle with query access; a live
+                // out-pointer.
                 (unsafe { QueryProcessCycleTime(handle.as_raw_handle(), &mut cycles) } != 0)
                     .then_some(cycles)
             }
@@ -456,7 +446,6 @@ mod windows {
         unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_OBJECT_0 }
     }
 
-    /// The processes in a job now.
     fn job_processes(job: &OwnedHandle) -> Vec<u32> {
         let mut capacity = 16_usize;
         loop {
@@ -538,7 +527,7 @@ mod unix {
     struct Tree {
         root: u32,
         start: u64,
-        /// Each live member's last time, by pid and start.
+        /// Each live member's last time, by process id and start time.
         members: HashMap<(u32, u64), u64>,
         counted: u64,
         scripted: bool,
@@ -547,7 +536,7 @@ mod unix {
 
     pub(super) struct Counters {
         trees: BTreeMap<u64, Tree>,
-        /// The CLI's reaped children's time so far, in the reading's unit.
+        /// The CPU time of the CLI's reaped children so far.
         reaped: u64,
     }
 
@@ -612,9 +601,9 @@ mod unix {
                 }
                 tree.members = seen;
             }
-            // The trees whose root was reaped since the last reading: what the
-            // reaped processes used beyond what was counted while they were
-            // seen is in the CLI's reaped-children totals.
+            // What a process used after its last reading is only in the
+            // reaped-children total, so the part of it not yet counted is split
+            // between the trees that ended.
             let real = vanished
                 .iter()
                 .filter(|id| self.trees.get(id).is_some_and(|tree| !tree.scripted))
@@ -663,8 +652,8 @@ mod linux {
             .unwrap_or(100)
     }
 
-    /// A process's start time and its own CPU time (utime + stime), in clock
-    /// ticks; `None` once it is gone.
+    /// Start time and own CPU time (utime + stime), in clock ticks; `None` once
+    /// the process is gone.
     pub(super) fn process_stat(pid: u32) -> Option<(u64, u64)> {
         let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let fields = text
@@ -677,7 +666,7 @@ mod linux {
 
     pub(super) use self::process_stat as process_time;
 
-    /// The children of every thread of a process.
+    /// Each thread lists its own children.
     pub(super) fn children(pid: u32) -> Vec<u32> {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             return Vec::new();
@@ -701,7 +690,7 @@ mod linux {
             })?;
         let mut counters = std::collections::HashMap::new();
         for line in text.lines() {
-            // `cpu0`, `cpu1`, …; the aggregate `cpu` line is not a CPU.
+            // Skips the aggregate `cpu` line.
             let Some(rest) = line
                 .strip_prefix("cpu")
                 .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
@@ -712,8 +701,8 @@ mod linux {
             let Some(Ok(number)) = fields.next().map(str::parse::<u32>) else {
                 continue;
             };
-            // user nice system idle iowait irq softirq steal; guest time is
-            // inside user.
+            // user nice system idle iowait irq softirq steal. The guest fields
+            // after them are already in user.
             let values = fields
                 .take(8)
                 .filter_map(|value| value.parse::<u64>().ok())
@@ -742,7 +731,7 @@ mod linux {
             .collect()
     }
 
-    /// The CLI's reaped children's CPU time, in clock ticks.
+    /// The CPU time of the CLI's reaped children, in clock ticks.
     pub(super) fn reaped_children_time() -> Result<u64, HostLoadError> {
         // SAFETY: a zeroed rusage is a valid out-value.
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
@@ -761,8 +750,8 @@ mod linux {
         // SAFETY: a zeroed cpu_set_t is the empty set.
         let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
         for cpu in cpus {
-            // SAFETY: CPU_SET checks nothing; numbers beyond the set's size
-            // are skipped here.
+            // SAFETY: CPU_SET checks no bounds, so numbers beyond the set are
+            // skipped.
             if (cpu.number as usize) < libc::CPU_SETSIZE as usize {
                 unsafe { libc::CPU_SET(cpu.number as usize, &mut set) };
             }
@@ -780,8 +769,7 @@ mod linux {
 mod macos {
     use super::*;
 
-    // The Mach calls `libc` keeps only as deprecated, declared here rather
-    // than taking a crate for three stable system functions.
+    // `libc` deprecates these Mach calls, so they are declared here.
     #[repr(C)]
     struct TimebaseInfo {
         numer: u32,
@@ -805,8 +793,8 @@ mod macos {
         }
     }
 
-    /// A process's start (Mach absolute time) and CPU time in nanoseconds;
-    /// `None` once it is gone.
+    /// Start (Mach absolute time) and CPU time in nanoseconds; `None` once the
+    /// process is gone.
     pub(super) fn process_usage(pid: u32) -> Option<(u64, u64)> {
         // SAFETY: a zeroed rusage_info_v2 is a valid out-value.
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
@@ -906,7 +894,7 @@ mod macos {
             .collect()
     }
 
-    /// The CLI's reaped children's CPU time, in nanoseconds.
+    /// The CPU time of the CLI's reaped children, in nanoseconds.
     pub(super) fn reaped_children_time() -> Result<u64, HostLoadError> {
         // SAFETY: a zeroed rusage is a valid out-value.
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };

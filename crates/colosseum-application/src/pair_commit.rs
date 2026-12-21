@@ -1,12 +1,12 @@
-//! Pair-atomic deterministic commit ordering for sequential experiments.
+//! Pair-atomic reorder buffer: pairs finish in any order and are committed in
+//! schedule order.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// A complete colour-reversed unit. There is intentionally no constructor for
-/// a one-game value in the commit queue's public input type.
+/// A finished colour-reversed pair, the smallest unit that can be committed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompletePair<T> {
     pub pair_id: u32,
@@ -36,9 +36,8 @@ impl<T> PairCommitQueue<T> {
         })
     }
 
-    /// Record one worker completion and release every now-contiguous pair in
-    /// schedule order. An out-of-order completion remains private until every
-    /// earlier pair is available.
+    /// Record one finished pair and return every pair that is now contiguous
+    /// with the committed ones, in schedule order.
     pub fn complete(
         &mut self,
         pair: CompletePair<T>,

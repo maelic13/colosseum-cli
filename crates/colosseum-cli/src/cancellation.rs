@@ -1,14 +1,6 @@
-//! One cancellation path for every durable driver.
-//!
-//! Interrupting a long run is a supported operation, not an accident. The
-//! first interrupt stops launching new units and gives the ones in flight a
-//! bounded period to finish on their own; the second abandons them at once.
-//! Either way the driver returns normally, its checkpoint is written and the
-//! run directory resumes, so nothing already paid for is thrown away.
-//!
-//! There is deliberately one implementation. A driver that grew its own stop
-//! handling would drift from the others in exactly the way the durable-run
-//! contract exists to prevent.
+//! Cancellation shared by every durable driver. The first interrupt launches no
+//! more units and gives those in flight a grace period; the second abandons
+//! them. Either way the driver writes its checkpoint, so the run can resume.
 
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -19,12 +11,11 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-/// Seconds an in-flight game is given to finish after a stop is requested.
+/// Seconds a game in flight has to finish once a stop is requested.
 pub const DEFAULT_STOP_GRACE_SECONDS: u64 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CancelStage {
-    /// No stop has been requested.
     Running,
     /// Launch nothing new; in-flight units may still finish.
     Stopping,
@@ -32,13 +23,13 @@ pub enum CancelStage {
     Abandon,
 }
 
-/// A shared, cloneable handle to one run's stop state.
+/// Handle to one run's stop state; clones share it.
 #[derive(Debug, Clone)]
 pub struct Cancellation {
     stage: Arc<watch::Sender<CancelStage>>,
     grace: Duration,
-    /// When the stop was asked for. The grace period runs from here, once.
-    /// Tokio's clock: the one the grace timer runs on.
+    /// When the stop was first requested. The grace period is measured from
+    /// here, on Tokio's clock, which its timer uses.
     stopped_at: Arc<OnceLock<Instant>>,
     remaining_units: Option<Arc<AtomicU64>>,
 }
@@ -54,11 +45,9 @@ impl Cancellation {
         }
     }
 
-    /// Request a clean stop once this many units have been committed.
-    ///
-    /// This is a second trigger for the same path, not a second path: an
-    /// interrupt and an exhausted budget are indistinguishable downstream,
-    /// which is what makes the interrupt behaviour testable without one.
+    /// Unit budget: request a clean stop once this many units are committed. It
+    /// takes the same path as an interrupt, so tests can reach that path
+    /// without one.
     #[must_use]
     pub fn with_unit_budget(mut self, units: u64) -> Self {
         self.remaining_units = Some(Arc::new(AtomicU64::new(units)));
@@ -73,7 +62,7 @@ impl Cancellation {
         let Some(remaining) = &self.remaining_units else {
             return;
         };
-        // A decrement that stops at zero; `left` is the value before it.
+        // Saturating decrement; `left` is the value before it.
         let mut left = remaining.load(Ordering::Acquire);
         while let Err(actual) = remaining.compare_exchange_weak(
             left,
@@ -107,7 +96,7 @@ impl Cancellation {
 
     /// Ask for a clean stop. Repeating it does not escalate.
     pub fn request_stop(&self) {
-        // The first request starts the clock; later ones do not restart it.
+        // Only the first request starts the grace period.
         let _ = self.stopped_at.set(Instant::now());
         self.stage.send_if_modified(|stage| {
             if *stage == CancelStage::Running {
@@ -119,7 +108,7 @@ impl Cancellation {
         });
     }
 
-    /// Escalate to abandoning in-flight units now.
+    /// Abandon the units in flight now.
     pub fn request_abandon(&self) {
         let _ = self.stopped_at.set(Instant::now());
         self.stage.send_if_modified(|stage| {
@@ -132,20 +121,16 @@ impl Cancellation {
         });
     }
 
-    /// Resolve when in-flight units must be abandoned: the grace period after
-    /// a stop expired, or a second interrupt arrived. This never resolves
-    /// while the run is healthy, so a driver can select on it every iteration.
-    ///
-    /// The deadline is absolute, measured from the interrupt. Drivers rebuild
-    /// this future on every completed unit, so a relative delay would restart
-    /// the grace period each time a game finished and a busy run would never
-    /// reach it at all.
+    /// Resolves when units in flight must be abandoned: the grace period ended
+    /// or a second interrupt came. The deadline is absolute, because drivers
+    /// rebuild this future on every completed unit and a relative delay would
+    /// restart each time.
     pub async fn abandon(&self) {
         let mut stage = self.stage.subscribe();
         while *stage.borrow_and_update() == CancelStage::Running {
             if stage.changed().await.is_err() {
-                // The sender outlives every driver; treat a closed channel as
-                // "no stop will ever arrive" rather than as a stop.
+                // The sender outlives every driver, so a closed channel means
+                // no stop will arrive.
                 return std::future::pending().await;
             }
         }
@@ -170,11 +155,9 @@ impl Cancellation {
         }
     }
 
-    /// Listen for console interrupts for as long as the returned task lives.
-    ///
-    /// The first interrupt requests a clean stop, every later one abandons the
-    /// work in flight. On Windows this is the console control event; on Unix
-    /// it is `SIGINT`.
+    /// Listen for interrupts (Ctrl+C on Windows, `SIGINT` on Unix) while the
+    /// returned task lives. The first requests a clean stop, later ones abandon
+    /// the work in flight.
     #[must_use]
     pub fn listen_for_interrupts(&self) -> InterruptListener {
         let cancellation = self.clone();
@@ -213,8 +196,8 @@ impl Drop for InterruptListener {
 mod tests {
     use super::*;
 
-    // Every test runs on a paused clock: time advances only when the runtime
-    // has nothing else to do, so each wait below is exact and costs nothing.
+    // The tests that wait run on a paused clock, so each wait is exact and
+    // takes no real time.
 
     #[tokio::test(start_paused = true)]
     async fn a_healthy_run_never_reaches_the_abandon_point() {
@@ -266,10 +249,8 @@ mod tests {
         );
     }
 
-    /// Drivers rebuild the abandon future every time a unit completes. With
-    /// more than one slot that happens constantly, so a grace period measured
-    /// from each rebuild would never expire and an interrupted run would hang
-    /// on its slowest game instead of stopping.
+    /// Drivers rebuild the abandon future on every completed unit, so a grace
+    /// period measured from each rebuild would never expire.
     #[tokio::test(start_paused = true)]
     async fn the_grace_period_runs_once_from_the_interrupt() {
         let grace = Duration::from_millis(150);
@@ -305,7 +286,7 @@ mod tests {
         assert!(!cancellation.stopping(), "stopped one unit early");
         cancellation.record_committed_unit();
         assert_eq!(cancellation.stage(), CancelStage::Stopping);
-        // Extra units after the budget cannot escalate to abandonment.
+        // Units past the budget do not escalate to abandonment.
         cancellation.record_committed_unit();
         assert_eq!(cancellation.stage(), CancelStage::Stopping);
     }

@@ -1,8 +1,7 @@
 use std::process::Command;
 
-/// A durable run reports its progress on standard error, so "quiet" means
-/// nothing there but progress blocks and the rules between them: no warning,
-/// no diagnostic, no error.
+/// Whether standard error holds only progress blocks and their rules: no
+/// warning or error.
 fn only_progress(output: &std::process::Output) -> bool {
     String::from_utf8_lossy(&output.stderr).lines().all(|line| {
         line.is_empty()
@@ -16,10 +15,8 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
-/// `--version` is the package version, then the commit the binary was built
-/// from, and `dirty` when its sources differed from it: what identifies a
-/// build checked before a release. `capabilities` and the run record carry
-/// the same.
+/// The package version, then the commit of the build and `dirty` when its
+/// sources differed from that commit.
 #[test]
 fn version_reports_cli_package_version_and_its_commit() {
     let output = cli().arg("--version").output().unwrap();
@@ -47,27 +44,6 @@ fn version_reports_cli_package_version_and_its_commit() {
         assert!(text.contains(revision), "{text}");
         assert!(build["dirty"].is_boolean(), "{value}");
     }
-}
-
-#[test]
-fn help_is_headless_and_names_the_product() {
-    let output = cli().arg("--help").output().unwrap();
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("ordinary UCI chess-engine executables"));
-    assert!(stdout.contains("Usage: colosseum-cli"));
-    assert!(stdout.contains("capabilities"));
-    assert!(stdout.contains("match"));
-    assert!(stdout.contains("sprt"));
-    assert!(stdout.contains("spsa"));
-    assert!(stdout.contains("nps"));
-    assert!(stdout.contains("book"));
-    assert!(stdout.contains("stats"));
-    assert!(stdout.contains("suite"));
-    assert!(stdout.contains("tournament"));
-    assert!(stdout.contains("gauntlet"));
-    assert!(stdout.contains("calibrate"));
-    assert!(output.stderr.is_empty());
 }
 
 #[test]
@@ -279,8 +255,8 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
         serde_json::json!([0, 0, 2, 0, 0])
     );
 
-    // A corrupt final result falls back to the journal, the structured record
-    // of every game; a checkpoint holds aggregates and is no source of games.
+    // Without a readable result the games come from the journal. A checkpoint
+    // holds only aggregates.
     std::fs::write(run.join("result.json"), "not json").unwrap();
     let journal = cli().arg("stats").arg(&run).arg("--json").output().unwrap();
     assert!(journal.status.success());
@@ -303,8 +279,7 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
     assert!(pgn.status.success());
     let pgn: serde_json::Value = serde_json::from_slice(&pgn.stdout).unwrap();
     assert_eq!(pgn["report"]["authority"], "pgn-export");
-    // The export carries its own schedule identity, so falling back to it
-    // keeps the pairs rather than losing them with the checkpoint.
+    // The PGN tags carry the schedule, so its pairs survive.
     assert_eq!(pgn["report"]["pairing"], "paired");
     assert_eq!(pgn["report"]["complete_pairs"], 2);
     assert_eq!(pgn["report"]["unpaired_games"], 0);
@@ -313,8 +288,8 @@ fn stats_replay_obeys_source_authority_and_never_pairs_pgn_by_guessing() {
         serde_json::json!([0, 0, 2, 0, 0])
     );
 
-    // Strip the identity and the pairs are gone, not guessed back from the
-    // order games happen to appear in.
+    // Without those tags the games are unpaired: file order is no evidence of a
+    // pair.
     let games = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     let stripped = games
         .lines()
@@ -696,8 +671,8 @@ fn nps_comparison_records_seeded_warm_schedule_and_robust_summaries() {
     assert_eq!(value["type"], "nps-comparison");
     assert_eq!(value["report"]["design"]["seed"], 42);
     assert_eq!(value["report"]["design"]["state_policy"], "warm");
-    // Two measured cycles of one position, each build once a cycle, in
-    // pairs; the warm-up pass is run and counted nowhere.
+    // Two measured cycles of one position, each build once per cycle. The
+    // warm-up pass is not counted.
     assert_eq!(value["report"]["cycles"], 2);
     let samples = value["report"]["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 4);
@@ -713,61 +688,6 @@ fn nps_comparison_records_seeded_warm_schedule_and_robust_summaries() {
             .unwrap()
             .iter()
             .all(|arm| arm["builds"][0]["samples"] == 2)
-    );
-}
-
-#[test]
-fn calibration_dry_run_records_the_optional_default_design_and_binary_identity() {
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    let output = cli()
-        .arg("calibrate")
-        .arg(binary)
-        .arg(binary)
-        .args(["--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.stderr.is_empty());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["type"], "dry-run");
-    assert_eq!(value["command"], "calibrate");
-    let config = &value["resolved_configuration"];
-    assert_eq!(config["design"]["games"], 30_000);
-    assert_eq!(config["design"]["confidence"], 0.95);
-    assert_eq!(config["design"]["tolerance_nelo"], 5.0);
-    assert_eq!(
-        config["binaries"]["engine_a_sha256"],
-        config["binaries"]["engine_b_sha256"]
-    );
-    assert_eq!(
-        config["binaries"]["engine_a_sha256"]
-            .as_str()
-            .unwrap()
-            .len(),
-        64
-    );
-}
-
-#[test]
-fn calibration_refuses_nonidentical_executable_content_before_launch() {
-    let cli_binary = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-cli"));
-    let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    let output = cli()
-        .args(["calibrate", "--dry-run"])
-        .arg(cli_binary)
-        .arg(fixture)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("byte-identical executables")
     );
 }
 
@@ -829,8 +749,7 @@ fn calibration_persists_a_degenerate_identical_binary_run_as_inconclusive() {
 fn calibration_is_invalid_only_past_its_engine_fault_allowance() {
     let root = tempfile::tempdir().unwrap();
     let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    // The default allowance is 1% of the scheduled games and at least five,
-    // so the fixture's one fault leaves the evidence to decide.
+    // Default allowance: 1% of the scheduled games, at least five.
     let output = cli()
         .arg("calibrate")
         .arg(fixture)
@@ -854,7 +773,6 @@ fn calibration_is_invalid_only_past_its_engine_fault_allowance() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(" of 5 allowed"), "{stderr}");
-    // A limit of zero makes the same fault invalidate the calibration.
     let output = cli()
         .arg("calibrate")
         .arg(fixture)
@@ -878,86 +796,6 @@ fn calibration_is_invalid_only_past_its_engine_fault_allowance() {
             .unwrap()
             > 0
     );
-}
-
-/// A test states its whole design: there are no named presets.
-#[test]
-fn sprt_has_no_presets_and_states_its_whole_design() {
-    let refused = cli()
-        .args(["sprt", "a", "b", "--max-pairs", "1000"])
-        .args(DESIGN)
-        .args(["--preset", "gainer", "--dry-run"])
-        .output()
-        .unwrap();
-    assert_eq!(refused.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("--preset"));
-
-    let output = cli()
-        .args(["sprt", "a", "b", "--max-pairs", "1000"])
-        .args(DESIGN)
-        .args(["--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let design = &value["resolved_configuration"]["design"];
-    assert_eq!(design["parameters"]["model"], "normalized");
-    assert_eq!(design["parameters"]["elo1"], 5.0);
-    // The retired field stays null, so a design hashes as it always has.
-    assert!(design["bundle"].is_null(), "{design}");
-    assert!(
-        design.as_object().unwrap().contains_key("bundle"),
-        "{design}"
-    );
-}
-
-/// A normalized design of nElo 0 against 5 at 5% error rates.
-const DESIGN: [&str; 10] = [
-    "--model",
-    "normalized",
-    "--elo0",
-    "0",
-    "--elo1",
-    "5",
-    "--alpha",
-    "0.05",
-    "--beta",
-    "0.05",
-];
-
-#[test]
-fn sprt_custom_design_requires_and_reports_every_statistical_input() {
-    let output = cli()
-        .args([
-            "sprt",
-            "candidate",
-            "baseline",
-            "--max-pairs",
-            "750",
-            "--model",
-            "logistic",
-            "--elo0",
-            "-2",
-            "--elo1",
-            "3",
-            "--alpha",
-            "0.01",
-            "--beta",
-            "0.1",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let design = &value["resolved_configuration"]["design"];
-    assert_eq!(design["parameters"]["model"], "logistic");
-    assert_eq!(design["parameters"]["elo0"], -2.0);
-    assert_eq!(design["parameters"]["elo1"], 3.0);
-    assert_eq!(design["parameters"]["alpha"], 0.01);
-    assert_eq!(design["parameters"]["beta"], 0.1);
-    assert!(design["bundle"].is_null());
 }
 
 #[test]
@@ -1095,9 +933,8 @@ fn sprt_live_exit_distinguishes_invalid_and_infrastructure_error() {
     assert_eq!(invalid.status.code(), Some(5));
     let value: serde_json::Value = serde_json::from_slice(&invalid.stdout).unwrap();
     assert_eq!(value["report"]["status"], "invalid");
-    // The fixture forfeits every game. The first pair's two faults are within
-    // the allowance of three; the second pair's take the count to four,
-    // above the larger of 3 and 0.5% of four games.
+    // Every game is forfeited. The second pair takes the count to four, above
+    // the allowance of three (the larger of 3 and 0.5% of the games).
     assert_eq!(value["report"]["schedule"]["invalid_pair"], 2);
     let faults = &value["report"]["schedule"]["faults"];
     assert_eq!(
@@ -1105,7 +942,6 @@ fn sprt_live_exit_distinguishes_invalid_and_infrastructure_error() {
         4
     );
 
-    // An explicit limit of zero restores strict invalidation.
     let strict = cli()
         .arg("sprt")
         .arg(fixture)
@@ -1168,77 +1004,6 @@ fn sprt_live_exit_distinguishes_invalid_and_infrastructure_error() {
 }
 
 #[test]
-fn fixed_match_accepts_the_same_ordinary_uci_path_with_different_side_options() {
-    let root = tempfile::tempdir().unwrap();
-    let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    let output = cli()
-        .args(["match", "--games", "2"])
-        .arg(fixture)
-        .arg(fixture)
-        .arg("--dir")
-        .arg(root.path().join("run"))
-        .args([
-            "--a-option",
-            "Hash=16",
-            "--b-option",
-            "Hash=32",
-            "--max-engine-faults",
-            "2",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        only_progress(&output),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["type"], "fixed-match");
-    assert_eq!(
-        value["run_directory"],
-        root.path().join("run").to_string_lossy().as_ref()
-    );
-    assert_eq!(value["report"]["games_requested"], 2);
-    assert_eq!(value["report"]["games_completed"], 2);
-    assert_eq!(value["report"]["status"], "completed");
-    assert_eq!(value["report"]["games"][0]["white"], "a");
-    assert_eq!(value["report"]["games"][1]["white"], "b");
-    let clock = &value["report"]["games"][0]["clock_accounting"];
-    assert_eq!(clock["model"], "go-write-to-bestmove-arrival");
-    assert_eq!(clock["version"], 2);
-    assert!(clock["monotonic_resolution_ns"].as_u64().unwrap() > 0);
-    assert!(clock["white_charged_elapsed"]["samples"].as_u64().unwrap() > 0);
-    let run = root.path().join("run");
-    for artifact in [
-        "resolved-config.json",
-        "config.sha256",
-        "run-record.json",
-        "checkpoint.json",
-        "run.log",
-        "games.pgn",
-        "result.json",
-    ] {
-        assert!(run.join(artifact).is_file(), "missing {artifact}");
-    }
-    assert!(
-        std::fs::read_to_string(run.join("run.log"))
-            .unwrap()
-            .contains("match-finished")
-    );
-    assert!(
-        std::fs::read_to_string(run.join("games.pgn"))
-            .unwrap()
-            .contains("[Event \"Colosseum CLI fixed match\"]")
-    );
-}
-
-#[test]
 fn fixed_match_default_allowance_tolerates_a_few_engine_faults() {
     let root = tempfile::tempdir().unwrap();
     let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
@@ -1254,7 +1019,6 @@ fn fixed_match_default_allowance_tolerates_a_few_engine_faults() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["report"]["status"], "completed");
     assert_eq!(value["report"]["faults"]["engine_b"], 1);
-    // Five engine faults, time losses among them; the report says so.
     assert_eq!(value["report"]["fault_policy"]["max_engine_faults"], 5);
     assert_eq!(value["report"]["fault_policy"]["max_time_losses"], 5);
     assert!(output.status.success());
@@ -1321,195 +1085,6 @@ fn fixed_match_never_scores_an_engine_spawn_failure() {
 }
 
 #[test]
-fn fixed_match_dry_run_resolves_two_direct_engine_invocations_without_launching() {
-    let root = tempfile::tempdir().unwrap();
-    let missing_a = root.path().join("missing-a");
-    let missing_b = root.path().join("missing-b");
-    let output = cli()
-        .args(["match", "--games", "3", "--dry-run", "--json"])
-        .arg(&missing_a)
-        .arg(&missing_b)
-        .args(["--a-label", "candidate", "--b-option", "Hash=64"])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["type"], "dry-run");
-    assert_eq!(value["command"], "match");
-    assert_eq!(value["invocations"].as_array().unwrap().len(), 2);
-    assert_eq!(value["resolved_configuration"]["games"], 3);
-    assert_eq!(value["invocations"][0]["label"], "candidate");
-    assert_eq!(value["invocations"][1]["options"]["Hash"]["kind"], "string");
-}
-
-#[test]
-fn fixed_match_resolves_independent_time_controls_and_margins() {
-    let output = cli()
-        .args([
-            "match",
-            "--games",
-            "2",
-            "missing-a",
-            "missing-b",
-            "--a-base-ms",
-            "5000",
-            "--a-increment-ms",
-            "50",
-            "--a-margin-ms",
-            "25",
-            "--b-nodes",
-            "10000",
-            "--b-margin-ms",
-            "0",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let config = &value["resolved_configuration"];
-    assert_eq!(
-        config["engine_a_time_control"]["control"]["Increment"]["base_ms"],
-        5000
-    );
-    assert_eq!(config["engine_a_time_control"]["margin_ms"], 25);
-    assert_eq!(
-        config["engine_b_time_control"]["control"]["Nodes"]["nodes"],
-        10000
-    );
-    assert_eq!(config["engine_b_time_control"]["margin_ms"], 0);
-}
-
-#[test]
-fn ponder_is_explicit_recorded_and_limited_to_clock_controls() {
-    let enabled = cli()
-        .args([
-            "match",
-            "--games",
-            "2",
-            "missing-a",
-            "missing-b",
-            "--ponder",
-            "--cores-per-engine",
-            "1",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(enabled.status.success());
-    let value: serde_json::Value = serde_json::from_slice(&enabled.stdout).unwrap();
-    assert_eq!(value["resolved_configuration"]["ponder"], true);
-    assert_eq!(value["invocations"][0]["options"]["Ponder"]["value"], true);
-    assert_eq!(value["invocations"][1]["options"]["Ponder"]["value"], true);
-
-    let sprt = cli()
-        .args([
-            "sprt",
-            "missing-a",
-            "missing-b",
-            "--max-pairs",
-            "1",
-            "--model",
-            "normalized",
-            "--elo0",
-            "0",
-            "--elo1",
-            "5",
-            "--alpha",
-            "0.05",
-            "--beta",
-            "0.05",
-            "--ponder",
-            "--cores-per-engine",
-            "1",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(sprt.status.success());
-    let sprt: serde_json::Value = serde_json::from_slice(&sprt.stdout).unwrap();
-    assert_eq!(sprt["resolved_configuration"]["ponder"], true);
-
-    let binary = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
-    let calibration = cli()
-        .args(["calibrate", binary, binary, "--games", "2", "--ponder"])
-        .args(["--cores-per-engine", "1", "--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        calibration.status.success(),
-        "{}",
-        String::from_utf8_lossy(&calibration.stderr)
-    );
-    let calibration: serde_json::Value = serde_json::from_slice(&calibration.stdout).unwrap();
-    assert_eq!(calibration["resolved_configuration"]["ponder"], true);
-
-    let tournament = cli()
-        .args([
-            "tournament",
-            "run",
-            "--engine",
-            "missing-a",
-            "--engine",
-            "missing-b",
-            "--ponder",
-            "--cores-per-engine",
-            "1",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(tournament.status.success());
-    let tournament: serde_json::Value = serde_json::from_slice(&tournament.stdout).unwrap();
-    assert_eq!(tournament["resolved_configuration"]["ponder"], true);
-
-    let fixed_work = cli()
-        .args([
-            "match",
-            "--games",
-            "2",
-            "missing-a",
-            "missing-b",
-            "--a-nodes",
-            "100",
-            "--b-nodes",
-            "100",
-            "--ponder",
-            "--cores-per-engine",
-            "1",
-            "--dry-run",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(fixed_work.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&fixed_work.stderr)
-            .contains("--ponder requires a base/increment clock")
-    );
-
-    let generic_option = cli()
-        .args([
-            "match",
-            "--games",
-            "2",
-            "missing-a",
-            "missing-b",
-            "--a-option",
-            "Ponder=true",
-            "--dry-run",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(generic_option.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&generic_option.stderr).contains("controlled by --ponder"));
-}
-
-#[test]
 fn fixed_match_drives_the_uci_ponder_protocol() {
     let root = tempfile::tempdir().unwrap();
     let binary = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-cli"));
@@ -1547,97 +1122,7 @@ fn fixed_match_drives_the_uci_ponder_protocol() {
     assert_eq!(value["report"]["faults"]["engine_b"], 0);
 }
 
-#[test]
-fn fixed_match_rejects_ambiguous_or_incomplete_time_controls() {
-    for arguments in [
-        vec![
-            "match",
-            "--games",
-            "1",
-            "a",
-            "b",
-            "--a-movetime-ms",
-            "10",
-            "--a-depth",
-            "2",
-        ],
-        vec!["match", "--games", "1", "a", "b", "--b-increment-ms", "10"],
-    ] {
-        let output = cli().args(arguments).output().unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-        assert!(
-            String::from_utf8(output.stderr)
-                .unwrap()
-                .contains("configuration error")
-        );
-    }
-}
-
-#[test]
-fn fixed_match_leaves_adjudication_off_until_it_is_requested() {
-    let default_output = cli()
-        .args(["match", "--games", "1", "a", "b", "--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(default_output.status.success());
-    let default: serde_json::Value = serde_json::from_slice(&default_output.stdout).unwrap();
-    let adjudication = &default["resolved_configuration"]["adjudication"];
-    assert!(adjudication["draw"].is_null());
-    assert!(adjudication["resign"].is_null());
-    assert!(adjudication["max_moves"].is_null());
-
-    let enabled_output = cli()
-        .args([
-            "match",
-            "--games",
-            "1",
-            "a",
-            "b",
-            "--draw-adjudication",
-            "--resign-adjudication",
-            "--max-moves",
-            "75",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(enabled_output.status.success());
-    let enabled: serde_json::Value = serde_json::from_slice(&enabled_output.stdout).unwrap();
-    let adjudication = &enabled["resolved_configuration"]["adjudication"];
-    assert_eq!(adjudication["draw"]["min_ply"], 80);
-    assert_eq!(adjudication["draw"]["move_count"], 8);
-    assert_eq!(adjudication["draw"]["score_cp"], 10);
-    assert_eq!(adjudication["resign"]["move_count"], 3);
-    assert_eq!(adjudication["resign"]["score_cp"], 600);
-    assert_eq!(adjudication["resign"]["two_sided"], true);
-    assert_eq!(adjudication["max_moves"], 75);
-
-    let one_sided_output = cli()
-        .args([
-            "match",
-            "--games",
-            "1",
-            "a",
-            "b",
-            "--resign-adjudication",
-            "--one-sided-resign-adjudication",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(one_sided_output.status.success());
-    let one_sided: serde_json::Value = serde_json::from_slice(&one_sided_output.stdout).unwrap();
-    assert_eq!(
-        one_sided["resolved_configuration"]["adjudication"]["resign"]["two_sided"],
-        false
-    );
-}
-
-/// An adjudication parameter without its enabling flag is a visible refusal,
-/// never a silently ignored setting.
+/// Without its enabling flag an adjudication parameter would do nothing.
 #[test]
 fn adjudication_parameters_require_their_enabling_flag() {
     for (command, arguments) in [
@@ -1692,55 +1177,6 @@ fn fixed_match_resolves_direct_per_side_cpu_controls() {
 }
 
 #[test]
-fn fixed_match_runs_explicit_concurrency_and_reports_hash_lower_bound() {
-    let root = tempfile::tempdir().unwrap();
-    let fixture = std::path::Path::new(env!("CARGO_BIN_EXE_colosseum-uci-fixture"));
-    let output = cli()
-        .args(["match", "--games", "4"])
-        .arg(fixture)
-        .arg(fixture)
-        .arg("--dir")
-        .arg(root.path().join("run"))
-        .args([
-            "--concurrency",
-            "2",
-            "--placement",
-            "off",
-            "--a-option",
-            "Hash=16",
-            "--b-option",
-            "Hash=32",
-            "--memory-budget-mb",
-            "96",
-            "--max-engine-faults",
-            "4",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["report"]["execution"]["concurrency"], 2);
-    assert_eq!(
-        value["report"]["execution"]["hash_memory"]["lower_bound_mb"],
-        96
-    );
-    assert_eq!(
-        value["report"]["games"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|game| game["number"].as_u64().unwrap())
-            .collect::<Vec<_>>(),
-        [1, 2, 3, 4]
-    );
-}
-
-#[test]
 fn fixed_match_pairs_optional_book_openings_and_reports_reuse() {
     let root = tempfile::tempdir().unwrap();
     let book = root.path().join("openings.epd");
@@ -1789,162 +1225,6 @@ rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n",
     assert_eq!(report["games"][2]["opening"]["book_index"], 1);
     assert_eq!(report["games"][3]["opening"]["book_index"], 1);
     assert_eq!(report["games"][4]["opening"]["book_index"], 0);
-}
-
-/// Silently replaying openings narrows the error bars of both segments, so a
-/// schedule the book cannot cover is refused unless reuse is asked for.
-#[test]
-fn a_schedule_longer_than_its_book_is_refused_and_names_the_shortfall() {
-    let root = tempfile::tempdir().unwrap();
-    let book = root.path().join("openings.epd");
-    std::fs::write(
-        &book,
-        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -\n\
-rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n\
-rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -\n\
-rnbqkb1r/pppppp1p/5np1/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n",
-    )
-    .unwrap();
-
-    let refused = cli()
-        .args(["match", "--games", "10", "a", "b"])
-        .arg("--book")
-        .arg(&book)
-        .args(["--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert_eq!(refused.status.code(), Some(2));
-    let stderr = String::from_utf8(refused.stderr).unwrap();
-    assert!(stderr.contains("needs 5 openings"), "{stderr}");
-    assert!(stderr.contains("only 4 remain"), "{stderr}");
-    assert!(stderr.contains("short by 1"), "{stderr}");
-    assert!(stderr.contains("--book-wrap"), "{stderr}");
-
-    // The same refusal applies to a segment that starts partway in, so two
-    // halves of one book cannot quietly replay the same openings.
-    let segment = cli()
-        .args(["match", "--games", "6", "a", "b"])
-        .arg("--book")
-        .arg(&book)
-        .args(["--book-start", "2", "--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert_eq!(segment.status.code(), Some(2));
-    assert!(
-        String::from_utf8(segment.stderr)
-            .unwrap()
-            .contains("only 2 remain from --book-start 2")
-    );
-}
-
-/// The dry run states exactly which book entries a run will consume, before it
-/// consumes any of them.
-#[test]
-fn a_dry_run_reports_the_exact_book_index_range_it_will_consume() {
-    let root = tempfile::tempdir().unwrap();
-    let book = root.path().join("openings.epd");
-    std::fs::write(
-        &book,
-        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -\n\
-rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n\
-rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -\n\
-rnbqkb1r/pppppp1p/5np1/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -\n",
-    )
-    .unwrap();
-
-    let output = cli()
-        .args(["match", "--games", "6", "a", "b"])
-        .arg("--book")
-        .arg(&book)
-        .args(["--book-start", "1", "--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let openings = &value["resolved_configuration"]["openings"];
-    assert_eq!(openings["available_openings"], 4);
-    assert_eq!(openings["scheduled_openings"], 3);
-    assert_eq!(openings["first_index"], 1);
-    assert_eq!(openings["last_index"], 3);
-    assert_eq!(openings["wrap"], false);
-    assert_eq!(openings["reused_openings"], 0);
-}
-
-#[test]
-fn fixed_match_no_book_reports_diversity_warning() {
-    let output = cli()
-        .args([
-            "match",
-            "--games",
-            "1",
-            "a",
-            "b",
-            "--seed",
-            "7",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let openings = &value["resolved_configuration"]["openings"];
-    assert_eq!(openings["mode"], "startpos");
-    assert!(openings["warning"].as_str().unwrap().contains("diversity"));
-}
-
-#[test]
-fn fixed_match_refuses_only_against_an_explicit_trusted_memory_budget() {
-    let output = cli()
-        .args([
-            "match",
-            "--games",
-            "1",
-            "a",
-            "b",
-            "--a-option",
-            "Hash=64",
-            "--b-option",
-            "Hash=64",
-            "--memory-budget-mb",
-            "127",
-            "--dry-run",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("exceeds trusted budget")
-    );
-}
-
-#[test]
-fn engine_subcommand_help_exposes_direct_controls() {
-    for action in ["inspect", "check"] {
-        let output = cli().args(["engine", action, "--help"]).output().unwrap();
-        assert!(output.status.success());
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        for control in [
-            "<EXECUTABLE>",
-            "--label",
-            "--engine-arg",
-            "--cwd",
-            "--env",
-            "--option",
-            "--button",
-            "--cores",
-        ] {
-            assert!(stdout.contains(control), "{action} help omitted {control}");
-        }
-        assert!(output.stderr.is_empty());
-    }
 }
 
 #[test]
@@ -2065,19 +1345,10 @@ fn capabilities_text_is_human_readable() {
     assert!(output.stderr.is_empty());
 }
 
-/// Run an executable this process has just written, tolerating `ETXTBSY`.
-///
-/// Linux refuses to `execve` a file that any process still holds open for
-/// writing. `cargo test` runs these tests on threads of one process, so a
-/// thread that spawns a child while another thread is copying inherits that
-/// copy's write descriptor and keeps the file busy until it execs. Our own
-/// copy is complete and closed before we get here; the descriptor keeping it
-/// busy belongs to someone else and is gone within moments.
-///
-/// So this waits the condition out rather than treating it as a failure, and
-/// gives up loudly if it never clears. Only tests that execute a file they
-/// just wrote need it — an engine a user points us at is not being written by
-/// us, and `ETXTBSY` there is a real spawn fault to report.
+/// Run an executable this process has just written, retrying on `ETXTBSY`.
+/// Linux refuses to execute a file that is open for writing, and a child
+/// spawned by another test thread during the copy inherits its write descriptor
+/// until it execs.
 fn run_freshly_copied(command: impl Fn() -> Command) -> std::process::Output {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut attempts = 0_u32;
@@ -2132,4 +1403,62 @@ fn copied_executable_passes_headless_self_test_in_isolated_directory() {
     assert_eq!(value["type"], "self-test");
     assert_eq!(value["report"]["success"], true);
     assert_eq!(value["report"]["checks"].as_array().unwrap().len(), 5);
+}
+
+/// Covers the commands that no golden file runs with `--ponder`.
+#[test]
+fn ponder_is_recorded_by_every_command_and_set_by_its_flag_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let tune = root.path().join("tune.toml");
+    std::fs::write(
+        &tune,
+        "[[parameters]]\nname = \"Hash\"\ninitial = 16\nmin = 1\nmax = 64\nc_end = 1.0\n",
+    )
+    .unwrap();
+    let engine = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
+    let commands: [&[&str]; 3] = [
+        &["calibrate", engine, engine],
+        &["tournament", "run", "--engine", "a", "--engine", "b"],
+        &[
+            "spsa",
+            "a",
+            "--r-end",
+            "0.002",
+            "--tune",
+            tune.to_str().unwrap(),
+        ],
+    ];
+    for command in commands {
+        let output = cli()
+            .args(command)
+            .args(["--ponder", "--cores-per-engine", "1", "--dry-run", "--json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{command:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["resolved_configuration"]["ponder"], true);
+        for engine in value["invocations"].as_array().unwrap() {
+            assert_eq!(engine["options"]["Ponder"]["value"], true, "{command:?}");
+        }
+    }
+
+    let by_option = cli()
+        .args([
+            "match",
+            "a",
+            "b",
+            "--games",
+            "2",
+            "--a-option",
+            "Ponder=true",
+        ])
+        .arg("--dry-run")
+        .output()
+        .unwrap();
+    assert_eq!(by_option.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&by_option.stderr).contains("controlled by --ponder"));
 }

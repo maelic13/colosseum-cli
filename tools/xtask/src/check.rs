@@ -1,16 +1,12 @@
-//! `cargo xtask release-check <tag>` — everything that must hold before a tag.
+//! `cargo xtask release-check <tag>`: what must hold before a tag.
 
 use std::path::Path;
 
 use crate::util::{Result, run};
 
-/// Hold a tag to the repository it claims to describe.
-///
-/// The release tool answers the version questions — the tag's prefix and
-/// shape, that the product manifest carries exactly that version, and that the
-/// product's changelog has a section for it. The rest is drift: a generated
-/// command reference that no longer matches the parser, and whitespace damage
-/// a diff would carry into the tag.
+/// Check the tag, the package version and the changelog section against each
+/// other, that the generated command reference is current, and that uncommitted
+/// changes have no whitespace errors.
 pub fn release_check(root: &Path, tag: &str) -> Result<()> {
     let metadata = colosseum_release::validate(root, tag).map_err(|error| error.to_string())?;
     println!(

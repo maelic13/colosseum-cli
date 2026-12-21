@@ -33,7 +33,7 @@ eight scheduled start-position games completed as requested.
 
 The exact external versions, hashes, commands, output hashes and compared or
 excluded fields are fixed in
-[`tests/fixtures/statistics/phase-4b-parity.toml`](../../tests/fixtures/statistics/phase-4b-parity.toml).
+[`docs/fixtures/statistics/phase-4b-parity.toml`](../fixtures/statistics/phase-4b-parity.toml).
 No required test launches an external runner or reads outside the repository.
 
 ## Remaining boundary

@@ -1,8 +1,7 @@
-//! Errors produced by the UCI layer.
+//! Errors of the UCI layer.
 
 use thiserror::Error;
 
-/// Things that can go wrong while talking to a UCI engine.
 #[derive(Debug, Error)]
 pub enum UciError {
     #[error("io error: {0}")]
@@ -17,9 +16,8 @@ pub enum UciError {
     #[error("engine terminated unexpectedly")]
     Terminated,
 
-    /// The same end, with the exit status the runtime managed to reap. An
-    /// incident report can then distinguish an engine that failed from one
-    /// that was killed, which a bare EOF cannot.
+    /// The same with the exit status, which tells an engine that failed from
+    /// one that was killed.
     #[error("engine terminated unexpectedly ({0})")]
     TerminatedWithStatus(String),
 

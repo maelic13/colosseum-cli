@@ -262,7 +262,7 @@ Options:
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
           Possible values:
-          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change, as a runner that keeps engines for a whole tournament does. An engine's one-time work is paid once per run, not inside a game's search
+          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change. An engine's one-time work is paid once per run, not inside a game's search
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
@@ -323,7 +323,7 @@ Options:
           [default: off]
 
       --headroom-cores <HEADROOM_CORES>
-          Whole physical cores left free when placement is auto. Whole physical cores left free for the harness and the operating system
+          Whole physical cores `--placement auto` leaves free for the harness and the operating system
 
           [default: 1]
 
@@ -525,7 +525,7 @@ Options:
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
           Possible values:
-          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change, as a runner that keeps engines for a whole tournament does. An engine's one-time work is paid once per run, not inside a game's search
+          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change. An engine's one-time work is paid once per run, not inside a game's search
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
@@ -586,7 +586,7 @@ Options:
           [default: off]
 
       --headroom-cores <HEADROOM_CORES>
-          Whole physical cores left free when placement is auto. Whole physical cores left free for the harness and the operating system
+          Whole physical cores `--placement auto` leaves free for the harness and the operating system
 
           [default: 1]
 
@@ -739,7 +739,7 @@ Options:
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault or an option set that changes by name) or starts fresh ones for every game (`per-game`)
 
           Possible values:
-          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change, as a runner that keeps engines for a whole tournament does. An engine's one-time work is paid once per run, not inside a game's search
+          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change. An engine's one-time work is paid once per run, not inside a game's search
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
@@ -831,7 +831,7 @@ Options:
 
 
       --progress-every <PROGRESS_EVERY>
-          Committed iterations between progress blocks on standard error. One block per iteration: a mini-match takes about half a minute, which is a useful pulse and no flood, and a run is never silent at its start
+          Committed iterations between progress blocks on standard error
 
           [default: 1]
 
@@ -1344,7 +1344,7 @@ Options:
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
           Possible values:
-          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change, as a runner that keeps engines for a whole tournament does. An engine's one-time work is paid once per run, not inside a game's search
+          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change. An engine's one-time work is paid once per run, not inside a game's search
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]
@@ -1405,7 +1405,7 @@ Options:
           [default: off]
 
       --headroom-cores <HEADROOM_CORES>
-          Whole physical cores left free when placement is auto. Whole physical cores left free for the harness and the operating system
+          Whole physical cores `--placement auto` leaves free for the harness and the operating system
 
           [default: 1]
 
@@ -2284,7 +2284,7 @@ Options:
           Whether a slot keeps its engine processes from game to game (`per-slot`, restarting one after a fault or when the slot's next game needs a different engine) or starts fresh ones for every game (`per-game`)
 
           Possible values:
-          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change, as a runner that keeps engines for a whole tournament does. An engine's one-time work is paid once per run, not inside a game's search
+          - per-slot: Each slot keeps its two engine processes from game to game, restarting one after a fault or when its launch or option names change. An engine's one-time work is paid once per run, not inside a game's search
           - per-game: Two fresh processes per game, ended with it
 
           [default: per-slot]

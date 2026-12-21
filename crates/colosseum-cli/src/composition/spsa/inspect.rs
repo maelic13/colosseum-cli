@@ -1,4 +1,4 @@
-//! A tune's run directory read back: its workflow, schedule and journal replayed.
+//! Reads a tune's run directory back: workflow, schedule and replayed journal.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -26,7 +26,6 @@ pub(crate) struct StoredSpsaWorkflow {
     pub(crate) stop_after_iteration: Option<u32>,
 }
 
-/// A tune read back from its run directory for inspection.
 pub(crate) struct InspectedSpsaRun {
     pub(crate) record: RunRecord,
     pub(crate) workflow: StoredSpsaWorkflow,
@@ -34,9 +33,9 @@ pub(crate) struct InspectedSpsaRun {
     pub(crate) has_invalid: bool,
 }
 
-/// Read a tune's record, workflow and verified schedule, and rebuild its
-/// iterations from the journal as a resume would, without changing a byte of
-/// a run that may still be going. `label` names the command in each message.
+/// Reads a tune's record, workflow and verified schedule, and replays its
+/// journal. Nothing is changed, so the run may still be going. `label` names
+/// the command in error messages.
 pub(crate) fn inspect_spsa_run(
     run_directory: &Path,
     label: &str,
@@ -98,13 +97,10 @@ pub(crate) fn inspect_spsa_run(
     })
 }
 
-/// Rebuild a tune's committed iterations from its journal records.
-///
-/// The records are taken by value and nothing of them is returned but the
-/// summaries: a resumed tune cannot keep the games it replayed. Every game's
-/// `center_updates` must be what the run's overlap gives its iteration, and
-/// none at all in a synchronous tune; a journal that says otherwise was not
-/// written by this configuration and is refused.
+/// Rebuilds a tune's iterations from its journal. The records are consumed, so
+/// a resumed tune does not hold every game it replayed. A game whose
+/// `center_updates` does not match the run's overlap comes from another
+/// configuration and is refused.
 pub(super) fn replay_journal(
     schedule: colosseum_application::VerifiedSpsaSchedule,
     settings: SpsaRunSettings,
@@ -156,7 +152,7 @@ mod tests {
         VerifiedSpsaSchedule::verify_written(&artifact, artifact.clone()).unwrap()
     }
 
-    /// Four iterations of two games, each game naming `center_updates(k)`.
+    /// Four iterations of two games each.
     fn journal(center_updates: impl Fn(u32) -> Option<u32>) -> Vec<crate::journal::GameRecord> {
         (1..=8)
             .map(|number| {
@@ -170,9 +166,8 @@ mod tests {
             .collect()
     }
 
-    /// Each game's `center_updates` must be the rule's `max(0, k − L)` in an
-    /// overlapped tune and absent in a synchronous one; anything else is a
-    /// journal some other configuration wrote, and is refused.
+    /// `center_updates` must be `max(0, k - L)` in an overlapped tune and
+    /// absent in a synchronous one.
     #[test]
     fn a_journal_whose_center_updates_disagree_with_the_overlap_is_refused() {
         let overlapped = SpsaRunSettings::new(6, 2).unwrap().with_overlap(2);
@@ -185,7 +180,7 @@ mod tests {
         .unwrap();
         assert_eq!(replay.completed_iterations.len(), 4);
 
-        // One game claims the newest centre instead of the rule's.
+        // One game claims a newer centre than its overlap allows.
         let mut wrong = journal(|k| Some(k.saturating_sub(2)));
         wrong[6].center_updates = Some(3);
         let error = replay_journal(schedule(), overlapped, vec![16.0], wrong).unwrap_err();
@@ -204,8 +199,7 @@ mod tests {
         );
         assert!(error.to_string().contains("game 7"), "{error}");
 
-        // An overlapped tune's games without the field, and a synchronous
-        // tune's games with it, are refused alike.
+        // Missing in an overlapped tune, or present in a synchronous one.
         assert!(matches!(
             replay_journal(schedule(), overlapped, vec![16.0], journal(|_| None)),
             Err(SpsaDriverError::CenterUpdatesMismatch { game: 1, .. })

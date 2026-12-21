@@ -1,7 +1,6 @@
-//! The `host-load` command: each logical CPU's busy share over a window,
-//! and, given a run's command line, the share of each of its slots' CPUs, as
-//! the run would read them before its first game. It reads and launches
-//! nothing else, so a client can look before it starts a run.
+//! The `host-load` command: each logical CPU's busy share over a window and,
+//! given a run's command line, the share of each slot's CPUs. It starts no
+//! engine.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -44,8 +43,7 @@ fn parse_query_window(text: &str) -> Result<f64, String> {
     Ok(seconds)
 }
 
-/// One slot group's share of its CPUs outside the run over the window: with
-/// no run yet, the CPUs' busy share.
+/// One slot group's CPUs and how busy they were over the window.
 #[derive(Debug, Serialize)]
 pub(crate) struct QueryGroup {
     slots: Vec<usize>,
@@ -59,7 +57,7 @@ pub(crate) struct HostLoadQuery {
     window_secs: f64,
     interval_ms: u64,
     cpus: Vec<CpuShare>,
-    /// The slots of the command line given, absent without one.
+    /// The slots of the given command line.
     #[serde(skip_serializing_if = "Option::is_none")]
     groups: Option<Vec<QueryGroup>>,
 }
@@ -157,8 +155,8 @@ fn read_host(
     })
 }
 
-/// The slots a command line's dry run resolves: each slot's CPUs, `None`
-/// for a slot whose engines are not confined.
+/// Each slot's CPUs, from the command line's dry run; `None` for a slot whose
+/// engines are not confined.
 async fn command_slots(command: &[OsString]) -> Result<Vec<Option<Vec<LogicalCpuId>>>, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let output = tokio::process::Command::new(executable)
@@ -197,7 +195,7 @@ async fn command_slots(command: &[OsString]) -> Result<Vec<Option<Vec<LogicalCpu
         .collect())
 }
 
-/// The first array of slot allocations in a dry run's output.
+/// The first array of slot allocations anywhere in a dry run's JSON.
 fn find_slots(value: &Value) -> Option<&Vec<Value>> {
     match value {
         Value::Object(map) => {

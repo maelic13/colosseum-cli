@@ -1,21 +1,11 @@
-//! Reading a stored artifact's schema version before reading its fields.
-//!
-//! Every versioned artifact this CLI stores does two things: it refuses a
-//! schema version it cannot read, and it denies unknown fields so a stale file
-//! can never be half-understood. Deserializing first makes the second rule
-//! answer for the first. A field that moved between versions comes back as an
-//! unknown field, the refusal that names the version is never reached, and the
-//! user is told about a field instead of the version that renamed it.
-//!
-//! Asking for the version on its own costs one extra parse of a small file and
-//! keeps the versioned refusal reachable.
+//! Checks a stored artifact's schema version before its fields are parsed.
+//! Unknown fields are denied, so a full parse alone would name a field of
+//! another version instead of the version.
 
 use serde_json::Value;
 
-/// The schema version a document declares, if it declares one.
-///
-/// `None` means the field is absent, which the full parse then reports as the
-/// missing field it is.
+/// The schema version a document declares. `None` when it declares none, which
+/// the full parse reports as a missing field.
 #[must_use]
 pub fn declared_schema_version(document: &Value) -> Option<u32> {
     document
@@ -24,8 +14,8 @@ pub fn declared_schema_version(document: &Value) -> Option<u32> {
         .and_then(|version| u32::try_from(version).ok())
 }
 
-/// Refuse a document that declares a schema version this build cannot read,
-/// returning the version it declared.
+/// Refuse a document that declares an unsupported schema version, returning
+/// that version.
 pub fn require_schema_version(document: &Value, supported: u32) -> Result<(), u32> {
     match declared_schema_version(document) {
         Some(version) if version != supported => Err(version),
@@ -39,9 +29,7 @@ mod tests {
 
     #[test]
     fn a_declared_version_is_read_without_any_other_field() {
-        // Version 1 of the SPSA schedule artifact called the random-stream
-        // version `stats_version`, a field this build denies. The version is
-        // still readable, which is the whole point.
+        // The version is read although the other fields are unknown.
         let document: Value =
             serde_json::from_str(r#"{"schema_version":1,"stats_version":1,"nonsense":[1,2,3]}"#)
                 .unwrap();

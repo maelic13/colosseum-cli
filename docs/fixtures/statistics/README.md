@@ -1,7 +1,10 @@
 # Statistics fixture corpus
 
-This directory is the reproducible evidence set for `colosseum-core` paired
-statistics. It has two deliberately separate sources of truth:
+This directory is the evidence recorded for `colosseum-core`'s paired
+statistics. The unit tests in `crates/colosseum-core/src/stats.rs` hold the
+analytic values and the recorded sequential match (its pairs, stop and LLRs);
+the raw runs stay here with their tools, hashes and commands, and no test
+reads them. What follows is as written when they were taken. It has two deliberately separate sources of truth:
 
 | Source | Purpose | CI role |
 |---|---|---|
@@ -40,7 +43,7 @@ pwsh -File scripts/Generate-StatisticsFixture.ps1 `
   -EngineASource https://example.invalid/candidate -EngineALicense GPL-3.0-or-later `
   -EngineB C:\engines\baseline.exe -EngineBName Baseline `
   -EngineBSource https://example.invalid/baseline -EngineBLicense GPL-3.0-or-later `
-  -OutputDirectory tests/fixtures/statistics/external/my-run
+  -OutputDirectory docs/fixtures/statistics/external/my-run
 ```
 
 The resulting directory contains both runner consoles, PGNs and

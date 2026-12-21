@@ -1,4 +1,4 @@
-//! Generate and verify CLI documentation from the shipped Clap model.
+//! Writes the CLI command reference from the clap model, or checks it.
 
 use std::fmt::Write as _;
 use std::fs;

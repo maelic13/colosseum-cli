@@ -2,31 +2,24 @@
 
 use super::*;
 
-/// Read games from a PGN, using the schedule identity tags when they are there.
-///
-/// A Colosseum export names the pair each game belongs to and which colour
-/// assignment it is, so the pentanomial unit survives the round trip. Without
-/// a subject the outcome is taken from the pair's first engine — the one that
-/// had White in assignment 1 — which is the perspective the journal uses,
-/// so the two sources agree. A PGN without the tags yields no identity and the
-/// caller falls back to labelled unpaired statistics.
+/// Read games from a PGN, with the pair and colour assignment that a run's own
+/// tags name. Without a subject, each outcome is that of the pair's first
+/// engine, as in the journal. A PGN without the tags gives unpaired statistics.
 pub(super) fn pgn_games(
     text: &str,
     subject: Option<&str>,
 ) -> (Vec<RawGame>, bool, ExcludedGames, Option<[String; 2]>, bool) {
     let mut paired_capable = true;
     let mut excluded = ExcludedGames::default();
-    // Every engine the games name, and whether it was ever the perspective's
-    // engine and ever its opponent.
+    // Every engine named, with whether it was ever the perspective's engine and
+    // whether it was ever its opponent.
     let mut engines = BTreeMap::<String, (bool, bool)>::new();
     let games = split_pgn(text)
         .into_iter()
         .filter_map(|game| {
-            // A run's own export keeps the games it played but did not count:
-            // a game abandoned on an infrastructure fault, the pairs an SPRT
-            // finished after its boundary, and the games of an invalidated
-            // SPSA iteration. The official sample excludes them exactly as the
-            // journal does.
+            // A run's PGN also holds games that do not count: unscorable ones,
+            // pairs finished after an SPRT's boundary, and those of invalidated
+            // SPSA iterations.
             if let Some(class) = pgn_tag(game, "ColosseumSample")
                 .filter(|class| !class.eq_ignore_ascii_case(OFFICIAL_SAMPLE))
             {
@@ -45,8 +38,8 @@ pub(super) fn pgn_games(
                 Some(name) if white == name => Some(true),
                 Some(name) if black == name => Some(false),
                 Some(_) => return None,
-                // An even assignment is the same opening with the colours
-                // reversed, so its White is the pair's second engine.
+                // An even assignment has the colours reversed, so its White is
+                // the pair's second engine.
                 None => identity
                     .as_ref()
                     .map(|identity| identity.slot.is_first_assignment()),
@@ -75,8 +68,8 @@ pub(super) fn pgn_games(
         .collect::<Vec<_>>();
     let paired_capable = paired_capable && !games.is_empty();
     let names = pgn_engine_names(&engines);
-    // Colours are one engine's against one opponent: a PGN of more engines,
-    // a tournament's, has no single split to give.
+    // A colour split is one engine against one opponent, so a PGN of more
+    // engines has none.
     let games = if names.is_some() {
         games
     } else {
@@ -92,9 +85,8 @@ pub(super) fn pgn_games(
     (games, paired_capable, excluded, names, several_opponents)
 }
 
-/// The perspective's engine and its opponent, when a PGN names exactly two
-/// engines and each kept its side; a tournament's PGN names more, or swaps
-/// which engine of an encounter comes first.
+/// The perspective's engine and its opponent, when the PGN names exactly two
+/// engines and neither ever changes role.
 pub(super) fn pgn_engine_names(engines: &BTreeMap<String, (bool, bool)>) -> Option<[String; 2]> {
     let [(first, first_sides), (second, second_sides)] = engines.iter().collect::<Vec<_>>()[..]
     else {
@@ -107,7 +99,7 @@ pub(super) fn pgn_engine_names(engines: &BTreeMap<String, (bool, bool)>) -> Opti
     }
 }
 
-/// The schedule identity a Colosseum export carries.
+/// The pair, colour assignment and opening named by a run's PGN tags.
 #[derive(Debug, Clone)]
 pub(super) struct PgnIdentity {
     slot: PairSlot,
@@ -120,8 +112,8 @@ pub(super) fn pgn_identity(game: &str) -> Option<PgnIdentity> {
     if pair_number == 0 || pair_game == 0 {
         return None;
     }
-    // Both games of a pair must agree on their opening for the pair to be a
-    // pair at all, so the identity carries whichever the export named.
+    // Two games are a pair only on one opening, so the identity carries
+    // whichever tag names it.
     let opening = pgn_tag(game, "OpeningIndex")
         .or_else(|| pgn_tag(game, "OpeningLabel"))
         .unwrap_or_else(|| format!("pair {pair_number}"));

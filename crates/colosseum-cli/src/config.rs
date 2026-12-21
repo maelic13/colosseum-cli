@@ -1,4 +1,4 @@
-//! Deterministic run-file inheritance and configuration identity.
+//! The resolved configuration: defaults, run files and command line in layers.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -58,7 +58,7 @@ impl ResolvedConfig {
         resolved_path(&self.value, &self.origins, pointer)
     }
 
-    /// Write the exact bytes that were hashed plus human/audit sidecars.
+    /// Write the hashed bytes, their hash and the origin of each value.
     pub fn write_to(&self, directory: &Path) -> Result<(), ConfigError> {
         fs::create_dir_all(directory).map_err(|source| ConfigError::Write {
             path: directory.to_path_buf(),
@@ -165,8 +165,8 @@ pub fn built_in_defaults() -> Value {
     })
 }
 
-/// Resolve defaults, an optional inherited TOML run file, and CLI overrides.
-/// CLI unsets are applied after the file chain and before CLI values.
+/// Resolve the configuration in layers: defaults, the run file with those it
+/// extends, CLI unsets, then CLI values.
 pub fn resolve_config(
     defaults: Value,
     run_file: Option<&Path>,

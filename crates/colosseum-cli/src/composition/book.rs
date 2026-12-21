@@ -261,8 +261,8 @@ pub(crate) fn book_stats(input: &BookInput) -> Result<BookStatsReport, String> {
     let audit = audit_opening_book(&book).map_err(|error| error.to_string())?;
     let openings = load_openings_named(&book, 0).map_err(|error| error.to_string())?;
     let hash = hash_file_report(&input.input)?;
-    // Read in place from the compact list: an opening's identity is its start
-    // FEN and its move text, borrowed, so a large book is never copied.
+    // Openings are the same when start FEN and move text match. Both are
+    // borrowed, so a large book is not copied.
     let unique = (0..openings.len())
         .map(|index| (openings.start_fen(index), openings.moves_text(index)))
         .collect::<std::collections::HashSet<_>>()
@@ -377,8 +377,8 @@ pub(crate) fn slice_book(command: &BookSliceCommand) -> Result<BookSliceReport, 
     for opening in &selected {
         let fen = fen_after(opening.start_fen.as_deref(), &opening.moves)
             .ok_or_else(|| format!("cannot materialize opening {:?}", opening.label))?;
-        // The whole FEN: the four EPD fields and the move counters, so a
-        // slice plays as its book does.
+        // The full FEN, move counters included, so the slice plays like the
+        // book.
         output.push_str(&fen);
         output.push('\n');
     }

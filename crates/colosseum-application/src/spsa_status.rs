@@ -1,4 +1,4 @@
-//! Runtime-neutral, explicitly heuristic SPSA trajectory diagnostics.
+//! Progress of a running SPSA tune: trajectory heuristics and time left.
 
 use colosseum_core::SpsaScheduleArtifact;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ pub const SPSA_DIAGNOSTIC_MIN_HISTORY: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpsaTrajectoryPoint {
-    /// Zero-based iteration whose completed update produced this centre.
+    /// Zero-based.
     pub iteration: u32,
     pub value: f64,
     pub normalized_to_range: f64,
@@ -45,14 +45,12 @@ pub struct SpsaKnobDiagnostics {
     pub current_perturbation: f64,
     pub trajectory: Vec<SpsaTrajectoryPoint>,
     pub thirds: SpsaThirdsComparison,
-    /// The share of completed centres exactly on either bound; absent
-    /// before the first iteration.
+    /// The share of completed centres exactly on a range end.
     pub bound_contact_share: Option<f64>,
-    /// How far the centre has moved from its initial value, as a share of
-    /// the range.
+    /// Distance of the centre from its initial value, as a share of the range.
     pub net_movement_share_of_range: f64,
-    /// The span of the latest third of the centres, as a share of the range;
-    /// absent before [`SPSA_DIAGNOSTIC_MIN_HISTORY`] iterations.
+    /// Span of the latest third of the centres, as a share of the range; absent
+    /// before [`SPSA_DIAGNOSTIC_MIN_HISTORY`] iterations.
     pub latest_third_span_share_of_range: Option<f64>,
 }
 
@@ -64,19 +62,18 @@ pub struct SpsaEta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
     pub interpretation: String,
-    /// The time to the iteration this invocation was asked to stop at, when
-    /// that stop falls before the end of the tune. Absent without one.
+    /// Present when this invocation stops before the horizon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_point: Option<SpsaStopPointEta>,
 }
 
-/// The time left to a requested stop before the horizon, projected from the
-/// same observed rate as the time left to the end.
+/// Time left to a requested stop, at the same observed rate as the time to the
+/// end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaStopPointEta {
-    /// The committed-iteration count the tune stops at.
+    /// Committed iterations at the stop.
     pub iteration: u32,
-    /// Zero once the stop point is reached; absent while the rate is unknown.
+    /// Zero once the stop is reached; absent while the rate is unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remaining_seconds: Option<f64>,
 }
@@ -273,8 +270,7 @@ fn eta(
     })
 }
 
-/// The time to a stop requested before the horizon, at the rate the time to
-/// the end uses. A stop at or past the horizon is the end, so it adds nothing.
+/// `None` for a stop at or past the horizon, which is the end itself.
 fn stop_point(
     settings: SpsaRunSettings,
     completed: u32,
@@ -431,8 +427,8 @@ mod tests {
         assert_eq!(thirds[0].mean, 25.0);
         assert_eq!(thirds[1].mean, 50.5);
         assert_eq!(thirds[2].mean, 51.075);
-        // One centre of six on the minimum; 1.05 moved from 50 in 100; the
-        // latest third, 51.1 and 51.05, spans 0.05.
+        // One centre of six is on the minimum; the centre moved 1.05 from 50 in
+        // a range of 100; the latest third, 51.1 and 51.05, spans 0.05.
         assert_eq!(knob.bound_contact_share, Some(1.0 / 6.0));
         assert!((knob.net_movement_share_of_range - 0.0105).abs() < 1e-12);
         let span = knob.latest_third_span_share_of_range.unwrap();
@@ -499,11 +495,9 @@ mod tests {
                 remaining_seconds: Some(40.0)
             })
         );
-        // A reached stop has no time left; the end still has its own.
         let eta = status(6, Some(6));
         assert_eq!(eta.stop_point.unwrap().remaining_seconds, Some(0.0));
         assert_eq!(eta.remaining_seconds, Some(30.0));
-        // No stop, or a stop that is the end, adds nothing.
         assert_eq!(status(2, None).stop_point, None);
         assert_eq!(status(2, Some(9)).stop_point, None);
         assert_eq!(status(2, Some(12)).stop_point, None);

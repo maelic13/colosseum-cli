@@ -5,16 +5,14 @@
     "base",
     "--games",
     "4",
-    "--a-option",
-    "NoEquals",
-    "--memory-budget-mb",
-    "100",
+    "--b-increment-ms",
+    "10",
     "--dry-run",
     "--json"
   ],
   "exit": 2,
   "stderr": [
-    "configuration error: UCI option must use NAME=VALUE syntax"
+    "configuration error: engine B increment requires a base time"
   ],
   "stdout": ""
 }

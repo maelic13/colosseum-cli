@@ -1,11 +1,9 @@
-//! Run files as a run reads them: what the command line replaces is said, and
-//! kept in the run record.
+//! Run files combined with the command line.
 
 use serde_json::Value;
 
-/// A side's option list on the command line replaces the run file's, as
-/// documented; the entries that drops are named on standard error and kept in
-/// the run record, so a run that lost `Threads` never loses it silently.
+/// An option list on the command line replaces the run file's. The entries it
+/// drops are named on standard error and in the run record.
 #[test]
 fn a_command_line_option_list_that_drops_run_file_entries_is_warned_and_recorded() {
     let root = tempfile::tempdir().unwrap();
@@ -63,10 +61,8 @@ fn a_command_line_option_list_that_drops_run_file_entries_is_warned_and_recorded
     );
 }
 
-/// A planning command reads the run file of the run it plans: `spsa plan`
-/// takes the tune's own run file and plans exactly what the flags it names
-/// would, leaving out, and naming, the options that only playing the tune
-/// uses. `tournament plan` does the same with a tournament's.
+/// `spsa plan` and `tournament plan` accept the run file of the run they plan.
+/// They use the options that affect the plan and name the ones they leave out.
 #[test]
 fn a_plan_reads_the_run_file_of_the_run_it_plans() {
     let root = tempfile::tempdir().unwrap();
@@ -128,7 +124,7 @@ fn a_plan_reads_the_run_file_of_the_run_it_plans() {
         serde_json::from_slice::<Value>(&explicit.stdout).unwrap()
     );
 
-    // A command-line flag still overrides the run file's value.
+    // A command-line flag overrides the run file's value.
     let shorter = crate::cli_command()
         .current_dir(root.path())
         .arg("--run-file")
@@ -163,10 +159,8 @@ fn a_plan_reads_the_run_file_of_the_run_it_plans() {
     );
 }
 
-/// A tournament run in the gauntlet format plays the run file it is given:
-/// `--format gauntlet` is a value, not the `gauntlet` planner, so none of
-/// the run file's options is left out, whether the command line names the
-/// command or the run file does.
+/// `gauntlet` as the value of `--format` must not be taken for the `gauntlet`
+/// planner, which would leave out the run file's playing options.
 #[test]
 fn a_gauntlet_format_tournament_run_keeps_every_run_file_option() {
     let root = tempfile::tempdir().unwrap();

@@ -1,8 +1,7 @@
-//! Clocks with repeating periods: what the engines are told, what the PGN and
-//! a forfeit's forensic say, and that every game-playing command takes them.
-//!
-//! The fixture engine logs every command it receives, so `movestogo` and the
-//! clocks are read from the engines' side.
+//! Clocks with repeating periods, as the engines, the PGN and a forfeit's
+//! forensic report them, and on every game-playing command. The fixture logs
+//! every command, so `movestogo` and the clocks are read as the engines got
+//! them.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -30,8 +29,8 @@ fn succeeded(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// The scripted game played `games` times on `controls`, each engine logging
-/// to `a.log` or `b.log` in `root`. Returns the PGN.
+/// Play the scripted game `games` times on `controls`, with each engine's
+/// commands in `a.log` or `b.log` under `root`. Returns the PGN.
 fn scripted_match(root: &Path, games: &str, controls: &[&str]) -> String {
     let script = root.join("script.txt");
     std::fs::write(&script, SCRIPT).unwrap();
@@ -61,7 +60,6 @@ fn scripted_match(root: &Path, games: &str, controls: &[&str]) -> String {
     std::fs::read_to_string(run.join("games.pgn")).unwrap()
 }
 
-/// The `go` commands an engine was sent.
 fn searches(root: &Path, side: &str) -> Vec<String> {
     std::fs::read_to_string(root.join(format!("{side}.log")))
         .unwrap()
@@ -72,15 +70,12 @@ fn searches(root: &Path, side: &str) -> Vec<String> {
         .collect()
 }
 
-/// The value after `name` in a `go` command, if it has one.
 fn field(go: &str, name: &str) -> Option<u64> {
     let mut words = go.split_whitespace();
     words.find(|word| *word == name)?;
     words.next()?.parse().ok()
 }
 
-/// Ten moves in five seconds: both sides count ten to one and start again,
-/// with the next five seconds added to what they had left.
 #[test]
 fn movestogo_counts_each_period_down_and_the_next_one_adds_its_time() {
     let root = tempfile::tempdir().unwrap();
@@ -115,8 +110,7 @@ fn movestogo_counts_each_period_down_and_the_next_one_adds_its_time() {
     assert!(pgn.contains("[TimeControl \"10/5\"]"), "{pgn}");
 }
 
-/// The sides' controls may differ, in kind too: only the side whose clock
-/// has periods is told moves to go, whichever colour it plays.
+/// Only the side whose clock has periods gets `movestogo`, with either colour.
 #[test]
 fn a_side_with_periods_may_play_one_without() {
     let root = tempfile::tempdir().unwrap();
@@ -147,8 +141,8 @@ fn a_side_with_periods_may_play_one_without() {
     assert!(!pgn.contains("[TimeControl "), "{pgn}");
 }
 
-/// Each engine move's `t` and `c` comment fields, in movetext order, with
-/// the colour that played it. The scripted game has no book moves.
+/// The `t` and `c` comment fields of each engine move and its colour. The
+/// scripted game has no book moves.
 fn charged_and_clock(pgn: &str) -> Vec<(char, u64, Option<u64>)> {
     let movetext = pgn
         .lines()
@@ -172,10 +166,9 @@ fn charged_and_clock(pgn: &str) -> Vec<(char, u64, Option<u64>)> {
         .collect()
 }
 
-/// The mover's clock after each move is in its comment: what it had, less
-/// the charged time, plus its increment and, when the move ended a period,
-/// the next period's time. Both are whole milliseconds rounded down, so the
-/// sum may be a millisecond out; the engine is told the same clock exactly.
+/// `c` is the clock after the move: the clock before it, less the charged time,
+/// plus the increment and, at the end of a period, the next period's time. The
+/// fields are rounded down to milliseconds, so the sum may be 1 ms out.
 #[test]
 fn every_move_comment_carries_the_mover_clock_after_the_move() {
     let root = tempfile::tempdir().unwrap();
@@ -214,7 +207,7 @@ fn every_move_comment_carries_the_mover_clock_after_the_move() {
                 (after as i64 - expected).abs() <= 1,
                 "{colour} move {played}: c={after}, expected {expected}: {pgn}"
             );
-            // The next search is told exactly this clock.
+            // The next search gets exactly this clock.
             if let Some(&next) = told.get(played) {
                 assert_eq!(next, after, "{colour} move {played}: {pgn}");
             }
@@ -224,7 +217,6 @@ fn every_move_comment_carries_the_mover_clock_after_the_move() {
     }
 }
 
-/// Off a clock there is no clock to report, so the field is absent.
 #[test]
 fn a_move_off_the_clock_carries_no_clock() {
     let root = tempfile::tempdir().unwrap();
@@ -234,8 +226,8 @@ fn a_move_off_the_clock_carries_no_clock() {
     assert!(moves.iter().all(|(_, _, clock)| clock.is_none()), "{pgn}");
 }
 
-/// The other controls' tags, in the standard's seconds too. A search bounded
-/// by depth or nodes has no time control, and its limit has its own tag.
+/// Tags are in seconds. A depth or node limit is no time control and has a tag
+/// of its own.
 #[test]
 fn every_control_writes_the_standard_time_control_tag() {
     for (controls, tags) in [
@@ -266,8 +258,8 @@ fn every_control_writes_the_standard_time_control_tag() {
     }
 }
 
-/// Two moves in a second, thinking 600 ms on each: the second completes the
-/// period but overruns it, and forfeits before any time is added.
+/// Two moves in a second at 600 ms each: the second overruns the period, so the
+/// engine forfeits before the next period's time is added.
 #[test]
 fn overrunning_the_last_move_of_a_period_forfeits_and_the_forensic_counts_it() {
     let root = tempfile::tempdir().unwrap();

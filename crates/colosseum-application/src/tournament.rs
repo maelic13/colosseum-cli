@@ -49,11 +49,8 @@ pub struct TournamentCompletedGame {
     pub termination: Termination,
 }
 
-/// One participant pinned at a supplied rating for this tournament.
-///
-/// This is how a newcomer is placed in an established pool without spending
-/// games re-measuring the pool: the field is an input, and only the remaining
-/// participants are estimated against it and each other.
+/// A participant pinned at a supplied rating, so a newcomer can be rated
+/// against a known pool.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TournamentFixedRating {
     pub participant: ParticipantId,
@@ -67,10 +64,9 @@ pub struct TournamentStanding {
     pub name: String,
     pub initial_rating: f64,
     pub rating: f64,
-    /// `None` for a pinned participant: a supplied rating has no interval,
-    /// because this tournament did not estimate it.
+    /// `None` for a pinned participant: its rating is an input.
     pub error_95: Option<f64>,
-    /// The rating is a supplied input rather than an estimate.
+    /// The rating was supplied, not estimated.
     pub fixed: bool,
     pub points: f64,
     pub games: u32,
@@ -85,8 +81,7 @@ pub struct TournamentResults {
     pub games_attempted: usize,
     pub games_scored: usize,
     pub anchor: Option<ParticipantId>,
-    /// Every pinned rating this tournament was given, including the degenerate
-    /// single `anchor`, retained as a run input.
+    /// Every pinned rating, a lone `anchor` included.
     pub fixed_ratings: Vec<TournamentFixedRating>,
     pub standings: Vec<TournamentStanding>,
     pub standings_csv: String,
@@ -197,12 +192,9 @@ impl RateTournament {
         Self::execute_with_fixed_field(plan, games, anchor, &[])
     }
 
-    /// Rate a tournament against a fixed field.
-    ///
-    /// Pinned participants keep their supplied rating exactly; everyone else is
-    /// estimated jointly against them and each other through the same anchored
-    /// maximum-likelihood rating the single-anchor case uses. A lone `anchor`
-    /// is that case: it is pinned at its own prior.
+    /// Anchored maximum-likelihood ratings. Pinned participants keep their
+    /// supplied rating and the rest are estimated jointly against them; a lone
+    /// `anchor` is pinned at its own prior.
     pub fn execute_with_fixed_field(
         plan: &TournamentPlan,
         games: &[TournamentCompletedGame],
@@ -241,8 +233,7 @@ impl RateTournament {
                 .find(|participant| participant.participant.id == anchor)
                 .map_or(0.0, |participant| participant.initial_rating);
             if pinned.insert(anchor, prior).is_some() {
-                // Naming one participant twice is ambiguous about which rating
-                // is meant, and a silent winner is exactly the wrong answer.
+                // Pinned twice, so it is unclear which rating is meant.
                 return Err(TournamentResultError::DuplicateFixedParticipant);
             }
         }
@@ -287,8 +278,8 @@ impl RateTournament {
                 black_move_ms: None,
             });
         }
-        // A pinned rating replaces the participant's prior, so the fixed field
-        // is exactly the scale the free participants are measured against.
+        // A pinned rating replaces the participant's prior, which puts the free
+        // participants on the pinned scale.
         let priors = plan
             .participants
             .iter()
@@ -381,7 +372,7 @@ impl RateTournament {
             games_attempted: games.len(),
             games_scored: games.iter().filter(|game| game.scorable).count(),
             anchor,
-            // Participant order, so the recorded inputs are stable.
+            // In participant order, so the record is reproducible.
             fixed_ratings: plan
                 .participants
                 .iter()
@@ -574,8 +565,8 @@ mod tests {
         assert!(first.crosstable_csv.contains("engine-0"));
     }
 
-    /// Schedules as `number:round:white:black` rows, participants numbered
-    /// from one in field order.
+    /// Rows of `number:round:white:black`, participants numbered from one in
+    /// field order.
     fn schedule_rows(plan: &TournamentPlan) -> Vec<String> {
         plan.schedule
             .iter()
@@ -591,9 +582,8 @@ mod tests {
             .collect()
     }
 
-    /// The GUI's shared-core schedules and its stored-result ratings for one
-    /// four-engine field, recorded in `docs/fixtures/phase7/gui-parity.json`.
-    /// The CLI must plan the same games and rate the same results to 0.01 Elo.
+    /// Golden test against `docs/fixtures/phase7/gui-parity.json`: the same
+    /// schedules, and ratings within 0.01 Elo.
     #[test]
     fn schedules_and_ratings_match_the_recorded_gui_oracle() {
         const FIELD: [(&str, f64); 4] = [

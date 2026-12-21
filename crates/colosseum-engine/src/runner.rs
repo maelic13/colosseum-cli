@@ -1,9 +1,6 @@
-//! The game runner: drive two engines through one complete game.
-//!
-//! Uses `shakmaty` for legality/SAN and natural game-end detection, normalizes engine
-//! scores to White's point of view for [`adjudicate`], and produces valid PGN. The
-//! engines are spawned, configured, played and shut down within [`run_game`], so a
-//! game owns its processes (and `kill_on_drop` cleans them up on cancellation).
+//! The game runner: plays one complete game between two UCI engines. `shakmaty`
+//! checks legality and natural endings, and scores are turned to White's point
+//! of view for [`adjudicate`]. Dropping the game's future kills its engines.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -27,27 +24,26 @@ use crate::pgn::{
 };
 use crate::round_trip::{FORENSIC_LEGEND, RoundTripMaxima, RoundTripRecorder};
 
-/// Centipawn magnitude used to represent mate scores for adjudication.
+/// Centipawns that stand for a mate score in adjudication.
 const ADJ_MATE_CP: i32 = 100_000;
-/// Hard safety cap on plies (natural draw rules normally end games far sooner).
+/// Safety cap; the natural draw rules end games far sooner.
 const MAX_PLIES: usize = 6000;
-/// Wall-clock safety cutoff for node-/depth-limited searches, which carry no clock
-/// of their own. A search that blows past this is treated as a crash-class hang.
+/// Deadline of a node- or depth-limited search, which has no clock. A search
+/// that passes it is taken for hung and forfeits.
 const FIXED_SEARCH_DEADLINE: Duration = Duration::from_secs(600);
-/// How long an engine gets to answer `stop` when its ponder prediction missed.
+/// How long an engine has to answer `stop` to a ponder search.
 const PONDER_STOP_DEADLINE: Duration = Duration::from_secs(5);
-/// How long a forfeited search's `bestmove` is waited for after the deadline,
-/// only to learn when it came. The result is already decided.
+/// How long to wait for the `bestmove` of a search that already forfeited, only
+/// to learn when it came.
 const LATE_BESTMOVE_WINDOW: Duration = Duration::from_secs(1);
 
-/// The charged interval of one search: from the start of the `go` write to
-/// the arrival of the `bestmove` line on the pipe, as the reader thread
-/// stamped it. Version 1 ended when the game's task read the line, which let
-/// anything that delayed the task be charged to the engine.
+/// Charged time: from the start of the `go` write to the arrival of `bestmove`
+/// on the pipe, as the reader thread stamps it. A delay in the game's own task
+/// is therefore not charged to the engine.
 pub const CLOCK_MODEL_ID: &str = "go-write-to-bestmove-arrival";
 pub const CLOCK_MODEL_VERSION: u32 = 2;
 
-/// Nanoseconds to the nearest millisecond, halves away from zero.
+/// Halves round away from zero.
 fn round_ns_to_ms(nanos: i64) -> i64 {
     let half = if nanos < 0 { -500_000 } else { 500_000 };
     nanos.saturating_add(half) / 1_000_000
@@ -57,21 +53,17 @@ fn color_idx(color: Color) -> usize {
     if color == Color::White { 0 } else { 1 }
 }
 
-/// Build the live-view `info` sink for one side (used for real searches and
-/// ponder searches alike). Fast engines emit hundreds of info lines per
-/// second, and taking the mutex + cloning the PV for each one is wasted work
-/// whether or not anyone is watching — so a new depth always publishes (it
-/// also appends a search-log line) and in between updates are capped at
-/// ~10 Hz, which is the GUI's repaint rate anyway. `begin` anchors the log's
-/// elapsed column for engines that report no `time`.
+/// Writes one side's `info` lines to the live state. An engine can send
+/// hundreds a second, so only a new depth is always written, and the rest at
+/// most ten times a second. `begin` times log lines that report no `time`.
 fn live_info_sink<'a>(
     live: &'a LiveGameHandle,
     is_white: bool,
     begin: std::time::Instant,
 ) -> impl FnMut(&colosseum_uci::InfoLine) + 'a {
     let mut last_publish: Option<std::time::Instant> = None;
-    // Seed from the existing log so a sink created mid-search (ponderhit
-    // continues the ponder's log) doesn't re-log an already-shown depth.
+    // A `ponderhit` continues the ponder's log, so its new sink must not log
+    // the last depth again.
     let mut last_log_depth: u32 = live.lock().map_or(0, |lg| {
         let log = if is_white {
             &lg.white_log
@@ -90,7 +82,7 @@ fn live_info_sink<'a>(
         }
         last_publish = Some(now);
         let Ok(mut lg) = live.lock() else { return };
-        // Reborrow through the guard so the two fields can be split.
+        // Reborrow, so that two fields can be borrowed at once.
         let lg = &mut *lg;
         let white_pov_score = info.score.map(|s| to_white_pov(s, is_white));
         let (side, log) = if is_white {
@@ -138,18 +130,16 @@ fn live_info_sink<'a>(
     }
 }
 
-/// How to launch and configure one side.
 #[derive(Debug, Clone)]
 pub struct EngineGameSpec {
     pub id: EngineId,
     pub name: String,
     pub spawn: SpawnOptions,
-    /// Resolved `setoption` commands (`value` is `None` for buttons).
+    /// `setoption` commands; the value is `None` for a button.
     pub options: Vec<(String, Option<String>)>,
     pub allocated_cpus: CpuAllocation,
 }
 
-/// Everything needed to play one game.
 #[derive(Debug, Clone)]
 pub struct GameSpec {
     pub game_id: GameId,
@@ -159,34 +149,30 @@ pub struct GameSpec {
     pub round: u32,
     pub white: EngineGameSpec,
     pub black: EngineGameSpec,
-    /// `None` => standard start position.
+    /// `None` is the standard start position.
     pub start_fen: Option<String>,
-    /// Opening moves (UCI) to pre-play from `start_fen` before the engines move.
+    /// UCI moves played from `start_fen` before the engines take over.
     pub opening_moves: Vec<String>,
     pub white_time_control: TimeControl,
     pub black_time_control: TimeControl,
-    /// Both controls as the forensics name them. The PGN derives its tags
-    /// from the controls themselves.
+    /// Both controls, as an incident report names them.
     pub time_control_label: String,
     pub adjudication: AdjudicationConfig,
-    /// Drive the UCI ponder protocol: engines think on the opponent's time
-    /// (`go ponder` / `ponderhit` / `stop`).
+    /// Engines think on the opponent's time (`go ponder`, `ponderhit`, `stop`).
     pub ponder: bool,
     pub white_time_margin: Duration,
     pub black_time_margin: Duration,
     pub handshake_timeout: Duration,
-    /// Schedule identity written into the exported game; `None` for callers
-    /// that do not schedule colour-reversed pairs.
+    /// The game's place in its schedule, for the PGN; `None` when games are not
+    /// paired.
     pub identity: Option<GamePairIdentity>,
-    /// The CPU slot this game holds, counting from zero; `None` for callers
-    /// that do not place games on slots.
+    /// The CPU slot the game holds, from zero; `None` without slots.
     pub slot: Option<usize>,
-    /// Where each engine process this game spawns is registered as the run's
-    /// for the host-load sampler; `None` when nothing samples.
+    /// Where spawned engines are registered for the host-load sampler; `None`
+    /// when nothing samples.
     pub host_load: Option<EngineRegistry>,
 }
 
-/// The outcome of a finished game.
 #[derive(Debug, Clone)]
 pub struct GameReport {
     pub game_id: GameId,
@@ -201,7 +187,7 @@ pub struct GameReport {
     pub pgn: String,
     pub clock_accounting: ClockAccountingReport,
     pub fault: Option<GameFault>,
-    /// Set when the game ended due to an engine problem (crash/illegal/timeout).
+    /// Set when an engine or the harness failed.
     pub error: Option<String>,
 }
 
@@ -253,27 +239,20 @@ pub struct ClockAccountingReport {
     pub monotonic_resolution_ns: u64,
     pub white_charged_elapsed: Option<ChargedElapsedSummary>,
     pub black_charged_elapsed: Option<ChargedElapsedSummary>,
-    /// Where White's search time went: the largest value each phase of its
-    /// round trips reached.
+    /// The largest value each phase of White's searches reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub white_round_trip: Option<RoundTripMaxima>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub black_round_trip: Option<RoundTripMaxima>,
-    /// Where the game's wall time went, charged or not. Absent when the game
-    /// never reached its first search.
+    /// Wall time by phase; `None` when the game never reached its first search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phases: Option<GamePhases>,
 }
 
-/// A game's wall time by phase, in nanoseconds of the monotonic clock.
-///
-/// Start-up, play and teardown follow each other: the game runner starting to
-/// the first search, the first search to the end of the last, and that end to
-/// both engine processes having exited. Play is the charged time of both
-/// sides plus `uncharged_play_ns`, which the last three fields divide: the
-/// runner's own work between one search returning and the next starting, the
-/// `position` written before each `go`, and each `bestmove` arriving to its
-/// search returning to the runner.
+/// A game's wall time by phase: start-up until the first search, play until the
+/// last one ends, teardown until both engines have exited. Play is the charged
+/// time plus the uncharged, which includes the runner's work between searches,
+/// writing `position`, and handing over each `bestmove` that arrived.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GamePhases {
     pub startup_ns: u64,
@@ -286,7 +265,6 @@ pub struct GamePhases {
     pub teardown_ns: u64,
 }
 
-/// Stamps a game takes to build its [`GamePhases`].
 #[derive(Debug, Default)]
 struct PhaseClock {
     first_search: Option<std::time::Instant>,
@@ -298,7 +276,6 @@ struct PhaseClock {
 }
 
 impl PhaseClock {
-    /// A search is about to be issued at `begin`.
     fn search_begins(&mut self, begin: std::time::Instant) {
         self.first_search.get_or_insert(begin);
         if let Some(returned) = self.last_return {
@@ -306,8 +283,6 @@ impl PhaseClock {
         }
     }
 
-    /// The search issued at `begin` returned at `returned`, with the timing
-    /// its engine recorded.
     fn search_returned(
         &mut self,
         begin: std::time::Instant,
@@ -348,7 +323,6 @@ impl PhaseClock {
     }
 }
 
-/// Per-side running average of reported nps.
 #[derive(Default)]
 struct NpsAccumulator {
     total: u128,
@@ -372,7 +346,6 @@ impl NpsAccumulator {
     }
 }
 
-/// Per-side running average of reported search depth.
 #[derive(Default)]
 struct DepthAccumulator {
     total: u64,
@@ -396,7 +369,7 @@ impl DepthAccumulator {
     }
 }
 
-/// Per-side running average of wall-clock time spent per move.
+/// Charged time per move, for the average and the run record's summary.
 #[derive(Default)]
 struct MoveTimeAccumulator {
     total_ms: u128,
@@ -477,27 +450,21 @@ fn clock_accounting_report(
     }
 }
 
-/// The result of preparing one engine for a game. (The `Ready` variant holds
-/// the full process inline; this enum is short-lived and immediately matched,
-/// so the size difference between variants is immaterial.)
+/// An engine prepared for a game, or why not. It is matched at once, so the
+/// size of `Ready` does not matter.
 #[allow(clippy::large_enum_variant)]
 enum Prepared {
-    /// Handshaken, configured, and ready to play.
     Ready(EngineProcess),
-    /// Setup failed *after* the process spawned — the process is retained so
-    /// its UCI transcript and stderr can go into an incident report (this is
-    /// where finicky engines like Deep Junior die: on handshake / setoption /
-    /// `ucinewgame`, not mid-game).
+    /// Setup failed after the process started; it is kept for its transcript
+    /// and stderr.
     Failed(UciError, Box<EngineProcess>),
-    /// The process never spawned (bad path, missing DLL, etc.); no forensics
-    /// beyond the error itself.
+    /// The process never started, so there is only the error.
     NoSpawn(UciError),
-    /// The process spawned, but the harness could not apply/verify the
-    /// requested resource boundary. This must never become a forfeit.
+    /// The process started, but its CPU affinity could not be applied or
+    /// verified. That is the harness's fault, so it is not a forfeit.
     Infrastructure(String, Box<EngineProcess>),
 }
 
-/// Run the handshake / option / ready sequence on an already-spawned engine.
 async fn init_engine(
     engine: &mut EngineProcess,
     spec: &EngineGameSpec,
@@ -513,8 +480,8 @@ async fn init_engine(
     Ok(())
 }
 
-/// Tell the host-load sampler that `engine` is the run's, from its first
-/// moment, with the CPUs it may use.
+/// Registers `engine` for the host-load sampler, right after its spawn so that
+/// all its time counts as the run's.
 fn register_engine(registry: &EngineRegistry, engine: &EngineProcess, cpus: &CpuAllocation) {
     let Some(pid) = engine.id() else {
         return;
@@ -529,8 +496,7 @@ fn register_engine(registry: &EngineRegistry, engine: &EngineProcess, cpus: &Cpu
     }
 }
 
-/// Spawn, configure, and ready one engine for a game — retaining the process
-/// on setup failure so the caller can capture forensics.
+/// A process that fails its setup is kept for the incident report.
 async fn prepare(
     spec: &EngineGameSpec,
     handshake_timeout: Duration,
@@ -562,19 +528,13 @@ async fn prepare(
     }
 }
 
-/// How long an engine kept for the next game has to answer `isready` once its
-/// game is over. An engine that cannot is not kept.
+/// How long an engine has to answer `isready` after a game in order to be kept.
 const KEEP_READY_DEADLINE: Duration = Duration::from_secs(2);
 
-/// An engine process kept for the next game on its slot, with what it was
-/// launched and configured with.
-///
-/// Keeping it saves the operating system's cost of starting a process every
-/// game, and it means an engine's one-time work (tables built on first use,
-/// memory touched once) is paid once per run rather than inside some game's
-/// search, as a runner that keeps its engines alive for a whole tournament
-/// behaves. It is kept only after a game in which it did not fault and after
-/// which it answered `isready`.
+/// An engine process kept for the slot's next game. Process start-up and
+/// one-time work, such as tables built on first use, are then paid once per run
+/// and not inside a game's search. Only an engine that did not fault and
+/// answers `isready` is kept.
 pub struct KeptEngine {
     process: EngineProcess,
     spawn: SpawnOptions,
@@ -583,14 +543,13 @@ pub struct KeptEngine {
 }
 
 impl KeptEngine {
-    /// End the process, gracefully if it answers.
     pub async fn quit(self) {
         let _ = self.process.quit(Duration::from_millis(500)).await;
     }
 
-    /// Whether this process can play `spec`'s side: the same executable,
-    /// arguments, directory, environment and CPUs, and the same options by
-    /// name. Values may differ; only the changed ones are sent.
+    /// Whether this process can play `spec`: its launch settings, CPUs and
+    /// option names must match. Option values may differ, and the changed ones
+    /// are sent.
     fn fits(&self, spec: &EngineGameSpec) -> bool {
         self.spawn == spec.spawn
             && self.cpus == spec.allocated_cpus
@@ -603,8 +562,8 @@ impl KeptEngine {
     }
 }
 
-/// Ready an engine for a game: the kept one when it fits, refreshed, or a
-/// fresh process. A kept engine that does not fit is quit first.
+/// Reuses the kept engine when it fits, and otherwise quits it and starts a
+/// fresh process.
 async fn prepare_or_reuse(
     spec: &EngineGameSpec,
     kept: Option<KeptEngine>,
@@ -631,10 +590,9 @@ async fn prepare_or_reuse(
     }
 }
 
-/// The setup of a fresh engine less its handshake: the options that changed
-/// (a buttons is pressed again, as a fresh engine's would be; an unchanged
-/// `Hash` is not resent, which would reallocate the table), then ready, new
-/// game, ready.
+/// Sets up a kept engine: sends the changed options, presses the buttons again
+/// and starts a new game. An unchanged `Hash` is not sent, since that would
+/// reallocate the table.
 async fn refresh_engine(
     engine: &mut EngineProcess,
     previous: &[(String, Option<String>)],
@@ -651,8 +609,8 @@ async fn refresh_engine(
     engine.is_ready(handshake_timeout).await
 }
 
-/// After a game: quit the engine, or keep it when asked to and it is fit to
-/// play again. A ponder still running is stopped first.
+/// Quits the engine, or keeps it if it can play again. A running ponder search
+/// is stopped first.
 async fn finish_engine(
     mut engine: EngineProcess,
     spec: &EngineGameSpec,
@@ -680,17 +638,15 @@ async fn finish_engine(
     None
 }
 
-/// Play one complete game and return its report. Never panics on engine misbehavior.
-/// `live` is updated throughout for the GUI's live view. The game starts its
-/// own engine processes and ends them.
+/// Plays one game, starting and ending its own engine processes. An engine's
+/// fault is in the report.
 pub async fn run_game(spec: GameSpec, live: LiveGameHandle) -> GameReport {
     play(spec, live, [None, None], false).await.0
 }
 
-/// Play one game with the engines kept from the slot's previous game,
-/// `[white, black]`, and return the engines fit to keep for its next one.
-/// An engine that faulted, or does not answer after the game, is not
-/// returned; a missing or unfitting one is started fresh.
+/// Plays one game with the engines kept from the slot's last one, White's
+/// first, and returns those fit for the next. A missing or unfitting engine is
+/// started fresh.
 pub async fn run_game_keeping(
     spec: GameSpec,
     live: LiveGameHandle,
@@ -708,9 +664,8 @@ async fn play(
     let game_start = std::time::Instant::now();
     let monotonic_resolution_ns = monotonic_resolution_ns();
 
-    // A start position that does not parse is an error before any engine
-    // starts: the engines would be sent that FEN while the harness judged a
-    // different game.
+    // An invalid start position is refused before any engine starts: the
+    // engines and the harness could otherwise play from different positions.
     let mut pos = match initial_position(spec.start_fen.as_deref()) {
         Ok(pos) => pos,
         Err(message) => {
@@ -726,10 +681,8 @@ async fn play(
         }
     };
 
-    // Both engines are spawned, handshaken and configured at once: an old
-    // engine's slow start no longer delays the other's, and neither side's
-    // setup waits in line. Each side keeps its own outcome, so a failure's
-    // forensics still belong to the side that failed.
+    // Both engines are set up at once, so that one's slow start does not add to
+    // the other's. Each side keeps its own outcome for the incident report.
     let [kept_white, kept_black] = kept;
     let (white, black) = tokio::join!(
         prepare_or_reuse(
@@ -763,7 +716,7 @@ async fn play(
 
     let mut san_moves: Vec<String> = Vec::new();
     let mut uci_moves: Vec<String> = Vec::new();
-    // One comment per half-move, parallel to `san_moves`.
+    // One per half-move, parallel to `san_moves`.
     let mut annotations: Vec<MoveAnnotation> = Vec::new();
     let mut white_pov: Vec<i32> = Vec::new();
     let mut last_white_pov = 0i32;
@@ -774,26 +727,24 @@ async fn play(
     let mut black_depth = DepthAccumulator::default();
     let mut white_move_time = MoveTimeAccumulator::default();
     let mut black_move_time = MoveTimeAccumulator::default();
-    // Per colour, where each search's time went.
     let mut round_trips = [RoundTripRecorder::default(), RoundTripRecorder::default()];
-    // The search that lost on time, for the PGN: it played no move, but its
-    // overhead is the one that mattered.
+    // The search that lost on time. It played no move, but its overhead belongs
+    // in the PGN.
     let mut forfeited_search: Option<SearchAnnotation> = None;
     let mut phase_clock = PhaseClock::default();
-    // Per color: the predicted reply the engine is currently pondering on
-    // (canonical UCI) and when that ponder search started. `Some` means a
-    // `go ponder` is outstanding and must be resolved before the engine's
-    // next search.
+    // Per colour, the reply (canonical UCI) an engine is pondering on and when
+    // that search started. `Some` is a `go ponder` that must be resolved before
+    // the engine's next search.
     let mut ponder_pred: [Option<(String, std::time::Instant)>; 2] = [None, None];
 
-    // The position the game starts from is its first occurrence (FIDE Laws,
-    // Article 9.2): its third occurrence is a threefold, not its fourth.
+    // The start position is its own first occurrence, so its third is a
+    // threefold.
     *repetitions
         .entry(pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal))
         .or_insert(0) += 1;
 
-    // Pre-play the assigned opening moves before the engines take over. These
-    // were validated when the book was loaded, but we re-validate defensively.
+    // The book loader has already checked these moves; an illegal one would end
+    // the opening here.
     for uci in &spec.opening_moves {
         let Some(legal) = uci
             .parse::<UciMove>()
@@ -841,8 +792,8 @@ async fn play(
             time_margin_for(&spec, mover),
         );
 
-        // Resolve the mover's outstanding ponder: a correct prediction turns
-        // it into the real search (`ponderhit`); a miss aborts it first.
+        // Resolve the mover's ponder search: `ponderhit` when the prediction
+        // was right, else stop it.
         let predicted = ponder_pred[color_idx(mover)].take();
         let hit = predicted
             .as_ref()
@@ -867,9 +818,8 @@ async fn play(
             } else {
                 lg.black_pondering = false;
             }
-            // The log shows the *current* search only — clear at every fresh
-            // start. A ponderhit continues the running ponder search, so the
-            // log it accumulated while pondering is kept.
+            // The log is of the current search. A `ponderhit` continues the
+            // ponder search, so its log is kept.
             if !hit {
                 if mover == Color::White {
                     lg.white_log.clear();
@@ -888,11 +838,10 @@ async fn play(
                 engine.search(&position, &limits, deadline, sink).await
             }
         };
-        // While the mover thinks, keep pumping the pondering opponent's
-        // output so its pipe never backs up and the live view streams it.
-        // `drain_ponder` never completes; it is dropped (cancel-safe read)
-        // when the mover's search resolves. The ponderer's latest score is
-        // kept so the eval graph can plot both engines every ply.
+        // Drain the pondering opponent's output so that its pipe does not fill
+        // up. `drain_ponder` never completes, and is safe to drop when the
+        // mover's search ends. The last score is kept for the evaluation
+        // history.
         let mut opp_ponder_score: Option<colosseum_uci::Score> = None;
         let opp_is_white = mover != Color::White;
         let search = match &ponder_pred[color_idx(mover.other())] {
@@ -914,16 +863,15 @@ async fn play(
         };
         let search_returned = std::time::Instant::now();
 
-        // Whatever the search's outcome, its stamps say where its time went.
-        // A search that missed its deadline is given a moment more to show
-        // when its answer came, which is what its forensic is about.
+        // A search past its deadline gets a moment more, to show when its
+        // answer came.
         if matches!(search, Err(UciError::MoveTimeout)) {
             engine.await_late_bestmove(LATE_BESTMOVE_WINDOW).await;
         }
         let timing = engine.take_search_timing();
         phase_clock.search_returned(search_begin, search_returned, timing.as_ref());
-        // One rounding for the PGN and the journal: the journal keeps the
-        // nanoseconds, the PGN the same value to the nearest millisecond.
+        // The PGN gets whole milliseconds, the journal the same value in
+        // nanoseconds.
         let overhead_ms = timing
             .as_ref()
             .and_then(colosseum_uci::SearchTiming::overhead_ns)
@@ -973,8 +921,8 @@ async fn play(
             black_move_time.add(output.elapsed);
         }
 
-        // Apply the binding E > R + M rule. The margin only decides whether
-        // the response is accepted; it is never sent in the UCI clock values.
+        // A move is accepted within the remaining time plus the margin. The
+        // margin is not part of the clock values sent to the engine.
         if !clocks.accept_and_charge(
             time_control_for(&spec, mover),
             mover,
@@ -1000,8 +948,6 @@ async fn play(
             );
         }
 
-        // Parse and validate the move, tolerating two common nonstandard
-        // notations from older engines (see `parse_engine_move`).
         let Some((legal_move, leniency)) = parse_engine_move(&output.best_move, &pos) else {
             break Outcome::engine_loss(
                 mover,
@@ -1020,9 +966,8 @@ async fn play(
         }
 
         san_moves.push(SanPlus::from_move(pos.clone(), legal_move).to_string());
-        // Record exactly what the mover reported, from its own point of view.
-        // `elapsed` is the harness-charged interval of the recorded clock
-        // model, which is the only time the harness can honestly attribute.
+        // What the mover reported, from its own point of view, with its charged
+        // time.
         annotations.push(MoveAnnotation::Search(SearchAnnotation {
             score: output.score.map(|score| match score {
                 colosseum_uci::Score::Cp(cp) => AnnotationScore::Centipawns(cp),
@@ -1034,12 +979,10 @@ async fn play(
             nodes: output.reported_nodes,
             clock_ms: clock_ms(&spec, &clocks, mover),
         }));
-        // Store the CANONICAL encoding, not the engine's raw text: the move
-        // list is replayed to the opponent every move, so a tolerated
-        // nonstandard form must never leak into the shared history.
+        // Store the canonical form: this list is replayed to the opponent,
+        // which may not accept a nonstandard one.
         uci_moves.push(legal_move.to_uci(CastlingMode::Standard).to_string());
 
-        // Score normalized to White's point of view.
         let white_pov_cp = match output.score {
             Some(score) => {
                 let cp = score.to_cp(ADJ_MATE_CP);
@@ -1068,8 +1011,8 @@ async fn play(
                     score: to_white_pov(score, mover == Color::White),
                 });
             }
-            // The opponent thought on the mover's time (pondering): plot its
-            // latest eval at the same ply so both lines advance every move.
+            // The opponent pondered meanwhile: record its latest score at the
+            // same ply.
             if let Some(score) = opp_ponder_score {
                 lg.evals.push(EvalPoint {
                     ply: san_moves.len() as u32,
@@ -1103,10 +1046,8 @@ async fn play(
             break Outcome::natural(adjudication.result, adjudication.termination);
         }
 
-        // Arm the mover's next ponder: think on the opponent's time about its
-        // own predicted continuation. Only when the hint is legal in the new
-        // position — engines occasionally send junk hints, and a failed arm
-        // simply means no ponder this move.
+        // Ponder on the reply the engine itself predicted, if it is legal here.
+        // An illegal hint means no ponder search this move.
         if spec.ponder
             && let Some(hint) = output
                 .ponder
@@ -1132,7 +1073,7 @@ async fn play(
             {
                 ponder_pred[color_idx(mover)] = Some((hint_uci, std::time::Instant::now()));
                 if let Ok(mut lg) = live.lock() {
-                    // The ponder is a fresh search: its log starts clean.
+                    // A ponder is a new search, so its log starts empty.
                     if mover == Color::White {
                         lg.white_pondering = true;
                         lg.white_log.clear();
@@ -1147,8 +1088,7 @@ async fn play(
 
     let play_end = std::time::Instant::now();
 
-    // Abnormal end: write a forensic incident report while the engines'
-    // transcripts are still available, and point the error text at it.
+    // Write the incident report while the engines' transcripts are still there.
     let mut outcome = outcome;
     if matches!(
         outcome.termination,
@@ -1183,9 +1123,8 @@ async fn play(
         lg.black_pondering = false;
     }
 
-    // Shut engines down gracefully (kill_on_drop covers anything left), or
-    // keep the ones fit to play the slot's next game. An engine that faulted
-    // is never kept, and nothing is kept after an infrastructure failure.
+    // Keep the engines that can play the slot's next game. One that faulted is
+    // quit, and after an infrastructure fault both are.
     let faulted = match &outcome.fault {
         Some(GameFault::Engine { side, .. }) => Some(*side),
         Some(GameFault::Infrastructure { .. }) => None,
@@ -1253,14 +1192,10 @@ async fn play(
     (report, [white_kept, black_kept])
 }
 
-/// Parse an engine's `bestmove` against the current position, tolerating two
-/// widespread nonstandard notations (each only when it resolves to a legal
-/// move): uppercase text, and bare promotions like `d7d8` (promotion piece
-/// omitted → assume queen). King-onto-rook castling (`e1h1`, Chess960 style)
-/// is already understood by shakmaty; the caller's canonical re-encoding
-/// turns it into `e1g1` before it reaches the opponent's move list.
-///
-/// Returns the legal move plus a note when leniency was applied.
+/// Parses a `bestmove`, accepting two nonstandard forms when they give a legal
+/// move: uppercase text, and a promotion without its piece, taken as a queen.
+/// Returns a note when one was used. Castling as king takes rook (`e1h1`) also
+/// parses, and the caller re-encodes it.
 fn parse_engine_move(text: &str, pos: &Chess) -> Option<(shakmaty::Move, Option<&'static str>)> {
     let try_uci = |s: &str| {
         s.parse::<UciMove>()
@@ -1285,7 +1220,6 @@ fn parse_engine_move(text: &str, pos: &Chess) -> Option<(shakmaty::Move, Option<
     None
 }
 
-/// Build the plain-text forensic report for an abnormal game end.
 fn incident_report(
     spec: &GameSpec,
     uci_moves: &[String],
@@ -1331,8 +1265,6 @@ fn incident_report(
     );
     let _ = writeln!(s, "opening plies: {}", spec.opening_moves.len());
     let _ = writeln!(s, "moves ({}): {}", uci_moves.len(), uci_moves.join(" "));
-    // Where the last searches' time went, before the traffic that shows what
-    // was said: a forfeit is a question of when, and these are the stamps.
     for (label, recorder) in [("white", &round_trips[0]), ("black", &round_trips[1])] {
         s.push_str(&recorder.forensic(label));
     }
@@ -1356,13 +1288,11 @@ fn incident_report(
     s
 }
 
-/// Per-side game clocks for clock-based time controls. Both sides start at the
-/// configured base; for fixed-time / nodes / depth controls the clocks are unused.
+/// Each side's clock; unused when its time control has none.
 struct Clocks {
     white: Duration,
     black: Duration,
-    /// The moves each side, White first, has made on its clock: book moves
-    /// are not among them.
+    /// Moves made on the clock, White first, without book moves.
     played: [u32; 2],
 }
 
@@ -1380,8 +1310,7 @@ fn time_margin_for(spec: &GameSpec, side: Color) -> Duration {
     }
 }
 
-/// Remaining clock in ms, for the live view and the move comment, rounded
-/// down; `None` for non-clock controls.
+/// Rounded down; `None` when the time control has no clock.
 fn clock_ms(spec: &GameSpec, clocks: &Clocks, side: Color) -> Option<u64> {
     let tc = time_control_for(spec, side);
     tc.is_clock()
@@ -1404,9 +1333,9 @@ impl Clocks {
         }
     }
 
-    /// Accept exactly at the budget-plus-margin boundary. For clock controls,
-    /// deduct elapsed before crediting the increment, and the next period's
-    /// time when the move completed one: max(0, R-E)+I+P.
+    /// Accepts up to the budget plus the margin, equality included. A clock
+    /// then holds max(0, R - E) + I + P: remaining less elapsed, plus the
+    /// increment and, at a period's end, the next period's time.
     fn accept_and_charge(
         &mut self,
         tc: &TimeControl,
@@ -1438,12 +1367,9 @@ impl Clocks {
     }
 }
 
-/// Build the `go` limits and the hard wall-clock deadline for the side to move.
-///
-/// The mover's own control decides the kind of limit. On a clock, each side's
-/// remaining time and increment come from that side's own control, so with
-/// unequal clocks the mover is told its opponent's real increment. The moves
-/// to go are the mover's own, whatever its opponent's clock does.
+/// The `go` limits and the deadline for the side to move. Its own control gives
+/// the kind of limit and the moves to go; each side's time and increment come
+/// from that side's control.
 fn move_limits(
     white_tc: &TimeControl,
     black_tc: &TimeControl,
@@ -1470,7 +1396,6 @@ fn move_limits(
                 binc: black_tc.increment(),
                 movestogo: tc.moves_to_go(clocks.played[color_idx(mover)]),
             };
-            // The mover must answer within their remaining time (plus IO grace).
             (limits, clocks.remaining(mover) + tolerance)
         }
         TimeControl::Nodes { nodes } => (GoLimits::Nodes(*nodes), FIXED_SEARCH_DEADLINE),
@@ -1478,7 +1403,6 @@ fn move_limits(
     }
 }
 
-/// Small helper bundling a game's verdict.
 struct Outcome {
     result: GameResult,
     scorable: bool,
@@ -1498,7 +1422,6 @@ impl Outcome {
         }
     }
 
-    /// The side that just moved wins.
     fn win(mover: Color, termination: Termination) -> Self {
         Self {
             result: if mover == Color::White {
@@ -1513,7 +1436,6 @@ impl Outcome {
         }
     }
 
-    /// The side to move loses due to an attributable engine fault.
     fn engine_loss(
         mover: Color,
         termination: Termination,
@@ -1545,8 +1467,8 @@ impl Outcome {
     fn infrastructure(operation: impl Into<String>, message: impl Into<String>) -> Self {
         let message = message.into();
         Self {
-            // Required for the legacy report/PGN shape, but explicitly not
-            // scorable and therefore never enters match statistics.
+            // The report and the PGN need a result; `scorable` keeps it out of
+            // the statistics.
             result: GameResult::Draw,
             scorable: false,
             termination: Termination::Aborted,
@@ -1570,8 +1492,6 @@ fn fault_kind_for_uci(error: &UciError) -> EngineFaultKind {
     }
 }
 
-/// Build the UCI `position` payload: from a FEN when the opening sets one,
-/// otherwise from the standard start, in both cases followed by the moves so far.
 fn build_uci_position(start_fen: Option<&str>, moves: &[String]) -> UciPosition {
     match start_fen {
         Some(fen) => UciPosition::Fen {
@@ -1584,7 +1504,6 @@ fn build_uci_position(start_fen: Option<&str>, moves: &[String]) -> UciPosition 
     }
 }
 
-/// The position a game starts from, or why its FEN is not one.
 fn initial_position(start_fen: Option<&str>) -> Result<Chess, String> {
     let Some(fen) = start_fen else {
         return Ok(Chess::default());
@@ -1599,9 +1518,8 @@ fn initial_position(start_fen: Option<&str>) -> Result<Chess, String> {
         .map_err(|error| format!("the start position `{fen}` is not a legal position: {error}"))
 }
 
-/// The report of a game refused before its engines started: its start
-/// position does not parse. Unscorable, and an infrastructure fault naming
-/// the game and the FEN, so the run stops rather than counting it.
+/// The report of a game with an invalid start position: unscorable, and an
+/// infrastructure fault so that the run stops.
 fn refused_start(spec: &GameSpec, monotonic_resolution_ns: u64, message: String) -> GameReport {
     let message = format!("game {}: {message}", spec.round);
     let outcome = Outcome::infrastructure("start-position", message);
@@ -1629,17 +1547,16 @@ fn refused_start(spec: &GameSpec, monotonic_resolution_ns: u64, message: String)
     }
 }
 
-/// Handle a game where one (or both) engines failed to set up. Picks the
-/// failing side (white takes precedence when both fail), quits any survivor,
-/// writes a forensic incident report from the failed engine's transcript and
-/// stderr, and returns the loss report.
+/// Reports a game whose engine failed to set up, with an incident report from
+/// its transcript and stderr. The other engine is quit. White is named when
+/// both failed.
 async fn handle_setup_failure(
     spec: &GameSpec,
     white: Prepared,
     black: Prepared,
     monotonic_resolution_ns: u64,
 ) -> GameReport {
-    // Consume each side: quit survivors, harvest forensics from the failure.
+    // Quits a ready engine; a failed one gives its transcript and stderr.
     async fn consume(
         prepared: Prepared,
     ) -> (Option<(UciError, bool)>, Option<(Vec<String>, Vec<String>)>) {
@@ -1648,9 +1565,8 @@ async fn handle_setup_failure(
                 let _ = engine.quit(Duration::from_millis(500)).await;
                 (None, None)
             }
-            // A game returns only once its engines are gone: the slot it
-            // held is then free for the next game, and nothing is left
-            // running on it.
+            // Killed before the game returns, so that nothing still runs on its
+            // slot.
             Prepared::Failed(err, mut engine) => {
                 let forensics = (engine.transcript(), engine.stderr_tail());
                 let _ = engine.kill().await;
@@ -1668,7 +1584,6 @@ async fn handle_setup_failure(
     let (white_err, white_forensics) = consume(white).await;
     let (black_err, black_forensics) = consume(black).await;
 
-    // White takes precedence when both failed.
     let (failed, err, spawn_failed, forensics) = if let Some((err, spawn_failed)) = white_err {
         (Color::White, err, spawn_failed, white_forensics)
     } else {
@@ -1709,9 +1624,7 @@ async fn handle_setup_failure(
         error: outcome.error,
     };
 
-    // Forensic incident: setup failures never reach the main game-loop
-    // reporter, so write one here — this is what makes an engine that dies on
-    // startup (e.g. Junior under heavy load) diagnosable.
+    // The report after the game loop is never reached here, so write one now.
     let side_spec = if failed == Color::White {
         &spec.white
     } else {
@@ -1726,7 +1639,6 @@ async fn handle_setup_failure(
     report
 }
 
-/// Plain-text incident report for an engine that failed during setup.
 fn setup_incident_report(
     spec: &GameSpec,
     failed: Color,
@@ -1862,7 +1774,7 @@ mod tests {
         let (mv, note) = parse_engine_move("d7d8", &pos).expect("accepted");
         assert!(note.is_some());
         assert_eq!(mv.to_uci(CastlingMode::Standard).to_string(), "d7d8q");
-        // A correctly-specified promotion is passed through without a note.
+        // A complete promotion needs no leniency.
         let (mv, note) = parse_engine_move("d7d8n", &pos).expect("accepted");
         assert!(note.is_none());
         assert_eq!(mv.to_uci(CastlingMode::Standard).to_string(), "d7d8n");
@@ -1870,10 +1782,8 @@ mod tests {
 
     #[test]
     fn king_onto_rook_castling_is_canonicalized() {
-        // shakmaty accepts Chess960-style castling notation even in standard
-        // games; the canonical re-encoding must turn it into e1g1/e1c1 so the
-        // OPPONENT's move list never sees the nonstandard form (a real desync
-        // source before step 49 — the raw text used to be forwarded).
+        // The parser accepts Chess960 castling notation in a standard game. The
+        // move list sent to the opponent must hold the standard form.
         let pos = pos_from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
         let (mv, _) = parse_engine_move("e1h1", &pos).expect("accepted");
         assert_eq!(mv.to_uci(CastlingMode::Standard).to_string(), "e1g1");
@@ -1942,7 +1852,7 @@ mod tests {
         // 1000 - 400 + 100 = 700
         assert_eq!(clocks.black, Duration::from_millis(700));
 
-        // An overrun beyond remaining plus margin forfeits before increment.
+        // An overrun past the margin forfeits before the increment is added.
         assert!(!clocks.accept_and_charge(&tc, Color::Black, Duration::from_millis(751), TOL));
         assert_eq!(clocks.black, Duration::from_millis(700));
     }
@@ -1965,8 +1875,8 @@ mod tests {
             binc: Duration::from_millis(113),
             movestogo: None,
         };
-        // Either side to move is told both increments as they are, and its
-        // deadline is its own remaining time.
+        // Both sides are told both increments; the deadline is the mover's own
+        // time.
         let (limits, deadline) = move_limits(&white, &black, &clocks, Color::White, TOL);
         assert_eq!(
             (limits, deadline),
@@ -1993,8 +1903,8 @@ mod tests {
         );
     }
 
-    /// Ten moves in five seconds: the count runs from ten to one, and the
-    /// eleventh move has what was left plus the next five seconds.
+    /// The count runs from ten to one, and the eleventh move has the time left
+    /// over plus the next period's.
     #[test]
     fn a_period_counts_down_and_its_end_adds_the_next_periods_time() {
         let tc = TimeControl::MovesPerPeriod {
@@ -2028,8 +1938,7 @@ mod tests {
         );
     }
 
-    /// The period's time is earned by completing the period in time: a move
-    /// that overruns it forfeits with nothing added.
+    /// A move that overruns the period forfeits, and earns no new time.
     #[test]
     fn running_out_on_the_move_that_completes_a_period_forfeits() {
         let tc = TimeControl::MovesPerPeriod {
@@ -2042,14 +1951,14 @@ mod tests {
         assert_eq!(clocks.white, Duration::from_millis(500));
         assert!(!clocks.accept_and_charge(&tc, Color::White, Duration::from_millis(551), TOL));
         assert_eq!(clocks.white, Duration::from_millis(500));
-        // At the margin it is accepted: nothing left, then the increment and
-        // the next period.
+        // Exactly at the margin nothing is left, and the increment and the next
+        // period are added.
         assert!(clocks.accept_and_charge(&tc, Color::White, Duration::from_millis(550), TOL));
         assert_eq!(clocks.white, Duration::from_millis(1_100));
         assert_eq!(clocks.black, Duration::from_millis(1_000));
     }
 
-    /// Only a mover whose own clock runs in periods is told moves to go.
+    /// Only a mover whose own clock has periods is told its moves to go.
     #[test]
     fn moves_to_go_is_the_movers_own() {
         let white = TimeControl::MovesPerPeriod {
@@ -2152,7 +2061,6 @@ mod tests {
         assert_eq!(summary.max_ns, 9_000_000);
     }
 
-    /// Each stretch of a game's wall time lands in its own phase, exactly.
     #[test]
     fn the_phase_clock_puts_each_stretch_of_a_game_in_its_own_phase() {
         let origin = std::time::Instant::now();
@@ -2174,24 +2082,22 @@ mod tests {
         };
 
         let mut clock = PhaseClock::default();
-        // Nothing searched yet: a game that never reached its first search
-        // has no phases.
+        // Before the first search there are no phases.
         assert_eq!(clock.phases(at(0), at(0), at(0)), None);
 
-        // The game starts at 0 and spends 150 ms starting its engines.
-        // Search one: position written 150–152, charged 152–172, returned
-        // to the runner at 175.
+        // Start-up takes 150 ms. Search one: position written 150–152, charged
+        // 152–172, returned at 175.
         clock.search_begins(at(150));
         clock.search_returned(at(150), at(175), Some(&timing(150, 152, Some(172))));
-        // 4 ms of the runner's own work, then search two: written 179–180,
-        // charged 180–220, returned at 221.
+        // 4 ms of the runner's work, then search two: written 179–180, charged
+        // 180–220, returned at 221.
         clock.search_begins(at(179));
         clock.search_returned(at(179), at(221), Some(&timing(179, 180, Some(220))));
-        // 2 ms, then a search whose engine recorded no timing: it counts as
-        // play but is neither charged nor divided into parts.
+        // 2 ms, then a search without timing: it is play, but neither charged
+        // nor divided into parts.
         clock.search_begins(at(223));
         clock.search_returned(at(223), at(230), None);
-        // Play ends at 230, and both engines have exited 120 ms later.
+        // Play ends at 230, and both engines have exited by 350.
         let phases = clock.phases(at(0), at(230), at(350)).unwrap();
 
         let ms = |value: u64| value * 1_000_000;
@@ -2209,14 +2115,13 @@ mod tests {
             }
         );
         assert_eq!(phases.play_ns, phases.charged_ns + phases.uncharged_play_ns);
-        // The three parts of uncharged play are parts of it.
         assert!(
             phases.between_searches_ns + phases.position_write_ns + phases.after_bestmove_ns
                 <= phases.uncharged_play_ns
         );
 
-        // A search that never answered is not charged, and a stamp out of
-        // order saturates rather than wrapping.
+        // An unanswered search is not charged, and stamps out of order
+        // saturate.
         let mut clock = PhaseClock::default();
         clock.search_begins(at(10));
         clock.search_returned(at(10), at(5), Some(&timing(10, 12, None)));

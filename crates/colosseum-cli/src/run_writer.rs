@@ -1,23 +1,9 @@
-//! The one writer of a run directory while its run is going.
-//!
-//! Every write a running command makes to its directory goes through here, on
-//! a blocking thread: journal lines, PGN games, `run.log` lines, checkpoints,
-//! the run record and the final artifacts. None of it happens on a runtime
-//! worker. That is not tidiness: a worker blocked in `fsync` or a rename is a
-//! worker not driving a game, and the time a game waits there used to be
-//! charged to its engine.
-//!
-//! Durability is group-committed. Appends are not synced one by one; the
+//! Single writer of a run directory, on its own blocking thread, so no runtime
+//! worker that should read a game's clock waits on the disk. Group commit: the
 //! journal, `games.pgn` and `run.log` are synced together every
-//! [`SYNC_EVERY_GAMES`] games or [`SYNC_INTERVAL`], whichever comes first, and
-//! at every checkpoint and every barrier. A hard kill loses at most the games
-//! of that window. A resume does not have them and plays them again.
-//!
-//! The queue in front of the writer is bounded. A run whose games finish
-//! faster than the disk takes them waits for room instead of holding an
-//! unbounded backlog in memory, and it waits off the runtime: the committing
-//! task gives up its worker first, so the other games' tasks keep running and
-//! their clocks keep being read.
+//! [`SYNC_EVERY_GAMES`] games or [`SYNC_INTERVAL`] and at each checkpoint, so a
+//! hard kill loses at most that window. The queue is bounded, so a slow disk
+//! holds up commits instead of filling memory.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -36,13 +22,13 @@ use crate::journal::{
 };
 use crate::progress::RunClock;
 
-/// Games appended between two syncs at most.
+/// Most games appended between two syncs.
 pub const SYNC_EVERY_GAMES: u32 = 50;
-/// Time between two syncs at most, while anything is unsynced.
+/// Longest time between two syncs while anything is unsynced.
 pub const SYNC_INTERVAL: Duration = Duration::from_secs(1);
 /// The checkpoint field holding the run's elapsed seconds across invocations.
 pub const RUN_ELAPSED_FIELD: &str = "run_elapsed_seconds";
-/// Commands the writer may be behind by before a committing task waits.
+/// Commands that may be queued before a committing task waits.
 pub const WRITER_QUEUE_CAPACITY: usize = 256;
 
 enum Command {
@@ -62,27 +48,25 @@ enum Command {
         bytes: Vec<u8>,
         reply: mpsc::SyncSender<Result<(), String>>,
     },
-    /// Stop writing until the sender releases the writer. Tests use it to
-    /// stand in for a disk that has fallen behind.
+    /// Stop writing until the sender releases the writer, as a slow disk would.
     #[cfg(test)]
     Hold(mpsc::Receiver<()>),
     Barrier(tokio::sync::oneshot::Sender<Result<JournalAnchor, String>>),
 }
 
-/// The handle a run holds. Cloning it shares the one writer.
+/// Handle to the run's writer; clones share it.
 #[derive(Clone)]
 pub struct RunWriter {
     sender: mpsc::SyncSender<Command>,
     failure: Arc<Mutex<Option<String>>>,
     root: PathBuf,
-    /// The run's clock, whose total every checkpoint records, so a resumed
-    /// run continues its elapsed time rather than starting it again.
+    /// The run's clock. Every checkpoint records its total, so a resumed run
+    /// continues its elapsed time.
     clock: RunClock,
 }
 
 impl RunWriter {
-    /// Open the run directory's append-only files at the position a load left
-    /// them and start the writer.
+    /// Open the append-only files where a load left them, and start the writer.
     pub async fn start(
         directory: Arc<RunDirectory>,
         resume: JournalResume,
@@ -132,22 +116,20 @@ impl RunWriter {
         })
     }
 
-    /// The same writer on the run's own clock, which a resumed run starts
-    /// from the time its checkpoint recorded.
+    /// The same writer on the clock of a resumed run, which starts from the
+    /// time its checkpoint recorded.
     #[must_use]
     pub fn on_clock(mut self, clock: RunClock) -> Self {
         self.clock = clock;
         self
     }
 
-    /// The run directory this writer writes.
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// The first write that failed, if one has. A run stops on it at its next
-    /// commit rather than keep playing games nothing can record.
+    /// The first write that failed. The run stops on it at its next commit.
     #[must_use]
     pub fn failure(&self) -> Option<String> {
         self.failure.lock().ok().and_then(|failure| failure.clone())
@@ -163,15 +145,14 @@ impl RunWriter {
             Err(TrySendError::Disconnected(_)) => return Err(stopped()),
             Err(TrySendError::Full(command)) => command,
         };
-        // The disk is behind. Wait for room, but never on a runtime worker:
-        // this task hands its worker over first, so every other game keeps
-        // being driven while this one waits.
+        // The disk is behind. Hand this worker to the other games' tasks while
+        // this one waits for room.
         off_the_runtime(|| self.sender.send(command)).map_err(|_| stopped())
     }
 
-    /// Replace a whole file and wait to learn whether it was written. A run's
-    /// final record goes this way: if the writer has failed it writes nothing
-    /// more, and the caller must write the record itself.
+    /// Replace a whole file and wait for the outcome. A failed writer writes
+    /// nothing more, so on an error the caller must write a final record
+    /// itself.
     pub fn replace_and_report(&self, path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
         let (reply, answer) = mpsc::sync_channel(1);
         self.send(Command::ReplaceAndReport { path, bytes, reply })?;
@@ -192,11 +173,8 @@ impl RunWriter {
         self.send(Command::Log(bytes))
     }
 
-    /// Sync, then write a checkpoint holding `aggregates` and the journal
-    /// position they cover.
-    ///
-    /// The checkpoint also records the run's elapsed time across every
-    /// invocation, as [`RUN_ELAPSED_FIELD`], for the next one to continue.
+    /// Sync, then write a checkpoint: `aggregates`, the journal position they
+    /// cover, and the run's elapsed time as [`RUN_ELAPSED_FIELD`].
     pub fn checkpoint(&self, mut aggregates: Value) -> Result<(), String> {
         if let Some(object) = aggregates.as_object_mut() {
             object.insert(
@@ -207,8 +185,7 @@ impl RunWriter {
         self.send(Command::Checkpoint(aggregates))
     }
 
-    /// Replace a whole file atomically, such as the run record or the final
-    /// result.
+    /// Replace a whole file atomically, such as the run record.
     pub fn replace(&self, path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
         self.send(Command::Replace { path, bytes })
     }
@@ -277,8 +254,8 @@ impl WriterState {
                     let _ = reply.send(result.clone());
                     result
                 }
-                // Once a write has failed, nothing more is written: a journal
-                // line whose moves are missing is worse than no line at all.
+                // Nothing is written after a failure: a journal line must not
+                // name moves that are missing.
                 Ok(_) if failed => Ok(()),
                 Ok(command) => self.handle(command),
                 Err(RecvTimeoutError::Timeout) => self.sync(),
@@ -344,8 +321,8 @@ impl WriterState {
             length: moves.len() as u64,
             sha256: hex(&Sha256::digest(&moves)),
         };
-        // Moves first, then the line that points at them. A resume trusts a
-        // line only if the moves it names are there.
+        // Moves first, then the line that points at them: a resume trusts a
+        // line only if its moves are there.
         self.pgn
             .write_all(&moves)
             .map_err(|error| format!("could not append to games.pgn: {error}"))?;
@@ -393,12 +370,9 @@ impl WriterState {
     }
 }
 
-/// Run a blocking wait without holding a runtime worker.
-///
-/// On a multi-threaded runtime the worker is handed to the other tasks first.
-/// Outside a runtime, or on a single-threaded one, where there is no other
-/// worker to hand over to, it simply waits: the writer runs on its own thread
-/// and drains the queue whatever the runtime does.
+/// Run a blocking wait without holding a runtime worker: a multi-threaded
+/// runtime hands the worker to other tasks first. Elsewhere it just waits, as
+/// the writer's own thread drains the queue.
 fn off_the_runtime<T>(wait: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
@@ -543,15 +517,12 @@ pub(crate) mod tests {
         );
     }
 
-    /// A disk that falls behind stalls the committing task, never the runtime.
-    ///
-    /// One worker thread, and the writer is held, so the queue fills and the
-    /// committing task has to wait. It reports that it started and then sends
-    /// without yielding, so the worker is its own until it waits: another task
-    /// can run only if the wait handed the worker over.
+    /// A full queue stalls the committing task, not the runtime. The writer is
+    /// held, and the committing task keeps the only worker until it waits, so
+    /// another task can run only if that wait gave the worker up.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_full_queue_waits_off_the_runtime_and_the_other_tasks_keep_running() {
-        // Generous: these bound a hang, they do not measure anything.
+        // Bounds a hang; it measures nothing.
         const HANG: Duration = Duration::from_secs(60);
         let root = tempfile::tempdir().unwrap();
         let directory = directory(root.path());
@@ -579,8 +550,8 @@ pub(crate) mod tests {
                 }
             })
         };
-        // The test body is not a worker, so it waits on plain channels: if the
-        // worker were blocked, no runtime timer here would fire.
+        // The test body is not on the worker and waits on plain channels: a
+        // runtime timer would not fire if the worker were blocked.
         committer_started.recv_timeout(HANG).unwrap();
 
         let (answer, answered) = mpsc::channel();
@@ -600,8 +571,8 @@ pub(crate) mod tests {
         assert_eq!(log.matches("line ").count(), 6, "{log}");
     }
 
-    /// A writer that failed writes nothing more, and a run that ended must
-    /// still say so on disk: the terminal record is written directly.
+    /// A failed writer writes nothing more, so the terminal record is written
+    /// directly.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failed_writer_still_leaves_a_terminal_run_record() {
         use crate::{RunRecord, RunRecorder, RunStatus};

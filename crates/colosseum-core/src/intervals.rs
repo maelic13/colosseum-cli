@@ -1,13 +1,12 @@
-//! The Elo of one pair's W/D/L by the trinomial normal approximation, the
-//! usual hand calculation from a crosstable cell, reproduced exactly,
-//! including the fixed 1.96 quantile.
+//! Trinomial normal approximation: the Elo of one pair's W/D/L with its 95%
+//! interval, as worked by hand from a crosstable cell.
 
 use serde::{Deserialize, Serialize};
 
-/// The two-sided 95% quantile the trinomial interval is defined with.
+/// The two-sided 95% normal quantile, to the usual two decimals.
 pub const TRINOMIAL_Z: f64 = 1.96;
 
-/// One engine's games against one opponent, and what they are worth in Elo.
+/// One engine's W/D/L against one opponent and its logistic Elo.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScoreElo {
     pub games: u32,
@@ -17,8 +16,8 @@ pub struct ScoreElo {
     /// Points per game, absent without games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<f64>,
-    /// `-400 log10(1/score - 1)`; absent at a score of 0 or 1, where the
-    /// logistic Elo is unbounded.
+    /// `-400 log10(1/score - 1)`; absent at a score of 0 or 1, where it is
+    /// infinite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elo: Option<f64>,
     /// The Elo at `score - 1.96 se`; absent when that score is not above 0.
@@ -29,22 +28,14 @@ pub struct ScoreElo {
     pub elo_upper: Option<f64>,
 }
 
-/// The logistic Elo difference a score per game stands for, when it is
-/// finite.
+/// Logistic Elo of a score per game; `None` where it is infinite.
 #[must_use]
 pub fn logistic_elo(score: f64) -> Option<f64> {
     (score > 0.0 && score < 1.0).then(|| -400.0 * (1.0 / score - 1.0).log10())
 }
 
-/// W/D/L and its Elo with a 95% interval by the trinomial normal
-/// approximation:
-///
-/// ```text
-/// p   = (W + D/2) / n
-/// var = (W + D/4) / n - p^2
-/// se  = sqrt(var / n)
-/// Elo = -400 log10(1/p - 1), interval at p -/+ 1.96 se
-/// ```
+/// Trinomial 95% interval: with `p = (W + D/2) / n` and
+/// `var = (W + D/4) / n - p^2`, the Elo of `p` and of `p ± 1.96 sqrt(var / n)`.
 #[must_use]
 pub fn trinomial_elo(wins: u32, draws: u32, losses: u32) -> ScoreElo {
     let games = wins + draws + losses;
@@ -84,20 +75,19 @@ mod tests {
         );
     }
 
-    /// Two crosstable cells, 248-88-64 and 347-44-9, worked by hand to one
-    /// decimal.
+    /// Two crosstable cells worked by hand to one decimal.
     #[test]
     fn the_trinomial_interval_reproduces_the_hand_calculation() {
-        let houdini = trinomial_elo(248, 88, 64);
-        assert_eq!(houdini.games, 400);
-        close(houdini.score, 0.73, 1e-12);
-        close(houdini.elo, 172.8, 0.05);
-        close(houdini.elo_lower, 141.5, 0.05);
-        close(houdini.elo_upper, 206.9, 0.05);
-        let basilisk = trinomial_elo(347, 44, 9);
-        close(basilisk.elo, 430.3, 0.05);
-        close(basilisk.elo_lower, 385.5, 0.05);
-        close(basilisk.elo_upper, 487.6, 0.05);
+        let close_match = trinomial_elo(248, 88, 64);
+        assert_eq!(close_match.games, 400);
+        close(close_match.score, 0.73, 1e-12);
+        close(close_match.elo, 172.8, 0.05);
+        close(close_match.elo_lower, 141.5, 0.05);
+        close(close_match.elo_upper, 206.9, 0.05);
+        let one_sided = trinomial_elo(347, 44, 9);
+        close(one_sided.elo, 430.3, 0.05);
+        close(one_sided.elo_lower, 385.5, 0.05);
+        close(one_sided.elo_upper, 487.6, 0.05);
     }
 
     #[test]

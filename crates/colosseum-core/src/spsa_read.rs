@@ -1,12 +1,6 @@
-//! `spsa read`: the figures that say whether a tune still has gradient, read
-//! from its own signs, schedule and scores.
-//!
-//! Every definition is pinned in `docs/architecture/spsa-read-definitions.md`
-//! against the engine projects' reference reader. The read is pure: it takes
-//! a run's centres and scores and draws its signs from the run's own
-//! perturbation stream, so the caller supplies no sign and no gain. It states
-//! no verdict: the lines a project reads the figures against, and what it
-//! does about them, are the project's.
+//! `spsa read`: figures that show whether a tune still has gradient. The signs
+//! and gains are recomputed from the run's own seed and schedule, so the caller
+//! supplies only centres and scores. The figures carry no verdict.
 
 use serde::Serialize;
 use thiserror::Error;
@@ -17,11 +11,10 @@ use crate::spsa::{
     round_half_away_from_zero,
 };
 
-/// The versioned schema of a read.
 pub const SPSA_READ_SCHEMA: &str = "colosseum-spsa-read-v1";
 
-/// Elo per unit of expected score near an even score, as the reference
-/// writes it: `1600 / ln 10` is 694.87.
+/// Elo per unit of expected score at an even score: `1600 / ln 10`, which is
+/// 694.87, rounded.
 pub const ELO_PER_SCORE: f64 = 695.0;
 
 /// A run as the read needs it, in tune-file knob order.
@@ -33,30 +26,28 @@ pub struct SpsaReadRun<'a> {
     /// The master seed of the run's `spsa-perturbations` stream.
     pub master_seed: u64,
     pub games_per_iteration: u32,
-    /// The run's overlap `L`: iteration `k`'s arms stood on
-    /// `centres[max(0, k − L)]`. Only the clamp share reads it.
+    /// Overlap `L`: iteration `k` was played from `centres[max(0, k − L)]`.
+    /// Only the clamp share depends on it.
     pub overlap: u32,
-    /// `centres[0]` is the start; `centres[k + 1]` the centres after
-    /// iteration `k`. One more than `scores`.
+    /// `centres[0]` is the start and `centres[k + 1]` follows iteration `k`, so
+    /// there is one more than `scores`.
     pub centres: &'a [Vec<f64>],
     /// `D[k]`: the plus arm's wins minus its losses at iteration `k`.
     pub scores: &'a [i32],
 }
 
-/// The read's parameters; [`Default`] is the documented defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpsaReadOptions {
-    /// First iteration of the window; `None` is `to − 1,000`, at least 0.
+    /// First iteration of the window; `None` is [`DEFAULT_WINDOW`] before `to`.
     pub from: Option<u32>,
-    /// One past the last iteration of the window; `None` is every completed
-    /// iteration.
+    /// One past the window's last iteration; `None` is every completed one.
     pub to: Option<u32>,
     pub null_reps: u32,
     pub null_seed: u64,
     pub gain_segment: u32,
 }
 
-/// The default window: the last 1,000 completed iterations.
+/// Completed iterations in the default window.
 pub const DEFAULT_WINDOW: u32 = 1_000;
 
 impl Default for SpsaReadOptions {
@@ -91,7 +82,6 @@ pub enum SpsaReadError {
     Spsa(#[from] SpsaError),
 }
 
-/// What a read says, in knob order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpsaRead {
     pub schema: &'static str,
@@ -104,15 +94,16 @@ pub struct SpsaRead {
     /// The run's overlap; absent for a synchronous tune.
     #[serde(skip_serializing_if = "is_zero")]
     pub overlap: u32,
-    /// Elo across one perturbation per unit of mean `D`: `695 / (2G)`.
+    /// Elo across one perturbation per unit of mean `D`: `E = 695 / (2G)` with
+    /// `G` games an iteration.
     pub elo_per_unit_score: f64,
-    /// A coordinate's standard error in Elo across one perturbation, the same
-    /// for every coordinate: `E × sqrt(Σ D²) / W`.
+    /// Standard error of a coordinate's Elo across one perturbation, the same
+    /// for all: `E sqrt(Σ D²) / W`, with `W` the window's length.
     pub coordinate_se_elo: f64,
     pub max_abs_z: f64,
-    /// `Σ z² − n`.
+    /// `Σ z² − n` over the `n` coordinates, zero on average without gradient.
     pub excess: f64,
-    /// The excess in units of its null SD, `sqrt(2n)`.
+    /// The excess over `sqrt(2n)`, its standard deviation without gradient.
     pub excess_in_sd: f64,
     pub gain: SpsaGainReads,
     pub coordinates: Vec<SpsaReadCoordinate>,
@@ -124,14 +115,13 @@ pub struct SpsaGainReads {
     pub null_reps: u32,
     pub null_seed: u64,
     pub null_stream: &'static str,
-    /// Since iteration 0, to the window's end.
+    /// From iteration 0 to the window's end.
     pub since_start: SpsaGainRead,
-    /// Over the window.
     pub window: SpsaGainRead,
 }
 
-/// The cross-fitted gain over a span, in Elo, and its sign-randomised null
-/// SD.
+/// Cross-fitted gain over a span in Elo, and its standard deviation when the
+/// signs are re-drawn at random.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpsaGainRead {
     pub span: [u32; 2],
@@ -144,8 +134,7 @@ pub struct SpsaReadCoordinate {
     pub name: String,
     pub z: f64,
     pub elo_across_perturbation: f64,
-    /// The centre at the window's end, and the value the runner sends for
-    /// it.
+    /// The centre at the window's end; `value` is its rounding for UCI.
     pub centre: f64,
     pub value: i64,
     pub start: f64,
@@ -153,12 +142,11 @@ pub struct SpsaReadCoordinate {
     pub perturbation: f64,
     /// To the nearer bound.
     pub distance_to_bound: f64,
-    /// `z` toward the nearer bound: `z` when it is the maximum, `-z` when it
-    /// is the minimum (the minimum at the middle). Positive is a push out of
-    /// the range.
+    /// `z` signed toward the nearer bound, or toward the minimum at the middle.
+    /// Positive pushes out of the range.
     pub outward_z: f64,
-    /// Iterations `[0, to)` on which either arm left the range, each arm
-    /// rebuilt on the centre it stood on, `centres[max(0, k − L)]`.
+    /// Share of the iterations `[0, to)` where an arm left the range, each arm
+    /// rebuilt on the centre it was played from.
     pub clamp_share: f64,
 }
 
@@ -166,14 +154,12 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
-/// Over this, a recorded centre is not the runner's update of the scores:
-/// the reference's tolerance, in unit moves.
+/// Largest [`worst_move_deviation`] at which recorded centres count as the
+/// runner's own update of the scores.
 pub const MOVE_TOLERANCE: f64 = 1e-6;
 
-/// How far `recorded` centres after iteration `iteration` are from the
-/// `derived` ones, at the worst coordinate, in units of that iteration's unit
-/// move `c_k r_k`: zero when the runner's arithmetic wrote them from the
-/// same schedule.
+/// Largest distance between recorded and derived centres after an iteration, in
+/// units of `c_k r_k`, the move one point of score makes.
 pub fn worst_move_deviation(
     schedule: SpsaSchedule,
     knobs: &[SpsaKnob],
@@ -197,13 +183,11 @@ pub fn worst_move_deviation(
     Ok(worst)
 }
 
-/// The run's gains and signs at every completed iteration.
+/// Gains and signs of every completed iteration `k`, indexed `[k][i]` by knob
+/// `i`.
 struct Prepared {
-    /// `c[k][i]`.
     c: Vec<Vec<f64>>,
-    /// `r[k][i]`.
     r: Vec<Vec<f64>>,
-    /// `δ[k][i]`.
     delta: Vec<Vec<i8>>,
 }
 
@@ -232,9 +216,8 @@ fn prepare(run: &SpsaReadRun<'_>) -> Result<Prepared, SpsaReadError> {
     Ok(prepared)
 }
 
-/// Coordinate `i`'s gradient over `ks`, in Elo per unit of the coordinate:
-/// the least-squares slope of `D` on the signed perturbation, every
-/// iteration in the denominator.
+/// Least-squares slope of `D` on coordinate `i`'s signed perturbation over
+/// `ks`, in Elo per unit. Iterations with `D = 0` stay in the denominator.
 fn gradient(
     elo: f64,
     ks: &[usize],
@@ -256,9 +239,9 @@ fn gradient(
     }
 }
 
-/// The gain over `[start, stop)`: in each segment, each coordinate's
-/// gradient on the even iterations times its move summed over the odd ones,
-/// and the reverse. A short last segment joins the one before it.
+/// Cross-fitted gain: in each segment, the gradient of the even iterations
+/// times the coordinate's moves on the odd ones, and the reverse, so no score
+/// both makes a move and prices it. A short last segment joins the one before.
 #[allow(clippy::too_many_arguments)]
 fn crossfit_gain(
     elo: f64,
@@ -290,9 +273,8 @@ fn crossfit_gain(
     total
 }
 
-/// The population SD of the gain over `[start, stop)` across `reps`
-/// re-draws of every sign at an iteration with `D ≠ 0`, from a fresh
-/// `spsa-read-null` stream.
+/// Null standard deviation of the gain: the population SD over `reps` re-draws
+/// of the signs from a fresh stream. An iteration with `D = 0` draws none.
 #[allow(clippy::too_many_arguments)]
 fn null_gain_sd(
     elo: f64,
@@ -346,7 +328,6 @@ fn population_sd(values: &[f64]) -> f64 {
     (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64).sqrt()
 }
 
-/// Read a run.
 pub fn read(run: &SpsaReadRun<'_>, options: SpsaReadOptions) -> Result<SpsaRead, SpsaReadError> {
     let n = run.knobs.len();
     let completed = run.scores.len();
@@ -557,8 +538,8 @@ mod tests {
         }
     }
 
-    /// A tune played through the runner's own update: each game is won by
-    /// the plus arm with probability `0.3 + b` and lost with `0.3 - b`,
+    /// A simulated tune through the real update. The plus arm wins a game with
+    /// probability `0.3 + b` and loses with `0.3 - b`, where
     /// `b = sum(g_i * delta_i) / 2`.
     fn simulate(
         gradients: &[f64],
@@ -624,9 +605,9 @@ mod tests {
 
     #[test]
     fn the_gradient_counts_every_iteration() {
-        // Constant perturbation 8; D = delta on 50 iterations and 0 on 50.
-        // The slope is E * (50 * 8) / (2 * 100 * 64); leaving the zeros out
-        // doubles it.
+        // c = 8, and D = delta on half the iterations and 0 on the rest: the
+        // slope is E * (50 * 8) / (2 * 100 * 64). Leaving out the zeros doubles
+        // it.
         let delta = (0..100)
             .map(|k| if k % 3 == 0 { -1.0 } else { 1.0 })
             .collect::<Vec<_>>();
@@ -645,8 +626,7 @@ mod tests {
         let run = simulate(&[0.0; 4], &[50.0; 4], &[(0, 100); 4], 3_000, 2_000, 57_001);
         let read = run.read(quick());
         assert_eq!(read.window, [1_000, 2_000]);
-        // Four coordinates at the 5% familywise line, 2.49, and the excess
-        // under 2 SD: what a project reading these figures would call quiet.
+        // 2.49 is the Šidák-corrected 5% line of |z| for four coordinates.
         assert!(
             read.max_abs_z < 2.49 && read.excess_in_sd < 2.0,
             "max |z| {}, excess {}",
@@ -664,7 +644,7 @@ mod tests {
         let gradients = [0.12, 0.0, 0.0, 0.0];
         let run = simulate(&gradients, &starts, &[(0, 100); 4], 3_000, 2_000, 9_001);
         let read = run.read(quick());
-        // Past the 5% familywise line for four coordinates, 2.49, alone.
+        // Past the 5% line for four coordinates, and the only one.
         assert!(read.coordinates[0].z > 2.49, "{:?}", read.coordinates[0]);
         assert!(
             read.coordinates[1..]
@@ -672,7 +652,7 @@ mod tests {
                 .all(|coordinate| coordinate.z.abs() < 2.49)
         );
         assert!(read.gain.since_start.elo > 2.0 * read.gain.since_start.null_sd);
-        // Mid-range, it pushes toward the far bound: inward from the nearer.
+        // It pushes up from below the middle, away from the nearer bound.
         assert!(read.coordinates[0].outward_z < 0.0);
     }
 
@@ -690,10 +670,9 @@ mod tests {
         assert!(read.coordinates[1].clamp_share < 0.01);
     }
 
-    /// One coordinate whose window `z` is set exactly: `D = +-delta` on
-    /// `push` iterations and cancelling in pairs on the rest, so
-    /// `z = push / sqrt(1,000)`, read with the centre held at `centre` in
-    /// `[0, 100]`.
+    /// A read whose window `z` is exactly `push / sqrt(1,000)`: `D = ±delta` on
+    /// `push` iterations and cancelling pairs on the rest, with the centre held
+    /// at `centre` in `[0, 100]`.
     fn crafted(push: i32, centre: f64) -> SpsaRead {
         let artifact = artifact(3_000, 0.00155, &[(0, 100)], 4_242);
         let knobs = vec![artifact.knobs[0].knob().unwrap()];
@@ -733,12 +712,9 @@ mod tests {
         .unwrap()
     }
 
-    /// With an overlap, iteration `k`'s arms stood on the centre after
-    /// `max(0, k − L)` updates, not on the newest one. Here the start is
-    /// mid-range and every later centre sits beside the maximum, so the arms
-    /// on the newest centre clamp from iteration 1 and the arms that were
-    /// played clamp only from iteration `L + 1`. Nothing but the clamp share
-    /// reads the overlap.
+    /// With overlap `L` an arm stands on the centre after `max(0, k − L)`
+    /// updates. The start is mid-range and every later centre beside the
+    /// maximum, so clamping begins at iteration `L + 1`.
     #[test]
     fn the_clamp_share_rebuilds_each_arm_on_the_centre_it_stood_on() {
         let artifact = artifact(100, 0.00155, &[(0, 100)], 5);
@@ -771,12 +747,12 @@ mod tests {
         assert_eq!(read_at(1).coordinates[0].clamp_share, 8.0 / 10.0);
         let lagged = read_at(3);
         assert_eq!(lagged.coordinates[0].clamp_share, 6.0 / 10.0);
-        // Every other figure is the same at any overlap.
+        // No other figure depends on the overlap.
         let mut same = lagged.clone();
         same.overlap = 0;
         same.coordinates[0].clamp_share = synchronous.coordinates[0].clamp_share;
         assert_eq!(same, synchronous);
-        // The read states a non-zero overlap and leaves zero unwritten.
+        // A zero overlap is not written.
         let written = |read: &SpsaRead| serde_json::to_value(read).unwrap();
         assert!(written(&synchronous).get("overlap").is_none());
         assert_eq!(written(&lagged)["overlap"], 3);
@@ -794,7 +770,7 @@ mod tests {
         assert!((at_min.coordinates[0].outward_z - expected).abs() < 1e-12);
         // Pushed away from the nearer bound, it is negative.
         assert!((crafted(-120, 98.0).coordinates[0].outward_z + expected).abs() < 1e-12);
-        // At the middle the minimum counts as nearer.
+        // At the middle the minimum counts as the nearer bound.
         let middle = crafted(120, 50.0);
         assert!((middle.coordinates[0].outward_z + expected).abs() < 1e-12);
         assert!((middle.coordinates[0].distance_to_bound - 50.0).abs() < 1e-12);

@@ -1,9 +1,6 @@
-//! Chess960 is a non-goal, and a request for it is refused rather than tried.
-//!
-//! Attempting the variant would be worse than declining it: castling in
-//! Chess960 is encoded as king-onto-rook, which this harness reads as an
-//! ordinary move, so a forwarded `UCI_Chess960=true` produces games that look
-//! scored and are not.
+//! Every way of asking for Chess960 is refused. It encodes castling as king
+//! onto rook, which the harness would read as an ordinary move, so its games
+//! would look scored and be wrong.
 
 use std::path::Path;
 use std::process::Command;
@@ -12,7 +9,7 @@ fn cli() -> Command {
     crate::cli_command()
 }
 
-/// A Chess960 start position in Shredder castling notation.
+/// A Chess960 start position with file-letter castling rights.
 const SHUFFLED: &str = "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1";
 const STANDARD: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -107,10 +104,10 @@ fn a_chess960_castling_encoding_is_rejected_rather_than_reinterpreted() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["audit"]["candidates"], 2);
     assert_eq!(value["audit"]["usable"], 1);
-    // The one-based index of the shuffled position, named rather than dropped.
+    // The one-based index of the shuffled position.
     assert_eq!(value["audit"]["rejected_indices"][0], 1);
 
-    // The same position in a suite is a malformed entry, never a search.
+    // In a suite the same position is a malformed entry.
     let positions = root.path().join("positions.fen");
     std::fs::write(&positions, format!("{SHUFFLED}\n")).unwrap();
     let output = cli()

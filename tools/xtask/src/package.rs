@@ -1,10 +1,7 @@
-//! `cargo xtask package cli` — the release artifacts, from one recipe.
-//!
-//! Everything a release publishes is produced here, so a local archive and a
-//! published one come from the same code: the release workflow calls these
-//! commands rather than repeating the staging in YAML. Artifacts land in
-//! `target/dist/`, named `<product>-<version>-<platform>-<arch>.<ext>`, and
-//! each one's SHA-256 is printed beside it.
+//! `cargo xtask package cli`: build, stage, archive and smoke the release
+//! artifacts. They are written to `target/dist/` as
+//! `<product>-<version>-<platform>-<arch>.<ext>`, each with its SHA-256
+//! printed.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +10,6 @@ use crate::build;
 use crate::product::{Format, Product};
 use crate::util::{Result, powershell, run, sha256};
 
-/// Everything one `package` invocation needs to know.
 pub struct Request {
     pub product: Product,
     pub target: String,
@@ -27,8 +23,7 @@ pub fn package(root: &Path, request: &Request) -> Result<Vec<PathBuf>> {
     let metadata = colosseum_release::candidate(root, request.product.release_name())
         .map_err(|error| error.to_string())?;
     let version = metadata.version;
-    // `<product>-<version>` comes from the release tool, which reads the
-    // product's own manifest — never the workspace's, which has no version.
+    // `<product>-<version>`, with the version from the product's own manifest.
     let name = format!("{}-{platform}-{arch}", metadata.artifact_stem);
 
     for format in &request.formats {
@@ -40,8 +35,7 @@ pub fn package(root: &Path, request: &Request) -> Result<Vec<PathBuf>> {
         }
     }
 
-    // `package` always ships the release profile: an artifact built any other
-    // way is not the artifact.
+    // Always the release profile, which is the one that ships.
     let binary = build::build(root, request.product, &request.target, "release")?;
 
     let dist = root.join("target").join("dist");
@@ -74,8 +68,7 @@ pub fn package(root: &Path, request: &Request) -> Result<Vec<PathBuf>> {
         }
     }
 
-    // `target/dist` is what a workflow uploads, so it holds artifacts and
-    // nothing else once staging is done.
+    // The workflow uploads `target/dist`, so only artifacts may stay in it.
     let staging = dist.join("staging");
     if staging.exists() {
         std::fs::remove_dir_all(&staging)
@@ -84,9 +77,7 @@ pub fn package(root: &Path, request: &Request) -> Result<Vec<PathBuf>> {
     Ok(produced)
 }
 
-/// The allowlisted directory that becomes the portable archive: the release
-/// tool's business — binary, licence, front door and the version-matched
-/// guide.
+/// Stage the files that go into the archive: binary, licence, readme and guide.
 fn stage(
     root: &Path,
     product: Product,
@@ -111,7 +102,7 @@ fn stage(
     }
 }
 
-/// Read the finished artifact back the way a user would.
+/// Run the smoke script on the finished archive.
 fn smoke(
     root: &Path,
     product: Product,

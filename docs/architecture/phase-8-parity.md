@@ -100,7 +100,7 @@ recorded Rarog 2.3.1 build is. Every arm used Rarog 2.3.2 (SHA-256
 The exact evidence, hashes, commands and exclusions live in
 [`docs/fixtures/phase8/parity.json`](../fixtures/phase8/parity.json). The
 Colosseum projection is
-[`tests/fixtures/statistics/external/phase8-colosseum.json`](../../tests/fixtures/statistics/external/phase8-colosseum.json).
+[`docs/fixtures/statistics/external/phase8-colosseum.json`](../fixtures/statistics/external/phase8-colosseum.json).
 The acceptance test verifies both external transcripts, colour reversal,
 artifact hashes, candidate identity and every recorded decision without
 requiring external binaries during ordinary test runs.

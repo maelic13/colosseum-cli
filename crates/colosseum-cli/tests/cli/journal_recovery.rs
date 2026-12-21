@@ -1,14 +1,8 @@
-//! A hard kill costs at most the last sync window, and resume says what it
-//! dropped.
-//!
-//! A run appends each game to `games.jsonl` and `games.pgn` without syncing
-//! and syncs both together every fifty games or one second. A kill inside that
-//! window can leave a torn last journal line, and journal lines whose moves the
-//! operating system never wrote to `games.pgn`. These cases produce exactly
-//! those states deterministically — a run directory whose journal runs past
-//! its checkpoint, then torn the way a lost write tears it — resume it, and
-//! require the complete run. A journal that no longer matches its checkpoint
-//! is refused, never repaired.
+//! Resume after a hard kill. The journal and the PGN are synced together every
+//! fifty games or one second, so a kill can leave a torn last journal line and
+//! lines whose moves are not in `games.pgn`. The tests build those states and
+//! require the resume to complete the run. A journal that does not match its
+//! checkpoint is refused.
 
 use std::path::Path;
 use std::process::Command;
@@ -80,7 +74,7 @@ fn journal_lines(run: &Path) -> Vec<(usize, usize, Value)> {
     lines
 }
 
-/// Games the newest checkpoint covers; zero before the first one.
+/// Games the newest checkpoint covers; zero without one.
 fn covered(run: &Path) -> usize {
     std::fs::read(run.join("checkpoint.json"))
         .ok()
@@ -89,12 +83,11 @@ fn covered(run: &Path) -> usize {
         .map_or(0, |records| records as usize)
 }
 
-/// The match, stopped cleanly by the internal hook after `units` games of
-/// this invocation.
+/// Play `units` more games of the match and stop cleanly.
 fn stopped_run(run: &Path, units: u64) {
     let mut command = cli();
     command.args(["--__stop-after-units", &units.to_string()]);
-    // The same match, with the stop hook ahead of its own `--json`.
+    // The stop hook must come before the `match` subcommand.
     let template = match_command(run);
     let stopped = command.args(template.get_args().skip(1)).output().unwrap();
     assert_eq!(
@@ -105,13 +98,9 @@ fn stopped_run(run: &Path, units: u64) {
     );
 }
 
-/// What a kill between two checkpoints leaves: a checkpoint, and journal and
-/// PGN records of at least three games committed after it.
-///
-/// Rather than racing a kill against the run, the run is stopped cleanly,
-/// its checkpoints are set aside, the run is resumed and stopped again, and
-/// the older checkpoints are put back. The journal then runs past its
-/// checkpoint exactly as it does when the process dies before the next one.
+/// The state after a kill between two checkpoints: at least three games in the
+/// journal and PGN are newer than the checkpoint. Made by stopping cleanly
+/// twice and putting back the checkpoints of the first stop.
 fn killed_run(run: &Path) {
     stopped_run(run, 3);
     let checkpoints = ["checkpoint.json", "checkpoint.previous.json"]
@@ -149,9 +138,8 @@ fn a_kill_inside_the_sync_window_loses_only_that_window() {
         lines.len()
     );
 
-    // What the operating system may lose of an unsynced window: the last
-    // journal line half-written, and the moves of the game before it never
-    // written at all. Everything the checkpoint covers is untouched.
+    // Losses in an unsynced window: the last journal line is half-written, and
+    // the moves of the game before it are cut.
     let (last_start, last_end, _) = lines[lines.len() - 1];
     truncate(
         &run.join("games.jsonl"),
@@ -163,7 +151,7 @@ fn a_kill_inside_the_sync_window_loses_only_that_window() {
     let durable = lines.len() - 2;
     let prefix = std::fs::read(run.join("games.jsonl")).unwrap()[..lines[durable - 1].1].to_vec();
 
-    // `status` reads the damage and repairs none of it.
+    // `status` reports the damage and repairs nothing.
     let status = json(&cli().arg("status").arg(&run).output().unwrap());
     let journal = &status["durable"]["journal"];
     assert_eq!(journal["games"], durable, "{status}");
@@ -193,7 +181,7 @@ fn a_kill_inside_the_sync_window_loses_only_that_window() {
     assert_eq!(resumed["report"]["games_attempted"], games, "{resumed}");
     assert_eq!(resumed["report"]["games_completed"], games, "{resumed}");
 
-    // The resume appended to what was durable and rewrote none of it.
+    // The resume appends to the durable lines and does not rewrite them.
     let journal = std::fs::read(run.join("games.jsonl")).unwrap();
     assert!(journal.starts_with(&prefix));
     let lines = journal_lines(&run);
@@ -210,7 +198,7 @@ fn a_kill_inside_the_sync_window_loses_only_that_window() {
     );
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
     assert_eq!(pgn.matches("[Event ").count(), lines.len());
-    // Every line's moves are where the line says they are.
+    // Every line's byte range holds its game.
     for (_, _, line) in &lines {
         let span = &line["pgn"];
         let offset = span["offset"].as_u64().unwrap() as usize;
@@ -223,7 +211,7 @@ fn a_kill_inside_the_sync_window_loses_only_that_window() {
 fn a_journal_that_no_longer_matches_its_checkpoint_is_refused() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("stopped");
-    // A clean stop writes a checkpoint covering every committed game.
+    // A clean stop writes a checkpoint that covers every committed game.
     stopped_run(&run, 3);
     let covered = covered(&run);
     assert!(covered >= 3);
@@ -249,7 +237,7 @@ fn a_journal_that_no_longer_matches_its_checkpoint_is_refused() {
         stderr.contains("This is a refusal, not a repair"),
         "{stderr}"
     );
-    // The refusal left the directory exactly as it found it.
+    // The refusal changed nothing.
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }
 
@@ -259,8 +247,7 @@ fn a_run_directory_from_before_the_journal_is_refused_with_the_restart_guidance(
     let run = root.path().join("old");
     stopped_run(&run, 3);
 
-    // What a directory written before the journal looks like to this
-    // version: checkpoints in the first schema, and no journal beside them.
+    // Such a directory has checkpoints of schema 1 and no journal.
     for name in ["checkpoint.json", "checkpoint.previous.json"] {
         let path = run.join(name);
         if let Ok(bytes) = std::fs::read(&path) {
@@ -283,7 +270,7 @@ fn a_run_directory_from_before_the_journal_is_refused_with_the_restart_guidance(
         "the refusal fell back to a bare schema message: {stderr}"
     );
 
-    // The guidance works: a restart archives the old directory and plays.
+    // `--restart` archives the old directory and plays.
     let mut restarted = match_command(&run);
     restarted.arg("--restart");
     let restarted = restarted.output().unwrap();

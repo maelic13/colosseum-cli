@@ -41,6 +41,8 @@
     "2000",
     "--b-increment-ms",
     "20",
+    "--b-margin-ms",
+    "0",
     "--draw-adjudication",
     "--draw-move",
     "30",
@@ -184,7 +186,7 @@
             "inc_ms": 20
           }
         },
-        "margin_ms": 20
+        "margin_ms": 0
       },
       "engine_processes": "per-game",
       "execution": {

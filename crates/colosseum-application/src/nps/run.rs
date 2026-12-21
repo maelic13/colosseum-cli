@@ -1,5 +1,4 @@
-//! Running a read: warm-up passes, then cycles, each search handed to the
-//! caller as it completes.
+//! Runs a read: warm-up passes, then measured cycles.
 
 use std::ops::Range;
 use std::sync::Mutex;
@@ -16,37 +15,33 @@ use super::{
     NpsReport, NpsScheduleEntry, NpsStatePolicy, domain_error, report,
 };
 
-/// Where a read's searches go as they complete: a run directory's journal,
-/// or memory. The read asks it whether to stop before every search.
+/// Receives a read's searches as they complete, for a journal or memory, and
+/// says when to stop. Asked before every search.
 pub trait NpsProgress: Send + Sync {
-    /// A pass begins: warm-up pass or measured cycle `cycle`.
+    /// Called before the first search of a warm-up pass or cycle.
     fn pass_started(
         &self,
         warmup: bool,
         cycle: u32,
     ) -> PortFuture<'_, Result<(), ApplicationError>>;
 
-    /// One search completed.
     fn search_completed(
         &self,
         sample: &NpsMeasuredSample,
     ) -> PortFuture<'_, Result<(), ApplicationError>>;
 
-    /// Every search of the pass completed.
+    /// Called after the last search of a pass, so not for a stopped one.
     fn pass_completed(
         &self,
         warmup: bool,
         cycle: u32,
     ) -> PortFuture<'_, Result<(), ApplicationError>>;
 
-    /// True once the read has been asked to stop starting searches.
     fn stop_requested(&self) -> bool {
         false
     }
 }
 
-/// How far a read got: the cycles it completed, and whether it stopped
-/// before the last one asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NpsRunOutcome {
     pub completed_cycles: Vec<u32>,
@@ -56,10 +51,9 @@ pub struct NpsRunOutcome {
 pub struct RunNps;
 
 impl RunNps {
-    /// Run `design`'s warm-up passes, then cycles `cycles`, telling
-    /// `progress` of every search. Nothing runs, warm-up included, when
-    /// `cycles` is empty. An engine fault ends the read with its error after
-    /// every process is shut down; a stop ends it before the next search.
+    /// Run the warm-up passes, then `cycles`. An empty `cycles` runs nothing. A
+    /// stop takes effect before the next search, and every process is shut down
+    /// before an engine fault is returned.
     pub fn execute<'a>(
         sessions: &'a dyn EngineSessionFactory,
         participants: &'a [NpsExperimentParticipant],
@@ -121,7 +115,7 @@ impl RunNps {
     }
 }
 
-/// One pass; `Ok(false)` when a stop came before its last search.
+/// One pass; `Ok(false)` when it was stopped before its last search.
 async fn run_pass(
     sessions: &dyn EngineSessionFactory,
     participants: &[NpsExperimentParticipant],
@@ -192,8 +186,8 @@ async fn run_pass(
     Ok(complete)
 }
 
-/// Every participant's process, configured and ready; under `session`
-/// each has had its one `ucinewgame`.
+/// Every participant's process, configured and ready. `new_game` sends the one
+/// `ucinewgame` of a `session` pass.
 async fn open_all(
     factory: &dyn EngineSessionFactory,
     participants: &[NpsExperimentParticipant],
@@ -260,8 +254,6 @@ async fn prepare_session(
     session.is_ready().await
 }
 
-/// A fresh process for one search: configured, warmed by the cold-init
-/// search when the design asks for one, then searched.
 async fn measure_cold(
     factory: &dyn EngineSessionFactory,
     participant: &RuntimeParticipant,
@@ -272,8 +264,8 @@ async fn measure_cold(
     let result = async {
         prepare_session(session.as_mut(), participant).await?;
         if let Some(depth) = design.cold_init_depth {
-            // Outside the charged interval: lazily built tables and hash
-            // pages are touched here, then cleared again.
+            // Untimed search that builds the engine's lazy tables and touches
+            // its hash pages; the next `ucinewgame` clears the hash again.
             session.new_game().await?;
             session.is_ready().await?;
             session
@@ -295,8 +287,8 @@ async fn measure_cold(
     }
 }
 
-/// The charged search: `ucinewgame` first unless the process carries its
-/// table from the position before (`session`), `isready` always.
+/// The timed search. `new_game` is false under `session`, where the hash table
+/// carries over from the position before.
 async fn measure(
     session: &mut dyn EngineSession,
     design: &NpsExperimentDesign,
@@ -318,8 +310,8 @@ async fn measure(
     report(design.nodes, observation).map_err(domain_error)
 }
 
-/// A read kept in memory and summarised at its end: `nps` without a run
-/// directory, and each point of a scaling sweep.
+/// A read kept in memory, for `nps` without a run directory and for each point
+/// of a scaling sweep.
 pub struct CompareNps;
 
 impl CompareNps {

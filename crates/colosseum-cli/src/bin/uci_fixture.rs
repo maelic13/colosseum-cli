@@ -1,4 +1,4 @@
-//! Repository-owned ordinary UCI executable for hermetic path-only acceptance.
+//! Fixture UCI engine whose options make it slow, crash, hang or play a script.
 
 use std::io::{BufRead, Write};
 use std::time::Duration;
@@ -6,40 +6,36 @@ use std::time::Duration;
 #[derive(Debug, Default)]
 struct FixtureArgs {
     sleep_ms: u64,
-    /// Spin this long on each `go`, consuming CPU the way a search does.
+    /// Busy-wait this long on each `go`, using CPU as a search does.
     busy_ms: u64,
     crash_on_go: bool,
     hang_on_go: bool,
     legal_sequence: bool,
     append_pid_file: bool,
     pid_file: Option<std::path::PathBuf>,
-    /// Wait this long before answering `uci`: time spent starting up.
+    /// Delay before answering `uci`: a slow start-up.
     uciok_after_ms: u64,
-    /// Append every command received, with this process's identifier, here.
+    /// Append every command received here, after this process's identifier.
     log_commands: Option<std::path::PathBuf>,
-    /// Wait this long after `quit` before exiting: time spent shutting down.
+    /// Delay between `quit` and the exit: a slow shutdown.
     exit_after_quit_ms: u64,
-    /// A search in timed phases: wait, first `info`, wait, last `info`
-    /// reporting `report_time_ms`, wait, `bestmove`. Each line is flushed as
-    /// it is written, so each delay lands in exactly one round-trip phase.
+    /// A search in timed phases. Each line is flushed as it is written, so each
+    /// delay falls in exactly one round-trip phase.
     phases: Option<Phases>,
-    /// Scripted games, one per line as `START | MOVE MOVE …`, where START is
-    /// a FEN or `startpos`. From a script's start position with N moves
-    /// played, the fixture answers with the script's move N + 1.
+    /// Scripted games, one per line as `START | MOVE MOVE …`, where START is a
+    /// FEN or `startpos`. The fixture plays the script's next move.
     script: Option<std::path::PathBuf>,
-    /// The node count a scripted or legal-sequence search reports, whatever
-    /// its `go` allowed: an engine that ignores its node budget. One when
-    /// not given.
+    /// The node count a scripted or legal-sequence search reports, whatever its
+    /// `go` allowed; one by default.
     reported_nodes: Option<u64>,
-    /// Not an engine at all: spin this long, on `spin_cpu` where the
-    /// platform pins, then exit. A planted load for host-load tests.
+    /// Be a planted load instead of an engine: spin this long, on `spin_cpu`
+    /// where the platform pins, then exit.
     spin_ms: Option<u64>,
     spin_cpu: Option<u32>,
-    /// On a position whose command contains this text, each search of the
-    /// process reports a different node count and, every other search, a
-    /// different move: a search that is not deterministic there.
+    /// On a position whose command contains this text, each search reports a
+    /// different node count and every other search a different move: a
+    /// nondeterministic engine.
     vary_on: Option<String>,
-    /// Report no `info` line at all before `bestmove`.
     no_info: bool,
 }
 
@@ -49,7 +45,7 @@ struct Phases {
     between_info_ms: u64,
     bestmove_after_info_ms: u64,
     report_time_ms: u64,
-    /// Write a line longer than the protocol allows just before `bestmove`.
+    /// Write a line over the protocol's length limit just before `bestmove`.
     overlong_before_bestmove: bool,
 }
 
@@ -173,7 +169,7 @@ fn main() -> std::io::Result<()> {
         let line = line.trim();
         if let Some(log) = command_log.as_mut() {
             // One write per line: engines of several slots append to one log,
-            // and a line written in pieces interleaves with another engine's.
+            // and partial writes would interleave.
             log.write_all(format!("{} {line}\n", std::process::id()).as_bytes())?;
         }
         match line {
@@ -266,8 +262,7 @@ fn write_timed_search(output: &mut impl Write, phases: Phases) -> std::io::Resul
     Ok(())
 }
 
-/// The next move of a fixed legal line, after an `info` reporting `nodes`
-/// when given one.
+/// The next move of a fixed legal line, after an `info` with `nodes` if given.
 fn write_legal_bestmove(
     output: &mut impl Write,
     position: &str,
@@ -286,8 +281,7 @@ fn write_legal_bestmove(
     writeln!(output, "bestmove {best}")
 }
 
-/// One scripted game: its start (`startpos` or the first four FEN fields)
-/// and its moves.
+/// A scripted game: its start, as [`script_start`] gives it, and its moves.
 type ScriptedGame = (String, Vec<String>);
 
 fn read_script(path: &std::path::Path) -> std::io::Result<Vec<ScriptedGame>> {
@@ -303,8 +297,8 @@ fn read_script(path: &std::path::Path) -> std::io::Result<Vec<ScriptedGame>> {
         .collect())
 }
 
-/// A start position as scripts and `position` commands are compared: the
-/// placement, side, castling and en passant fields, without the counters.
+/// The form start positions are compared in: placement, side, castling and en
+/// passant, without the move counters.
 fn script_start(start: &str) -> String {
     start
         .split_whitespace()

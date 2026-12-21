@@ -2,7 +2,6 @@ use crate::{
     ApplicationError, EngineInspection, EngineSessionFactory, PortFuture, RuntimeParticipant,
 };
 
-/// Framework-independent UCI inspection orchestration.
 pub struct InspectEngine;
 
 impl InspectEngine {

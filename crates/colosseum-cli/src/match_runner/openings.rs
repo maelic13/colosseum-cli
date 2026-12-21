@@ -1,4 +1,4 @@
-//! The openings a run plays and which game gets which.
+//! The openings a run plays, and which game gets which.
 
 use super::*;
 
@@ -21,19 +21,18 @@ pub enum OpeningPolicyReport {
         start_index: usize,
         plies: u32,
         available_openings: usize,
-        /// Openings this schedule consumes: one per colour-reversed pair, or
-        /// one per tournament encounter.
+        /// One per colour-reversed pair, or per tournament encounter.
         scheduled_openings: u32,
-        /// The exact zero-based index range the run will consume, inclusive.
+        /// Zero-based and inclusive.
         first_index: usize,
         last_index: usize,
-        /// Modular reuse was explicitly opted into.
+        /// The book may be reused from its start.
         wrap: bool,
         reused_openings: u32,
         reuse_fraction: f64,
-        /// An EPD book's positions by where their move counters came from:
-        /// the two integers after the four EPD fields, the `hmvc` and `fmvn`
-        /// opcodes, or the default `0 1`. Absent for a PGN book.
+        /// Where an EPD book's move counters came from: two integers after the
+        /// four EPD fields, the `hmvc` and `fmvn` opcodes, or the default
+        /// `0 1`. Absent for a PGN book.
         #[serde(skip_serializing_if = "Option::is_none")]
         move_counters: Option<MoveCounterSources>,
     },
@@ -41,10 +40,9 @@ pub enum OpeningPolicyReport {
 
 #[derive(Debug, Clone)]
 pub struct MatchOpenings {
-    // Shared, never copied: a book holds millions of openings and these
-    // settings are cloned once per launched game or pair. A deep copy cost
-    // about half a second on the one task that launches games, which
-    // serialised every SPSA iteration and every SPRT pair behind it.
+    // Shared, because a book can hold millions of openings and the settings are
+    // cloned for every launch. A deep copy took about half a second on the task
+    // that launches games.
     pub(super) entries: Arc<OpeningList>,
     report: OpeningPolicyReport,
 }
@@ -111,14 +109,9 @@ impl MatchOpenings {
     }
 }
 
-/// Resolve the openings a schedule will consume.
-///
-/// `required` is how many book entries the schedule needs: one per
-/// colour-reversed pair for a match, SPRT, calibration or tune, and one per
-/// encounter for a tournament. Entries are consumed sequentially from
-/// `start_index` in the resolved order. A run that needs more than remain is
-/// refused rather than wrapping silently, because two segments of one book
-/// that quietly replay the same openings narrow the error bars of both.
+/// Take `required` openings, one per colour-reversed pair or tournament
+/// encounter, in order from `start_index`. Without `wrap`, a book with too few
+/// left is an error: replayed openings make the error bars too narrow.
 pub fn resolve_openings(
     book: Option<OpeningBook>,
     start_index: usize,

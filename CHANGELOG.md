@@ -18,6 +18,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   refused, and `--placement off` and an explicit CPU list warn of nothing.
   See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
 
+### Fixed
+- **A run's `--json` output and its record hold the same host load.** The
+  output could count one more half-second interval, which closed after
+  `run-record.json` was finished.
+
 ## [0.6.0] — 2026-12-16
 
 SPSA tunes that keep every slot busy, more to measure, and nothing decided

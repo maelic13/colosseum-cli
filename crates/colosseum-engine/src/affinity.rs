@@ -1,9 +1,6 @@
-//! Child-process CPU-affinity application and capability reporting.
-//!
-//! Placement policy decides which CPUs an engine should receive. This module
-//! is the outer OS adapter that either applies that request and verifies the
-//! result, or returns a typed failure. It never silently degrades a hard
-//! request to ordinary scheduling.
+//! Child-process CPU affinity: applies a hard allocation and reads it back. A
+//! request that cannot be enforced is an error, so ordinary scheduling cannot
+//! pass for pinning.
 
 use std::collections::BTreeSet;
 
@@ -33,7 +30,6 @@ pub enum AffinityOutcome {
     Enforced,
 }
 
-/// Durable evidence returned after an affinity request is handled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppliedAffinity {
     pub process_id: u32,
@@ -84,28 +80,20 @@ pub enum AffinityError {
     UnstableThreadSet { process_id: u32 },
 }
 
-/// Report the current platform's affinity implementation independently of a
-/// particular CPU request.
 #[must_use]
 pub fn affinity_capability() -> AffinityCapability {
     platform::capability()
 }
 
-/// Processor groups in which the target's current threads can receive a hard
-/// allocation. Linux has only portable group zero. Windows reports the
-/// process's group affinity, the groups its threads are assigned to,
-/// preventing group-relative masks from being mislabelled as another
-/// processor group.
+/// The processor groups the process's threads are assigned to. An affinity mask
+/// is relative to one group, so a CPU of another group cannot be requested.
+/// Always group 0 on Linux.
 pub fn process_affinity_groups(process_id: u32) -> Result<Vec<u16>, AffinityError> {
     platform::process_groups(process_id)
 }
 
-/// Apply a resolved allocation to an already spawned child process.
-///
-/// `Unrestricted` is an explicit, successful no-op and is returned as `off`.
-/// An enforced request is canonicalized, applied, then read back. Failure at
-/// any point is returned to the caller; it is never converted to advisory or
-/// unrestricted placement.
+/// Pins a spawned process and verifies the mask by reading it back.
+/// `Unrestricted` is a successful no-op, reported as `Off`.
 pub fn apply_process_affinity(
     process_id: u32,
     allocation: &CpuAllocation,
@@ -243,10 +231,8 @@ mod platform {
         group_affinity(&OwnedHandle(handle))
     }
 
-    /// The processor groups the process's threads are assigned to, from the
-    /// process itself. A snapshot of every thread on the machine gave the
-    /// same answer and cost 0.5 to 0.8 s per engine when thirty engines
-    /// started together.
+    /// Asks the process, since a snapshot of every thread on the machine costs
+    /// 0.5 to 0.8 s per engine when thirty start together.
     fn group_affinity(handle: &OwnedHandle) -> Result<Vec<u16>, AffinityError> {
         let mut groups = vec![0_u16; 4];
         loop {

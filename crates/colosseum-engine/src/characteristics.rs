@@ -1,4 +1,5 @@
-//! OS-native core-class and NUMA characteristics used by placement policy.
+//! Core class, NUMA node and last-level cache of each physical core, as the
+//! operating system reports them.
 
 #[cfg(any(windows, target_os = "linux", test))]
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,20 +25,18 @@ pub enum CoreClass {
 pub struct NumaNodeId {
     /// Windows processor group; zero on Linux.
     pub group: u16,
-    /// OS node index within that namespace.
+    /// Node index within that group.
     pub number: u32,
 }
 
-/// One last-level cache domain as the operating system reports it.
-///
-/// On a multi-die part this is the chiplet boundary: two cores in different
-/// domains do not share their last-level cache, so a game slot split across
-/// them is not the same measurement as one kept inside a domain.
+/// Last-level cache domain: on a multi-die part, one chiplet. Cores in
+/// different domains do not share this cache, so a game slot split across two
+/// is measured under other conditions than one inside a domain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CacheDomainId {
-    /// The cache level the operating system reported as the last one.
     pub level: u8,
-    /// Stable index assigned in ascending order of the domain's lowest CPU.
+    /// Index in ascending order of the domain's lowest CPU, so it is stable
+    /// across runs.
     pub index: u32,
 }
 
@@ -46,8 +45,7 @@ pub struct PhysicalCoreCharacteristics {
     pub logical_cpus: Vec<LogicalCpuId>,
     pub core_class: CoreClass,
     pub numa_node: Option<NumaNodeId>,
-    /// `None` when the operating system reported no cache topology for this
-    /// core. It is never inferred from CPU numbering or from another core.
+    /// `None` when the operating system reports no cache for this core.
     #[serde(default)]
     pub last_level_cache: Option<CacheDomainId>,
 }
@@ -66,8 +64,7 @@ pub struct CpuCharacteristics {
 }
 
 impl CpuCharacteristics {
-    /// Deterministic unknown metadata for fixtures or platforms without a
-    /// quality signal. Production composition should prefer OS detection.
+    /// Every characteristic unknown, for tests.
     #[must_use]
     pub fn unknown(topology: &CpuTopology) -> Option<Self> {
         Some(Self {
@@ -123,7 +120,7 @@ pub fn detect_cpu_characteristics(
     detect_platform(topology)
 }
 
-/// One operating-system cache report: the sharing CPU set at a cache level.
+/// One reported cache: its level and the CPUs that share it.
 #[cfg(any(windows, target_os = "linux", test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CacheReport {
@@ -131,13 +128,9 @@ pub(crate) struct CacheReport {
     pub(crate) shared_cpus: BTreeSet<LogicalCpuId>,
 }
 
-/// Reduce raw cache reports to one last-level domain per logical CPU.
-///
-/// A CPU's last level is the highest level the operating system reported for
-/// it; domains are the distinct sharing sets at that level, indexed in
-/// ascending order of their lowest member so the identity is stable across
-/// runs. A CPU that appears in no report has no domain, and nothing is
-/// inferred for it from a neighbour.
+/// Each CPU's last-level cache domain: the set of CPUs sharing the
+/// highest-level cache reported for it. A CPU in no report has no domain; none
+/// is inferred from its neighbours.
 #[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn last_level_cache_domains(
     reports: &[CacheReport],
@@ -168,7 +161,8 @@ pub(crate) fn last_level_cache_domains(
             index: u32::try_from(index).unwrap_or(u32::MAX),
         };
         for cpu in members {
-            // Only the CPUs whose own last level is this one adopt the domain.
+            // A CPU whose own last level is another cache belongs to that one's
+            // domain.
             if best
                 .get(&cpu)
                 .is_some_and(|(cpu_level, _)| *cpu_level == level)
@@ -266,8 +260,8 @@ fn detect_platform(topology: &CpuTopology) -> Result<CpuCharacteristics, Charact
     assemble(topology, CharacteristicsSource::WindowsCpuSets, &by_cpu)
 }
 
-/// `GetLogicalProcessorInformationEx(RelationCache)` — the only portable
-/// Windows source for which cores share a last-level cache.
+/// Last-level cache sharing from `GetLogicalProcessorInformationEx`
+/// (`RelationCache`).
 #[cfg(windows)]
 mod windows_cache {
     use std::mem::{offset_of, size_of};
@@ -281,13 +275,12 @@ mod windows_cache {
 
     pub(super) fn query() -> Result<Vec<CacheReport>, CharacteristicsError> {
         let mut byte_length = 0_u32;
-        // The first call obtains the required variable-length buffer size.
+        // The first call returns the buffer size.
         unsafe {
             GetLogicalProcessorInformationEx(RelationCache, std::ptr::null_mut(), &mut byte_length);
         }
         if byte_length == 0 {
-            // A host that reports no cache relationships at all is reported as
-            // such; placement decides what to do about it.
+            // A host may report no caches; placement decides what that means.
             return Ok(Vec::new());
         }
         let words = (byte_length as usize).div_ceil(size_of::<usize>());
@@ -335,7 +328,7 @@ mod windows_cache {
                 )));
             }
             let cache = unsafe { &record.Anonymous.Cache };
-            // An instruction or trace cache says nothing about data locality.
+            // Instruction and trace caches hold no search data.
             if cache.Type == CacheUnified || cache.Type == CacheData {
                 reports.push(CacheReport {
                     level: cache.Level,
@@ -353,8 +346,8 @@ mod windows_cache {
         size: usize,
         cache: &CACHE_RELATIONSHIP,
     ) -> Result<BTreeSet<LogicalCpuId>, CharacteristicsError> {
-        // Windows 10 1703 and later report GroupCount masks; earlier records
-        // carry the single GroupMask in the same union slot.
+        // Before Windows 10 1703 `GroupCount` is a reserved zero, and the union
+        // holds a single `GroupMask`.
         let group_count = usize::from(cache.GroupCount).max(1);
         let masks_offset = offset_of!(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Anonymous)
             + offset_of!(CACHE_RELATIONSHIP, Anonymous);
@@ -476,9 +469,8 @@ mod linux {
         assemble(topology, CharacteristicsSource::LinuxSysfs, &observations)
     }
 
-    /// Read every `cpuN/cache/index*` entry the kernel exports. The last level
-    /// is whichever level is highest here, typically `index3` on parts with an
-    /// L3; a host that exports no cache directory yields no reports at all.
+    /// Every `cpuN/cache/index*` entry in sysfs. A host without that directory
+    /// gives no reports.
     fn cache_reports(
         root: &Path,
         cpus: &[LogicalCpuId],
@@ -508,7 +500,7 @@ mod linux {
                 let Some(kind) = read_optional(&index_root.join("type"))? else {
                     continue;
                 };
-                // An instruction or trace cache says nothing about data locality.
+                // Instruction and trace caches hold no search data.
                 if !matches!(kind.trim(), "Unified" | "Data") {
                     continue;
                 }
@@ -667,8 +659,7 @@ mod tests {
 
     #[test]
     fn last_level_domains_index_by_lowest_member_and_ignore_lower_levels() {
-        // One chiplet part: two L3 domains over four cores, each with its own
-        // L2 pair. Only the last level decides the domain.
+        // Two chiplets of two CPUs, each with its own L2 and L3.
         let reports = vec![
             CacheReport {
                 level: 2,
@@ -692,7 +683,8 @@ mod tests {
         assert_eq!(identity(0), identity(1));
         assert_eq!(identity(2), identity(3));
         assert_ne!(identity(0), identity(2));
-        // Index order follows the lowest member CPU, not report order.
+        // Indexed by lowest CPU, although the domain of CPUs 2 and 3 is
+        // reported first.
         assert_eq!(identity(0), CacheDomainId { level: 3, index: 0 });
         assert_eq!(identity(2), CacheDomainId { level: 3, index: 1 });
     }

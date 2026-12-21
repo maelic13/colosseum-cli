@@ -1,4 +1,4 @@
-//! Stable, opaque identifiers for engines, games and tournaments.
+//! UUID newtypes, so one kind of identifier cannot be passed for another.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,14 +13,11 @@ macro_rules! id_type {
         pub struct $name(pub Uuid);
 
         impl $name {
-            /// Construct an opaque identifier from bytes supplied by an outer
-            /// identity adapter.
             #[must_use]
             pub const fn from_uuid(value: Uuid) -> Self {
                 Self(value)
             }
 
-            /// Deterministic constructor used by persisted input and tests.
             #[must_use]
             pub const fn from_u128(value: u128) -> Self {
                 Self(Uuid::from_u128(value))
@@ -31,8 +28,7 @@ macro_rules! id_type {
                 self.0
             }
 
-            /// Deterministic convenience constructor available only to this
-            /// crate's unit tests. Production identity comes from an adapter.
+            /// Sequential identifiers for this crate's unit tests.
             #[cfg(test)]
             #[must_use]
             #[allow(clippy::new_without_default)]
@@ -51,26 +47,26 @@ macro_rules! id_type {
 }
 
 id_type!(
-    /// Identifies one engine configuration.
+    /// One engine configuration.
     EngineId
 );
 id_type!(
-    /// Identifies one run-local participant.
+    /// One participant of a run.
     ParticipantId
 );
 id_type!(
-    /// Identifies a single game within a tournament.
+    /// One game of a tournament.
     GameId
 );
 id_type!(
-    /// Identifies a durable experiment run.
+    /// One durable run.
     RunId
 );
 id_type!(
-    /// Identifies one immutable scheduled execution unit.
+    /// One scheduled unit of work.
     UnitId
 );
 id_type!(
-    /// Identifies one colour-reversed opening pair.
+    /// One colour-reversed opening pair.
     PairId
 );

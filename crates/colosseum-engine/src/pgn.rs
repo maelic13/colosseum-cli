@@ -1,23 +1,17 @@
-//! Minimal PGN writer: a seven-tag roster (plus a few useful extras) and SAN
-//! movetext wrapped to a sensible width. Movetext numbering honours a FEN start
-//! (its fullmove number and side to move), so openings that begin mid-game or with
-//! Black to move are numbered correctly.
+//! PGN writer: tags, and SAN movetext wrapped at 80 columns. Move numbers
+//! follow a start FEN's fullmove number and side to move.
 
 use colosseum_core::{GameResult, Termination};
 
-/// The version of the per-move comment form written by [`build_pgn`].
-///
-/// A reader that knows this identifier knows exactly which fields a comment
-/// can contain and how they are spelled, so a PGN taken months apart stays
-/// interpretable. It is recorded in every run record.
+/// Version of the per-move comment form, stored in every run record so that a
+/// reader knows which fields a comment can hold.
 pub const PGN_ANNOTATION_WRITER: &str = "colosseum-move-comment/4";
 
-/// A score as the mover reported it, from the mover's own point of view.
+/// From the mover's point of view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnnotationScore {
-    /// Signed centipawns.
     Centipawns(i32),
-    /// Mate in `n` moves; negative when the mover is the one being mated.
+    /// In moves; negative when the mover is being mated.
     MateIn(i32),
 }
 
@@ -30,41 +24,33 @@ impl AnnotationScore {
     }
 }
 
-/// The search evidence behind one engine move.
-///
-/// Every field the engine did not report is `None` and is omitted from the
-/// comment. It is never written as zero, because a reported zero and an
-/// unreported value are different facts.
+/// What an engine reported about one search. A field it did not report is left
+/// out of the comment, so that it is not taken for a reported zero.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SearchAnnotation {
     pub score: Option<AnnotationScore>,
     pub depth: Option<u32>,
-    /// Harness-charged elapsed milliseconds, per the recorded clock model.
+    /// Charged time, by the run's clock model.
     pub time_ms: Option<u64>,
-    /// Harness overhead: the charged time minus the time the engine reported,
-    /// rounded to the nearest millisecond. Absent when the engine reported no
-    /// time, or when its clock did not start where the charge did (a
-    /// `ponderhit`).
+    /// Charged time minus the engine's reported time, to the nearest
+    /// millisecond. `None` when the engine reported none, or when its clock
+    /// started before the charge did, as with a `ponderhit`.
     pub overhead_ms: Option<i64>,
     pub nodes: Option<u64>,
-    /// The mover's clock after the move, in milliseconds: what was left,
-    /// less the charged time, plus any increment and, when the move ended a
-    /// period, the next period's time. Absent off a clock (a fixed time per
-    /// move, nodes or depth) and on a forfeit, which played no move.
+    /// The mover's clock after the move, with any increment and new period's
+    /// time added. `None` without a clock, and on a forfeit.
     pub clock_ms: Option<u64>,
 }
 
-/// What a single half-move carries as its PGN comment.
+/// The PGN comment of one half-move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveAnnotation {
-    /// Pre-played from the opening book; no engine searched it.
+    /// Played from the opening, without a search.
     Book,
-    /// Played by an engine, with whatever it reported.
     Search(SearchAnnotation),
 }
 
 impl SearchAnnotation {
-    /// The `key=value` fields of this search, in the order they are written.
     fn fields(self) -> Vec<String> {
         let search = self;
         let mut fields = Vec::new();
@@ -89,9 +75,8 @@ impl SearchAnnotation {
         fields
     }
 
-    /// Render the search that lost on time and played no move:
-    /// `{forfeit t=…ms h=…ms}`, with whatever is known of when its answer
-    /// came, or `{forfeit}` when it never came.
+    /// Comment of a search that lost on time and played no move; a plain
+    /// `{forfeit}` when its answer never came.
     fn render_forfeit(self) -> String {
         let fields = self.fields();
         if fields.is_empty() {
@@ -103,8 +88,7 @@ impl SearchAnnotation {
 }
 
 impl MoveAnnotation {
-    /// Render `{book}` or `{s=… d=… t=…ms h=…ms n=…}`, or nothing when an
-    /// engine move carries no reported field at all.
+    /// `None` for an engine move with nothing reported.
     fn render(self) -> Option<String> {
         match self {
             Self::Book => Some("{book}".into()),
@@ -116,28 +100,23 @@ impl MoveAnnotation {
     }
 }
 
-/// What a written game needs to be placed back into its schedule without the
-/// run directory it came from.
-///
-/// The seven-tag roster says who played and how it ended; it cannot say which
-/// colour-reversed pair a game belongs to, and that is the unit every paired
-/// statistic is computed over. Carrying it in the export is what lets a PGN
-/// alone reproduce the pentanomial vector the checkpoint holds.
+/// A game's place in its schedule. Paired statistics are computed over
+/// colour-reversed pairs, so these tags let a PGN alone reproduce the
+/// pentanomial counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GamePairIdentity {
-    /// Harness game number in schedule order, counting from one.
+    /// In schedule order, from one.
     pub game_number: u32,
-    /// The colour-reversed pair, or the tournament encounter, counting from one.
+    /// The colour-reversed pair, or the tournament encounter, from one.
     pub pair_number: u32,
-    /// Which colour assignment of that pair this game is: 1 or 2.
+    /// The game within its pair: 1 or 2.
     pub pair_game: u32,
-    /// Zero-based index into the resolved opening order; absent without a book.
+    /// Index into the resolved opening order, from zero; `None` without a book.
     pub opening_index: Option<usize>,
-    /// The opening's label, `startpos` when no book supplied one.
+    /// `startpos` without a book.
     pub opening_label: String,
 }
 
-/// The tag data needed to render a game's PGN header.
 #[derive(Debug, Clone)]
 pub struct PgnTags {
     pub event: String,
@@ -147,44 +126,38 @@ pub struct PgnTags {
     pub white: String,
     pub black: String,
     pub result: GameResult,
-    /// The controls, White's then Black's, as `TimeControl` values: one
-    /// `TimeControl` tag when they are the same, else `WhiteTimeControl` and
-    /// `BlackTimeControl`. Empty when not known, which writes no tag.
+    /// White's then Black's `TimeControl` tag values: one tag when they are the
+    /// same, else a tag for each side. An empty value writes no tag.
     pub time_controls: [String; 2],
     pub termination: Option<Termination>,
-    /// Set for non-standard start positions (adds `SetUp`/`FEN` tags).
+    /// Start position, for the `SetUp` and `FEN` tags; `None` is the standard
+    /// one.
     pub fen: Option<String>,
-    /// Pre-played opening half-moves, excluded from search telemetry.
+    /// Half-moves played from the opening, which no engine searched.
     pub opening_plies: u32,
-    /// Schedule identity, for exports that can supply it.
     pub identity: Option<GamePairIdentity>,
-    /// The time margins, White's then Black's, in milliseconds: how far a
-    /// move's charged time may exceed the clock before it forfeits. With the
-    /// per-move `h=`, they say how close each move came.
+    /// White's then Black's: how far a move's charged time may exceed the clock
+    /// before it forfeits.
     pub time_margins_ms: Option<[u64; 2]>,
-    /// The node budgets, White's then Black's, of a side whose control is a
-    /// fixed node count: with the per-move `n=`, they say which moves
-    /// searched past the budget.
+    /// White's then Black's fixed node count, which the time control tag does
+    /// not show.
     pub node_budgets: [Option<u64>; 2],
-    /// The depths, White's then Black's, of a side whose control is a fixed
-    /// depth: like a node budget, its time control does not say it.
+    /// White's then Black's fixed depth, which the time control tag does not
+    /// show.
     pub depth_limits: [Option<u32>; 2],
-    /// The CPU slot the game ran on, counting from zero.
+    /// Counting from zero.
     pub slot: Option<usize>,
     /// The search that lost on time without playing a move, written as a
-    /// `{forfeit …}` comment before the result so its overhead is not lost.
+    /// comment before the result.
     pub forfeited_search: Option<SearchAnnotation>,
 }
 
-/// Render a complete PGN game (header + movetext + result token).
-///
-/// `annotations` is parallel to `san_moves`; a shorter list simply leaves the
-/// remaining moves uncommented, so a caller with no evidence passes `&[]`.
+/// `annotations` is parallel to `san_moves`; a shorter list leaves the
+/// remaining moves without comments.
 #[must_use]
 pub fn build_pgn(tags: &PgnTags, san_moves: &[String], annotations: &[MoveAnnotation]) -> String {
     let mut out = String::new();
     let mut tag = |key: &str, value: &str| {
-        // Escape backslashes and quotes per the PGN spec.
         let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
         out.push_str(&format!("[{key} \"{escaped}\"]\n"));
     };
@@ -261,8 +234,8 @@ pub fn build_pgn(tags: &PgnTags, san_moves: &[String], annotations: &[MoveAnnota
     out
 }
 
-/// Derive `(starting fullmove number, black-to-move-first)` from a start FEN.
-/// Defaults to `(1, false)` for the standard start position or an unparsable FEN.
+/// The starting fullmove number, and whether Black moves first. `(1, false)`
+/// without a FEN; a missing or invalid number is 1.
 fn fen_move_context(fen: Option<&str>) -> (u32, bool) {
     let Some(fen) = fen else {
         return (1, false);
@@ -277,8 +250,6 @@ fn fen_move_context(fen: Option<&str>) -> (u32, bool) {
     (start_move, black_first)
 }
 
-/// Build wrapped movetext ending with the result token, numbering from
-/// `start_move` and accounting for whether Black moves first.
 fn movetext(
     san_moves: &[String],
     annotations: &[MoveAnnotation],
@@ -295,7 +266,7 @@ fn movetext(
         if white_to_move {
             tokens.push(format!("{move_no}."));
         } else if ply == 0 {
-            // Black moves first from this start position: "N..." prefix.
+            // Black moves first, so its number is written with three dots.
             tokens.push(format!("{move_no}..."));
         }
         tokens.push(san.clone());
@@ -338,7 +309,6 @@ fn movetext(
     lines
 }
 
-/// Map a [`Termination`] to a PGN `Termination` tag value.
 fn termination_tag(termination: Termination) -> &'static str {
     match termination {
         Termination::TimeForfeit => "time forfeit",
@@ -362,8 +332,8 @@ mod tests {
             site: "Local".into(),
             date: "2026.06.08".into(),
             round: 1,
-            white: "Stockfish".into(),
-            black: "Basilisk".into(),
+            white: "Alpha".into(),
+            black: "Beta".into(),
             result: GameResult::WhiteWin,
             time_controls: ["0.1/move".into(), "0.1/move".into()],
             termination: Some(Termination::Checkmate),
@@ -377,7 +347,7 @@ mod tests {
             forfeited_search: None,
         };
         let pgn = build_pgn(&tags, &["e4".into(), "e5".into(), "Qh5".into()], &[]);
-        assert!(pgn.contains("[White \"Stockfish\"]"));
+        assert!(pgn.contains("[White \"Alpha\"]"));
         assert!(pgn.contains("[Result \"1-0\"]"));
         assert!(pgn.contains("[Termination \"normal\"]"));
         assert!(pgn.contains("[OpeningPlyCount \"2\"]"));
@@ -430,7 +400,7 @@ mod tests {
 
     #[test]
     fn fen_start_numbers_from_fullmove_and_black_first() {
-        // Position after 1.e4 e5 2.Nf3 — Black to move, fullmove 2.
+        // After 1. e4 e5 2. Nf3: Black to move at move 2.
         let tags = PgnTags {
             event: "E".into(),
             site: "S".into(),
@@ -451,7 +421,6 @@ mod tests {
             forfeited_search: None,
         };
         let pgn = build_pgn(&tags, &["Nc6".into(), "Bb5".into(), "a6".into()], &[]);
-        // Black moves first at move 2, then White's move 3, then Black's move 3.
         assert!(pgn.contains("2... Nc6 3. Bb5 a6"));
         assert!(pgn.contains("[FEN \""));
         assert!(pgn.contains("[SetUp \"1\"]"));
@@ -559,10 +528,8 @@ mod tests {
         assert_eq!(search(None), "{s=12 d=9 t=57ms h=4ms n=1000}");
     }
 
-    /// The documented comment form, as `tests/fixtures/annotated-games.pgn`
-    /// freezes it: book moves, both score signs, both mate signs, a move with
-    /// no node count so the field is absent, and a reported zero depth and
-    /// node count, which stay distinguishable from absent ones.
+    /// The comment form that `tests/fixtures/annotated-games.pgn` holds. A
+    /// field not reported is absent, while a reported zero is written.
     #[test]
     fn move_comments_render_the_documented_form() {
         let search = |score, depth, time_ms, nodes| {
@@ -600,13 +567,13 @@ mod tests {
             search(Centipawns(18), 0, 1, Some(0)),
             "{s=18 d=0 t=1ms n=0}"
         );
-        // An engine move that reported nothing carries no comment at all.
+        // An engine that reported nothing gets no comment.
         assert_eq!(
             MoveAnnotation::Search(SearchAnnotation::default()).render(),
             None
         );
 
-        // And in movetext, the book moves come first, each after its move.
+        // In movetext each comment follows its move.
         let tags = PgnTags {
             event: "E".into(),
             site: "S".into(),

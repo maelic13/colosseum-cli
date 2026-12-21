@@ -167,8 +167,8 @@ pub(crate) struct MatchConditions {
     /// CPU placement: off, auto, or an explicit logical CPU list.
     #[arg(long, default_value = "off")]
     pub(crate) placement: String,
-    /// Whole physical cores left free when placement is auto.
-    /// Whole physical cores left free for the harness and the operating system.
+    /// Whole physical cores `--placement auto` leaves free for the harness and
+    /// the operating system.
     #[arg(long, default_value_t = colosseum_engine::DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES)]
     pub(crate) headroom_cores: usize,
     /// Trusted hard budget for the two engines' configured Hash memory.
@@ -210,9 +210,9 @@ pub(crate) enum BookOrderArg {
 }
 
 impl MatchConditions {
-    /// The fault policy these flags describe, given the command's own default
-    /// engine-fault allowance. Time losses are engine faults, so an omitted
-    /// time-loss limit is the engine-fault allowance itself.
+    /// The fault policy of a fixed-size run, with the command's default
+    /// engine-fault allowance. A time loss is an engine fault, so an omitted
+    /// time-loss limit is the same allowance.
     pub(crate) fn fault_policy(&self, default_engine_faults: u32) -> FaultPolicy {
         let max_engine_faults = self.max_engine_faults.unwrap_or(default_engine_faults);
         FaultPolicy {
@@ -222,31 +222,25 @@ impl MatchConditions {
         }
     }
 
-    /// The fault policy of a sequential test: see [`FaultPolicy::sequential`].
     pub(crate) fn sequential_fault_policy(&self) -> FaultPolicy {
         FaultPolicy::sequential(self.max_engine_faults, self.max_time_losses)
     }
 }
 
-/// The fewest forfeits a fixed-size run tolerates by default.
+/// The smallest default allowance, for short runs.
 pub(crate) const FORFEIT_ALLOWANCE_MINIMUM: u32 = 5;
 
-/// The engine faults a fixed-size run tolerates by default: 1% of its
-/// scheduled games, and never fewer than [`FORFEIT_ALLOWANCE_MINIMUM`].
-///
-/// A long run on a busy host meets the occasional scheduling stall however
-/// carefully it is placed, and a single forfeit in 30,000 games says nothing
-/// about either engine; a stable one-in-a-hundred rate says something is
-/// wrong. `sprt` and `spsa` do not know their length in advance, so their
-/// allowance grows with the games played instead; see
-/// [`FaultPolicy::sequential`].
+/// Default engine-fault allowance of a fixed-size run: 1% of its scheduled
+/// games. A rare scheduling stall can forfeit a game even on a well-placed
+/// host; a steady 1% means something is wrong. `sprt` and `spsa` use
+/// [`FaultPolicy::sequential`], which grows with the games played.
 pub(crate) fn forfeit_allowance(scheduled_games: u64) -> u32 {
     u32::try_from(scheduled_games / 100)
         .unwrap_or(u32::MAX)
         .max(FORFEIT_ALLOWANCE_MINIMUM)
 }
 
-/// The two sides of a paired run, by the names a reader knows them by.
+/// The names of a paired run's two engines.
 #[derive(Debug, Clone)]
 pub(crate) struct Players {
     pub(crate) a: String,
@@ -263,9 +257,8 @@ impl Players {
 }
 
 impl Players {
-    /// Say on standard error, in a dry run, that both engines carry one name
-    /// and how they are told apart. Nothing for two names; a run's progress
-    /// blocks name the players as they are reported.
+    /// For a dry run: notes on standard error that both engines have one name,
+    /// and how they are told apart.
     pub(crate) fn note_shared_name(&self) {
         if self.a == self.b {
             let [a, b] = self.distinct_names();
@@ -276,9 +269,7 @@ impl Players {
         }
     }
 
-    /// The two names as the PGN writes them. Two engines of one name are
-    /// told apart by their side, since their games are still two sides of a
-    /// board.
+    /// The names as the PGN writes them; two equal names get `(A)` and `(B)`.
     pub(crate) fn distinct_names(&self) -> [String; 2] {
         if self.a == self.b {
             [format!("{} (A)", self.a), format!("{} (B)", self.b)]
@@ -295,8 +286,8 @@ impl std::fmt::Display for Players {
     }
 }
 
-/// Faults per side, engine A's first, as `time: 0-2; other: 0-0`: a `0/2`
-/// read as "none of two" rather than "none for A, two for B".
+/// Faults per side, engine A's first, as `time: 0-2; other: 0-0`. A slash would
+/// read as "none of two".
 pub(crate) fn fault_counts_text(faults: MatchFaultCounts) -> String {
     format!(
         "time: {}-{}; other: {}-{}",
@@ -307,15 +298,12 @@ pub(crate) fn fault_counts_text(faults: MatchFaultCounts) -> String {
     )
 }
 
-/// How a progress block and a final report state the faults so far: their
-/// rate over the games played and the allowance at that point.
+/// Engine faults so far against the allowance at this many games.
 pub(crate) fn fault_allowance_text(
     policy: FaultPolicy,
     faults: MatchFaultCounts,
     games: u64,
 ) -> String {
-    // One short clause: the rule behind the allowance is documented, and the
-    // per-side counts already stand beside it on the same line.
     let engine = u64::from(faults.engine_total());
     let engine_limit = policy.engine_limit(games);
     let time_limit = policy.time_limit(games);
@@ -419,41 +407,28 @@ pub(crate) enum MachineOutput<'a> {
     FixedMatch {
         run_directory: PathBuf,
         report: match_runner::FixedMatchReport,
-        /// Where the run stood when this invocation resumed it; absent for a
-        /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
-        /// Each engine's games by colour and its search telemetry, as the run
-        /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
-        /// The game CPUs' load outside the run, as the run record keeps it.
         #[serde(skip_serializing_if = "Option::is_none")]
         host_load: Option<crate::host_load::HostLoadReport>,
     },
     Sprt {
         run_directory: PathBuf,
         report: sprt_runner::SprtReport,
-        /// Where the run stood when this invocation resumed it; absent for a
-        /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
-        /// Each engine's games by colour and its search telemetry, as the run
-        /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
-        /// The game CPUs' load outside the run, as the run record keeps it.
         #[serde(skip_serializing_if = "Option::is_none")]
         host_load: Option<crate::host_load::HostLoadReport>,
     },
     Spsa {
         run_directory: PathBuf,
         report: Box<SpsaReport>,
-        /// Where the run stood when this invocation resumed it; absent for a
-        /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
-        /// The game CPUs' load outside the run, as the run record keeps it.
         #[serde(skip_serializing_if = "Option::is_none")]
         host_load: Option<crate::host_load::HostLoadReport>,
     },
@@ -475,15 +450,10 @@ pub(crate) enum MachineOutput<'a> {
     Calibration {
         run_directory: PathBuf,
         report: CalibrationReport,
-        /// Where the run stood when this invocation resumed it; absent for a
-        /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
-        /// Each engine's games by colour and its search telemetry, as the run
-        /// record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
-        /// The game CPUs' load outside the run, as the run record keeps it.
         #[serde(skip_serializing_if = "Option::is_none")]
         host_load: Option<crate::host_load::HostLoadReport>,
     },
@@ -492,25 +462,20 @@ pub(crate) enum MachineOutput<'a> {
         config_sha256: &'a str,
         resolved_configuration: &'a Value,
         invocations: Vec<&'a EngineLaunchSpec>,
-        /// For a synchronous `spsa`: how an iteration's games would fill the
-        /// slots.
+        /// For a synchronous `spsa`: how an iteration's games fill the slots.
         #[serde(skip_serializing_if = "Option::is_none")]
         wave_shape: Option<SpsaWaveShape>,
-        /// For `spsa` with an overlap, in place of `wave_shape`: what the
-        /// overlap keeps in flight against twice the slots.
+        /// For an overlapped `spsa`: the games in flight against twice the
+        /// slots.
         #[serde(skip_serializing_if = "Option::is_none")]
         overlap_shape: Option<SpsaOverlapShape>,
-        /// For `spsa`: every knob whose first arms, `seed ± c_0`, leave its
-        /// range; empty when none does.
+        /// For `spsa`: knobs whose first arms, `seed ± c_0`, leave their range.
         #[serde(skip_serializing_if = "Option::is_none")]
         rail_warnings: Option<Vec<SpsaRailWarning>>,
-        /// Every engine with more threads than its slot has logical CPUs;
-        /// absent when there is none.
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
         thread_warnings: &'a [ThreadsOverCpus],
-        /// With `--dir`: whether the run would start there, resume, extend,
-        /// restart or be refused, and the fields a changed configuration
-        /// differs in.
+        /// With `--dir`: whether the run would start, resume, extend, restart
+        /// or be refused there, and which configuration fields differ.
         #[serde(skip_serializing_if = "Option::is_none")]
         run_directory: Option<crate::run_directory::RunDirectoryPreview>,
     },
@@ -547,8 +512,7 @@ pub(crate) enum MachineOutput<'a> {
     NpsComparison {
         report: NpsExperimentReport,
     },
-    /// A durable read: its figures, its cycles and sessions, and the host's
-    /// load.
+    /// A durable read: figures, cycles, sessions and host load.
     NpsRead {
         #[serde(flatten)]
         read: crate::nps_driver::NpsReadOutput,
@@ -562,15 +526,10 @@ pub(crate) enum MachineOutput<'a> {
     Tournament {
         run_directory: PathBuf,
         report: tournament_driver::TournamentReport,
-        /// Where the run stood when this invocation resumed it; absent for a
-        /// fresh run.
         #[serde(skip_serializing_if = "Option::is_none")]
         resume: Option<ResumeFacts>,
-        /// The standings, pairs, terminations, faults and search telemetry,
-        /// as the run record keeps them.
         #[serde(skip_serializing_if = "Option::is_none")]
         results: Option<crate::stats_replay::RunResults>,
-        /// The game CPUs' load outside the run, as the run record keeps it.
         #[serde(skip_serializing_if = "Option::is_none")]
         host_load: Option<crate::host_load::HostLoadReport>,
     },
@@ -580,12 +539,10 @@ pub(crate) enum MachineOutput<'a> {
     RunStatus {
         run_directory: &'a Path,
         record: RunRecord,
-        /// The checkpoint's aggregates and the journal after it, for a run
-        /// that keeps them.
+        /// The checkpoint's aggregates and the journal after it.
         #[serde(skip_serializing_if = "Option::is_none")]
         durable: Option<Value>,
-        /// A tournament's standings, every participant, rated again from its
-        /// journal.
+        /// A tournament's standings, rated again from its journal.
         #[serde(skip_serializing_if = "Option::is_none")]
         standings: Option<Vec<colosseum_application::TournamentStanding>>,
         /// An NPS read's figures, computed again from its journal.
@@ -634,8 +591,6 @@ pub(crate) fn resolve_placement(
     }
 }
 
-/// One side's time-control flags, under whichever names its command gives
-/// them.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TimeControlFlags {
     pub(crate) movetime_ms: Option<u64>,
@@ -733,28 +688,22 @@ pub(crate) fn configure_ponder(engine: &mut EngineLaunchSpec, ponder: bool) -> R
     Ok(())
 }
 
-/// The name a progress block calls an engine: its label when it has one, and
-/// the executable's file stem otherwise, which is what the PGN roster uses.
+/// An engine's label, or its executable's file stem; the PGN uses the same
+/// name.
 pub(crate) fn engine_display_name(engine: &EngineLaunchSpec) -> String {
     engine.display_name()
 }
 
-/// The sample class to write for one game of a counted group.
-///
-/// Saying that the runner abandoned this game is what lets a PGN replay leave
-/// it out of the sample, exactly as the checkpoint beside it already does.
+/// The sample class of a game's PGN tag. `unscorable` makes a PGN replay leave
+/// the game out.
 pub(crate) fn sample_class(scorable: bool, counted: &'static str) -> &'static str {
     if scorable { counted } else { UNSCORABLE_SAMPLE }
 }
 
-/// A paired game's journal record and the `ColosseumSample` its PGN carries.
-///
-/// The journal keeps the class of the pair or iteration the game was played
-/// in, with `scorable: false` as the mark of a game nobody could score: a
-/// resume rebuilds pairs and iterations by class, and a game filed under
-/// `unscorable` instead would take its pair, or its whole iteration, with it.
-/// The PGN has one tag for both facts, and there `unscorable` wins, because a
-/// reader of the export must leave the game out.
+/// A paired game's journal record and its `ColosseumSample` PGN tag. The
+/// journal keeps an unscorable game's class and marks it `scorable: false`,
+/// because a resume rebuilds pairs and iterations by class. The PGN tags it
+/// `unscorable`, so a reader leaves it out.
 pub(crate) fn paired_game_entry(
     game: &match_runner::MatchGame,
     class: &'static str,
@@ -766,21 +715,15 @@ pub(crate) fn paired_game_entry(
     )
 }
 
-/// Add tags to a rendered game's header.
-///
-/// Some facts about a game are only known after it was played: whether its
-/// pair still counted towards the official sample, or which SPSA iteration it
-/// belonged to. They were written as a comment line above the game, which a
-/// PGN reader attributes to whatever came before it — so the marker was there
-/// but no reader could act on it. A tag inside the header can be read.
+/// Adds tags to a rendered game's header, for facts known only after the game:
+/// its sample class or its SPSA iteration.
 pub(crate) fn with_header_tags(pgn: &str, tags: &[(&str, &str)]) -> String {
     let rendered = tags
         .iter()
         .map(|(name, value)| format!("[{name} \"{value}\"]"))
         .collect::<Vec<_>>();
     let mut lines = pgn.lines().map(str::to_owned).collect::<Vec<_>>();
-    // The header is the leading run of tag pairs; the blank line after it
-    // separates them from the movetext.
+    // The header ends at the first line that is not a tag pair.
     let insert = lines
         .iter()
         .position(|line| !line.starts_with('['))
@@ -791,22 +734,16 @@ pub(crate) fn with_header_tags(pgn: &str, tags: &[(&str, &str)]) -> String {
     lines.join("\n")
 }
 
-/// Two-sided 95% confidence multiplier, the one every progress block reports.
+/// Two-sided 95% quantile of the normal distribution.
 pub(crate) const Z95: f64 = 1.959_963_984_540_054;
 
-/// How often a run asks whether a progress block is due.
-///
-/// The answer is decided by units and by the time floor; this only bounds how
-/// late a due block can be, so it is an implementation detail rather than a
-/// reporting interval.
+/// How often a run checks whether a progress block is due, and so the most a
+/// due block can be late.
 pub(crate) const PROGRESS_POLL: Duration = Duration::from_millis(250);
 
-/// Publish one progress block.
-///
-/// The console, the append-only trajectory and `status` must never disagree
-/// about where a run stands, so all three are written from the same value. A
-/// progress report is diagnostics: failing to record one says so and does not
-/// stop the run.
+/// Publishes one progress block to the console, `run.log` and the run record,
+/// so `status` shows the same figures. A failed record write is reported and
+/// does not stop the run.
 pub(crate) fn publish_progress(
     block: &ProgressBlock,
     writer: &RunWriter,
@@ -818,29 +755,24 @@ pub(crate) fn publish_progress(
     }
 }
 
-/// The console and the trajectory, for a command whose run recorder is owned
-/// by its observer. The `run.log` line goes through the run's writer, so
-/// printing a block never waits on the disk.
+/// Prints a block and logs it through the run's writer, so printing never waits
+/// on the disk.
 pub(crate) fn show_progress(block: &ProgressBlock, writer: &RunWriter) {
     eprint!("{}", block.render());
     eprintln!("{}", progress::BLOCK_SEPARATOR);
     log_event(writer, &block.log_event());
 }
 
-/// Append one human event to `run.log` through the run's writer. A failed
-/// write surfaces at the next commit, which stops the run.
+/// Appends one event to `run.log`. A failed write surfaces at the next commit,
+/// which stops the run.
 pub(crate) fn log_event(writer: &RunWriter, event: &Value) {
     let mut line = serde_json::to_vec(event).expect("a run.log event is serializable");
     line.push(b'\n');
     let _ = writer.log(line);
 }
 
-/// The paired sample a run has committed so far.
-///
-/// `sprt` and `calibrate` both report the same paired evidence, and both must
-/// report the numbers their own final result will report, so this is computed
-/// from the committed games with the same pairing rule and handed to the same
-/// estimator.
+/// The paired sample committed so far. It uses the pairing rule and the
+/// estimator of the final result, so both report the same figures.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PairedProgress {
     pub(crate) pairs: u32,
@@ -850,8 +782,8 @@ pub(crate) struct PairedProgress {
     pub(crate) losses: u32,
     pub(crate) vector: PentanomialVector,
     pub(crate) faults: MatchFaultCounts,
-    /// Games waiting for the other colour of their pair: at most one per game
-    /// in flight, so the state stays the size of the concurrency, not the run.
+    /// Games waiting for the other colour of their pair, at most one per game
+    /// in flight.
     halves: BTreeMap<u32, HalfPair>,
 }
 
@@ -863,8 +795,8 @@ struct HalfPair {
 }
 
 impl PairedProgress {
-    /// Pair committed games the way the schedule played them: the odd game of
-    /// a pair had engine A as White, the even one the same opening reversed.
+    /// Games `2n - 1` and `2n` are a colour-reversed pair; engine A is White in
+    /// the odd one.
     pub(crate) fn from_games(games: &[match_runner::MatchGame]) -> Self {
         let mut progress = Self::default();
         for game in games {
@@ -873,7 +805,6 @@ impl PairedProgress {
         progress
     }
 
-    /// The same, for a command that commits whole pairs.
     pub(crate) fn from_pairs(pairs: &[CompletePair<match_runner::MatchGame>]) -> Self {
         let mut progress = Self::default();
         for pair in pairs {
@@ -887,8 +818,8 @@ impl PairedProgress {
         self.add_game(&pair.second);
     }
 
-    /// Count one committed game, and close its pair if the other colour is
-    /// already in. The order games arrive in does not matter.
+    /// Counts one committed game and closes its pair if the other colour is
+    /// already in. Games may arrive in any order.
     pub(crate) fn add_game(&mut self, game: &match_runner::MatchGame) {
         record_fault(&mut self.faults, game.white, game.fault.as_ref());
         let result = game.result_for_a();
@@ -921,15 +852,14 @@ impl PairedProgress {
         }
     }
 
-    /// Games in complete colour-reversed pairs: what every paired figure is
-    /// computed over, and what a paired command's headline counts.
+    /// Games in complete colour-reversed pairs, the sample of every paired
+    /// figure.
     pub(crate) fn paired_games(&self) -> u64 {
         u64::from(self.pairs) * 2
     }
 
-    /// The lines every paired command shares, in the order an operator reads
-    /// them: what the sample is worth, then how it was reached. The sample's
-    /// size is the headline's.
+    /// The block lines every paired command shares: Elo, nElo, W/D/L,
+    /// pentanomial counts and faults.
     pub(crate) fn add_fields(&self, block: &mut ProgressBlock, policy: FaultPolicy) {
         match pentanomial_statistics(&self.vector, Z95) {
             Ok(statistics) => {
@@ -952,9 +882,8 @@ impl PairedProgress {
                     );
             }
             Err(error) => {
-                // Both models come from the one estimator, so both are absent
-                // together. Saying so twice keeps the block's shape stable
-                // instead of dropping a line a reader is looking for.
+                // Both models come from one estimator, so both are unavailable
+                // together. The block names both to keep its lines the same.
                 block
                     .field("Elo", format!("unavailable: {error}"))
                     .field("nElo", format!("unavailable: {error}"));
@@ -977,13 +906,9 @@ impl PairedProgress {
     }
 }
 
-/// Resolve the slot allocation from the two mutually exclusive flags.
-///
-/// Sharing is the default: without pondering only one engine of a game
-/// searches at any moment, so a disjoint allocation would leave half the pool
-/// waiting on a pipe. Clap enforces both that the flags never appear together
-/// and that `--ponder` names `--cores-per-engine`, so this cannot see a
-/// contradictory pair.
+/// The slot allocation from two flags clap keeps apart. Cores are shared by
+/// default, because without pondering only one engine of a game searches at a
+/// time.
 pub(crate) fn resolve_slot_allocation(
     cores_per_game: Option<u32>,
     cores_per_engine: Option<u32>,
@@ -998,8 +923,7 @@ pub(crate) fn resolve_slot_allocation(
     }
 }
 
-/// What `--dir` would do with a run of this configuration, for a dry run;
-/// nothing without `--dir`.
+/// What `--dir` would do with this configuration, for a dry run.
 pub(crate) fn preview_run_directory(
     run_directory: Option<&Path>,
     resolved: &crate::ResolvedConfig,
@@ -1008,7 +932,7 @@ pub(crate) fn preview_run_directory(
     run_directory.map(|path| crate::RunDirectory::preview(path, resolved, restart))
 }
 
-/// Say on standard error, in every output mode, which engines have more
+/// Warns on standard error, in every output mode, about engines with more
 /// threads than their slot has logical CPUs.
 pub(crate) fn print_thread_warnings(warnings: &[ThreadsOverCpus]) {
     for warning in warnings {

@@ -1,14 +1,6 @@
-//! Regression tests for the pair-identity replay defects.
-//!
-//! All four share one shape: the written identity of a game was there, and the
-//! reader guessed instead of using it. `stats` derived the pentanomial unit
-//! from the game number, the PGN said nothing about the pairs a run had
-//! stopped counting, a tournament's games all claimed opening zero, and an
-//! artifact field named a statistics version while holding a random-stream
-//! one.
-//!
-//! How a replay reads identity tags and sample classes is unit-tested in
-//! `stats_replay`; these tests check that each command writes them.
+//! Game identity in a run's PGN: each command writes the pair, the opening and
+//! the sample class of its games, so a replay reads them instead of guessing.
+//! How a replay uses those tags is unit-tested in `stats_replay`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,13 +15,10 @@ fn engine() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_colosseum-cli"))
 }
 
-/// An ordinary UCI executable that answers every search with `e2e4`.
-///
-/// It is legal from the initial position and illegal from everything else, so
-/// against the conforming stub it loses whenever it has to move twice — and
-/// wins whenever its opponent is the side that must move into an opening where
-/// the canned reply does not fit. That asymmetry is what gives a stub SPRT a
-/// pentanomial sample with variance, and so a boundary it can actually cross.
+/// Answers every search with `e2e4`, legal only in the initial position. It
+/// loses to the stub, except where the stub has to move first in the second
+/// opening of `mixed_book`. The mixed scores give an SPRT the variance it needs
+/// to reach a boundary.
 fn one_move_engine() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_colosseum-uci-fixture"))
 }
@@ -60,7 +49,6 @@ fn replay(target: &Path) -> Value {
     json(&output)["report"].clone()
 }
 
-/// The checkpoint and the run's own PGN reach the same statistics.
 fn assert_replays_agree(run: &Path) -> Value {
     let directory = replay(run);
     let pgn = replay(&run.join("games.pgn"));
@@ -75,11 +63,9 @@ fn assert_replays_agree(run: &Path) -> Value {
     directory
 }
 
-/// Two openings: one with White to move, one with Black to move.
-///
-/// The second misaligns both engines' canned replies, so the side that has to
-/// move first loses the game — which makes the pair's two assignments cancel
-/// out, while the first opening's pair is won twice.
+/// Two openings, with White and with Black to move. The stub wins both games of
+/// the first pair. In the second opening neither engine's first move is legal,
+/// so the side to move loses and the pair is split.
 fn mixed_book(root: &Path) -> PathBuf {
     let book = root.join("openings.epd");
     std::fs::write(
@@ -103,9 +89,8 @@ fn three_opening_book(root: &Path) -> PathBuf {
     book
 }
 
-/// A tournament encounter is the pair, and the tournament chose its opening,
-/// so the written game names the one it chose — not the sole entry of the
-/// one-game book its inner match was handed. Other encounter lengths are
+/// Each encounter is a pair and has its own opening, so the PGN must name that
+/// opening and its index in the tournament's book. Other encounter lengths are
 /// unit-tested in `tournament_driver`.
 #[test]
 fn a_tournament_replays_from_its_pgn_with_each_encounters_own_opening() {
@@ -118,8 +103,7 @@ fn a_tournament_replays_from_its_pgn_with_each_encounters_own_opening() {
         .args(["--engine".as_ref(), engine().as_os_str()])
         .args(["--engine".as_ref(), engine().as_os_str()])
         .args([
-            // Names a PGN can tell apart: three of one executable would all
-            // be `colosseum-cli` in it.
+            // Unlabelled, all three would be `colosseum-cli` in the PGN.
             "--label",
             "Alpha",
             "--label",
@@ -150,7 +134,6 @@ fn a_tournament_replays_from_its_pgn_with_each_encounters_own_opening() {
     );
 
     let directory = assert_replays_agree(&run);
-    // Two games per encounter is one unit per encounter.
     assert_eq!(directory["complete_pairs"], 3, "{directory}");
 
     let pgn = std::fs::read_to_string(run.join("games.pgn")).unwrap();
@@ -162,7 +145,7 @@ fn a_tournament_replays_from_its_pgn_with_each_encounters_own_opening() {
     // Three encounters of two games each, in encounter order.
     assert_eq!(written, ["0", "0", "1", "1", "2", "2"], "{pgn}");
 
-    // The label follows the same index, and the checkpoint agrees.
+    // Each index has its own label, as in the result file.
     let result: Value =
         serde_json::from_slice(&std::fs::read(run.join("result.json")).unwrap()).unwrap();
     for game in result["games"].as_array().unwrap() {
@@ -177,11 +160,9 @@ fn a_tournament_replays_from_its_pgn_with_each_encounters_own_opening() {
     }
 }
 
-/// A run's own PGN keeps every game it played, each tagged with its sample
-/// class, and the replay reaches the same official vector as the checkpoint.
-/// How a replay excludes post-terminal pairs is unit-tested in
-/// `stats_replay`; whether a pair is still in flight when the boundary is
-/// crossed depends on scheduling, so it is not asserted here.
+/// The PGN keeps every game with its sample class, and its replay gives the
+/// checkpoint's official sample. Whether a pair is still in flight at the
+/// boundary depends on scheduling, so the test does not require one.
 #[test]
 fn a_boundary_crossing_sprt_reports_its_official_sample_from_its_pgn() {
     let root = tempfile::tempdir().unwrap();
@@ -196,8 +177,8 @@ fn a_boundary_crossing_sprt_reports_its_official_sample_from_its_pgn() {
             "200",
             "--model",
             "normalized",
-            // The stub is some 250 normalized Elo stronger, so bounds this
-            // wide and this loose are crossed within about seven pairs.
+            // The stub is about 250 normalized Elo stronger, so these wide
+            // bounds are crossed within about seven pairs.
             "--elo0",
             "0",
             "--elo1",
@@ -267,9 +248,7 @@ fn spsa_tune(root: &Path) -> PathBuf {
     path
 }
 
-/// Every SPSA game names its iteration and whether that iteration counted.
-/// That a replay refuses a file of invalid games is unit-tested in
-/// `stats_replay`.
+/// Every game names its iteration and whether that iteration counted.
 #[test]
 fn spsa_games_name_their_iteration_and_sample_class() {
     let root = tempfile::tempdir().unwrap();
@@ -293,8 +272,7 @@ fn spsa_games_name_their_iteration_and_sample_class() {
             "1",
             "--seed",
             "7",
-            // The games are instant results: what is checked is how the
-            // tune writes them.
+            // Instant synthetic games: only the tags are tested.
             "--__synthetic-games",
             "--dir",
         ])
@@ -313,8 +291,8 @@ fn spsa_games_name_their_iteration_and_sample_class() {
     assert_eq!(pgn.matches("[ColosseumSpsaIteration \"1\"]").count(), 2);
     assert_eq!(replay(&committed.join("games.pgn"))["complete_pairs"], 2);
 
-    // Under a strict fault limit an engine-attributable fault invalidates the
-    // whole mini-match, and the games it played are kept but marked.
+    // With no fault allowed one engine fault invalidates the iteration, and its
+    // games are kept and marked.
     let invalid = root.path().join("invalid");
     let refused = cli()
         .arg("spsa")

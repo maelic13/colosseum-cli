@@ -1,13 +1,11 @@
-//! One entry point for building, packaging and release-checking Colosseum.
+//! Builds, packages and release-checks the CLI. The release workflow packages
+//! with it too, so local and published archives are made the same way.
 //!
 //! ```text
 //! cargo xtask build   cli [--target <triple>] [--profile release|ci-release]
 //! cargo xtask package cli [--target <triple>] [--format <list>] [--no-smoke]
 //! cargo xtask release-check <vX.Y.Z>
 //! ```
-//!
-//! The release workflow calls these commands, so a local archive and a
-//! published one come from one recipe.
 
 mod archive;
 mod build;
@@ -58,8 +56,7 @@ fn run() -> Result<()> {
             let options = Options::parse(&rest, &["--target", "--format"])?;
             let product = options.product()?;
             let target = options.target()?;
-            // Resolved here only to pick the default format; `package` checks
-            // the whole request against the product and the platform.
+            // Only for the default format; `package` checks the whole request.
             let (platform, _) =
                 colosseum_release::target_platform(&target).map_err(|error| error.to_string())?;
             let formats = match options.value("--format") {
@@ -133,7 +130,7 @@ Examples:
     );
 }
 
-/// The positional product plus the `--name value` options a command accepts.
+/// The product, and the options a command accepts.
 struct Options {
     product: Option<String>,
     values: Vec<(String, String)>,

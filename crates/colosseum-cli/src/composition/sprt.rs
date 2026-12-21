@@ -1,4 +1,5 @@
-//! The `sprt` command: a finite pair-atomic sequential test, and `--apply`.
+//! The `sprt` command: a capped sequential test over game pairs, and `--apply`,
+//! which tests an SPSA result.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -141,8 +142,8 @@ pub(crate) fn load_spsa_apply(
             source_result.display()
         )
     })?;
-    // The result denies unknown fields, so a version whose fields moved would
-    // otherwise be reported as a field rather than as the version it is.
+    // Check the version first: unknown fields are refused, so a newer schema
+    // would be reported as an unknown field.
     if let Some(tuned) = document.get("tuned_result") {
         require_schema_version(tuned, SPSA_TUNE_RESULT_SCHEMA_VERSION).map_err(|version| {
             format!(
@@ -285,9 +286,8 @@ pub(crate) async fn run_sprt(
         eprintln!("resume failed: a terminal SPRT run cannot be extended");
         return ExitCode::from(2);
     }
-    // The official prefix is whatever the journal's pairs replay to. The
-    // schedule admits them in pair order and refuses a prefix that crossed a
-    // boundary it did not record, so nothing about it is taken on trust.
+    // The journal's pairs are the official prefix. The schedule replays them in
+    // order and refuses a pair that follows a crossed boundary.
     let official_pairs = pairs_from_journal(&opened.journal.records, OFFICIAL_SAMPLE);
     let workflow = json!({
         "kind": "sprt",
@@ -331,7 +331,7 @@ pub(crate) async fn run_sprt(
             Err(failure) => return failure.exit(),
         };
     let openings_report = openings.report().clone();
-    // Every count an operator reads is in games; a pair is two of them.
+    // Counts shown to an operator are in games, two per pair.
     let resumed_games = official_pairs.len() as u64 * 2;
     let resume = ResumeFacts::of(
         resumed,
@@ -532,8 +532,8 @@ fn prepare_sprt(command: &SprtCommand) -> Result<PreparedSprt, String> {
     shared.require_book_for_book_flags()?;
     let (master_seed, master_seed_generated) = shared.master_seed()?;
     let adjudication = shared.adjudication();
-    // A forfeit is scored as the loss it is; the test is void only when the
-    // faults outrun 0.5% of the games played, and never fewer than three.
+    // A forfeit counts as a loss. By default the test is void only when faults
+    // exceed 0.5% of the games played, with at least 3 allowed.
     let fault_policy = conditions.sequential_fault_policy();
     let (engine_a_time_control, engine_b_time_control) = conditions.time_controls()?;
     let (mut engine_a, mut engine_b, apply_record) = if let Some(apply_path) = &command.apply {
@@ -624,8 +624,8 @@ fn prepare_sprt(command: &SprtCommand) -> Result<PreparedSprt, String> {
     })
 }
 
-/// The test as the command line or run file states it: every one of the
-/// model, both hypotheses and both error rates, none of them assumed.
+/// The test's design. The model, both hypotheses and both error rates must be
+/// given; none has a default.
 pub(crate) fn resolve_sprt_design(command: &SprtCommand) -> Result<SprtDesign, String> {
     let required =
         |value: Option<f64>, name: &str| value.ok_or_else(|| format!("--{name} is required"));
@@ -643,13 +643,9 @@ pub(crate) fn resolve_sprt_design(command: &SprtCommand) -> Result<SprtDesign, S
     SprtDesign::new(parameters, command.max_pairs).map_err(|error| error.to_string())
 }
 
-/// What a sequential test tells the operator: the sample, what it is worth in
-/// both Elo models, how far the LLR is from its bounds, and how much longer it
-/// would run if the evidence kept arriving at the rate it has.
-///
-/// `sample` is the official sample committed so far and `post_terminal` the
-/// pairs kept after the boundary, as [`DurableSprtOutput::sample`] reports them.
-/// The block counts both in games.
+/// The test's progress block: the sample, both Elo estimates, the LLR against
+/// its bounds and the time left. `post_terminal` counts pairs finished after
+/// the boundary, which the sample excludes.
 pub(crate) fn sprt_progress_block(
     sample: &PairedProgress,
     post_terminal: usize,
@@ -714,13 +710,10 @@ pub(crate) fn sprt_progress_block(
     {
         block.field("rate", format!("{rate:.0} games/hour"));
     }
-    // A test that has stopped has nothing left to run, whatever the cap says.
-    // Otherwise the estimate is the pairs the LLR would need at its current
-    // drift, and never more than the pairs the cap still allows; it is timed
-    // in games, as the block counts them.
+    // Pairs the cap still allows, the upper limit of the estimate.
     let to_cap = u64::from(design.max_pairs).saturating_sub(u64::from(sample.pairs));
-    // An LLR past its bound has decided the test even before the driver has
-    // stopped it; without this its estimate fell back to the whole cap.
+    // An LLR past its bound has decided the test, even before the driver stops
+    // it.
     let decided = terminal
         || statistics
             .as_ref()
@@ -733,7 +726,7 @@ pub(crate) fn sprt_progress_block(
             progress.session_elapsed(),
             remaining,
         ) {
-            // The estimate assumes the LLR keeps moving as it has so far.
+            // An undecided test's estimate extrapolates the LLR's drift.
             Some(left) if decided => progress::format_duration(left.as_secs_f64()),
             Some(left) => format!(
                 "{} if the trend holds",
@@ -745,14 +738,8 @@ pub(crate) fn sprt_progress_block(
     block
 }
 
-/// Pairs until the LLR would reach the bound it is drifting towards.
-///
-/// This extrapolates the LLR the test already computed at its average rate per
-/// pair. It is arithmetic on the existing statistic and not a second estimator:
-/// a real sequential test's path is not a straight line, and the figure is
-/// labelled as the current drift for that reason.
 /// Pairs an SPRT still has to play: none once decided, otherwise the pairs its
-/// LLR needs at its current drift, never more than the cap still allows.
+/// LLR needs at its current drift, capped by `to_cap`.
 fn remaining_pairs(result: Option<&PentanomialSprtResult>, to_cap: u64, decided: bool) -> u64 {
     if decided {
         return 0;
@@ -762,6 +749,8 @@ fn remaining_pairs(result: Option<&PentanomialSprtResult>, to_cap: u64, decided:
         .map_or(to_cap, |pairs| pairs.min(to_cap))
 }
 
+/// Linear extrapolation: pairs until the LLR, at its average rate per pair,
+/// reaches the bound it is drifting towards.
 fn pairs_to_bound(result: &PentanomialSprtResult) -> Option<u64> {
     if result.pairs == 0 || !result.llr.is_finite() {
         return None;
@@ -776,9 +765,8 @@ fn pairs_to_bound(result: &PentanomialSprtResult) -> Option<u64> {
     (drift != 0.0 && remaining.is_finite() && remaining > 0.0).then(|| remaining.ceil() as u64)
 }
 
-/// What a sequential test writes while it runs: each admitted pair as two
-/// journal lines and two appended PGN games, and a checkpoint of the official
-/// sample it has reached. The pairs themselves are the driver's to keep.
+/// The observer of a sequential test: commits each admitted pair and a
+/// checkpoint of the official sample.
 pub(crate) struct DurableSprtOutput {
     output: DurableOutput<SprtAggregate>,
 }
@@ -804,7 +792,7 @@ impl RunAggregate for SprtAggregate {
 }
 
 impl DurableSprtOutput {
-    /// Start from the official pairs a resume found in the journal.
+    /// `official_pairs` are the ones a resume found in the journal.
     pub(crate) fn new(
         writer: RunWriter,
         official_pairs: &[CompletePair<match_runner::MatchGame>],
@@ -818,12 +806,12 @@ impl DurableSprtOutput {
         }
     }
 
-    /// Official games, cheaply, for deciding whether a block is due.
+    /// Official games committed, without cloning the sample.
     pub(crate) fn units(&self) -> u64 {
         self.output.read(0, |state| state.sample.paired_games())
     }
 
-    /// The official sample and the post-terminal count, for a progress block.
+    /// The official sample and the number of post-terminal pairs.
     pub(crate) fn sample(&self) -> (PairedProgress, usize) {
         self.output.read((PairedProgress::default(), 0), |state| {
             (state.sample.clone(), state.post_terminal)
@@ -881,9 +869,8 @@ impl sprt_runner::PairObserver for DurableSprtOutput {
     }
 }
 
-/// The Elo model as a reader names it rather than as the enum spells it.
-/// What an SPRT tests, in one line: the Elo bounds of its two hypotheses in
-/// the model they are measured in, and the error rates.
+/// The tested hypotheses in one line: their Elo bounds, the Elo model and the
+/// error rates.
 pub(crate) fn sprt_test_line(design: SprtDesign) -> String {
     let parameters = design.parameters;
     let scale = match parameters.model {
@@ -903,8 +890,7 @@ fn elo_model_name(model: EloModel) -> &'static str {
     }
 }
 
-/// The verdict in a sentence, naming what was accepted rather than only which
-/// hypothesis it was.
+/// The verdict in a sentence, with the Elo bound it accepted.
 fn sprt_verdict(report: &sprt_runner::SprtReport) -> String {
     let parameters = report.design.parameters;
     let model = format!("{} Elo", elo_model_name(parameters.model));
@@ -979,8 +965,8 @@ pub(crate) fn print_sprt(
     } else {
         println!("LLR unavailable: official sample is still statistically degenerate");
     }
-    // A pair's evidence is complete with its second game, so that is the game
-    // a decision or a voided test is reported at.
+    // A pair is complete at its second game, so decisions are reported at that
+    // game.
     let at_game = |pair: Option<u32>| {
         pair.map_or_else(
             || "none".into(),
@@ -1009,8 +995,7 @@ mod remaining_tests {
 
     #[test]
     fn a_test_whose_llr_has_crossed_its_bound_has_nothing_left_to_run() {
-        // 241 pairs of a clear gain, as the qualification verdict had when
-        // its last block still estimated the whole cap.
+        // 241 pairs of a clear gain.
         let mut vector = PentanomialVector::default();
         for _ in 0..120 {
             vector.record_pair(PairGameResult::Win, PairGameResult::Draw);
@@ -1020,8 +1005,8 @@ mod remaining_tests {
         let result = pentanomial_sprt(&vector, EloModel::Normalized, 0.0, 10.0, 0.05, 0.05)
             .expect("statistics for a non-empty sample");
         assert_eq!(result.decision, SprtDecision::AcceptH1);
-        // Past the bound the drift estimate has no pairs left to give, which
-        // the estimate used to read as "unknown" and replace with the cap.
+        // Past the bound there is nothing left to extrapolate, so only
+        // `decided` keeps the estimate from falling back to the cap.
         assert_eq!(pairs_to_bound(&result), None);
         assert_eq!(remaining_pairs(Some(&result), 7_759, false), 7_759);
         assert_eq!(remaining_pairs(Some(&result), 7_759, true), 0);
@@ -1036,8 +1021,8 @@ mod progress_block_tests {
 
     use colosseum_core::PairGameResult;
 
-    /// Ten drawn pairs and ten won pairs: a sample with variance that stays
-    /// inside the Wald bounds of a [0, 10] normalized test.
+    /// Ten drawn and ten won pairs: nonzero variance, inside the Wald bounds of
+    /// a [0, 10] normalized test.
     fn sample() -> PairedProgress {
         let mut sample = PairedProgress::default();
         for _ in 0..10 {
@@ -1073,7 +1058,7 @@ mod progress_block_tests {
         }
     }
 
-    /// A schedule that started a minute ago, so a rate has time to divide by.
+    /// Started a minute ago, so there is time to compute a rate over.
     fn schedule() -> ProgressSchedule {
         let started = Instant::now()
             .checked_sub(Duration::from_secs(60))
@@ -1162,22 +1147,19 @@ mod progress_block_tests {
             "nElo [0.00, 10.00], alpha 0.05, beta 0.05"
         );
         assert_eq!(field(&block, "W/D/L"), "20/20/0");
-        // The pentanomial is the committed vector, and the LLR is stated
-        // against its exact Wald bounds.
+        // At alpha = beta = 0.05 the Wald bounds are ±ln 19.
         assert_eq!(field(&block, "Ptnml"), "[0, 0, 10, 0, 10]");
         assert!(
             field(&block, "LLR").contains("in [-2.94, 2.94] (continue)"),
             "{text}"
         );
-        // Both estimates read as a value and a margin.
         for model in ["Elo", "nElo"] {
             assert!(field(&block, model).contains(" +/- "), "{text}");
         }
-        // Counted and timed in games, as every match-playing command is,
-        // although the games are committed a pair at a time.
+        // The unit is games, though they are committed in pairs.
         assert!(field(&block, "rate").ends_with(" games/hour"), "{text}");
         assert!(!text.contains("pair"), "{text}");
-        // A terminated test has nothing left to run.
+        // A decided test has nothing left to run.
         assert_eq!(field(&block, "time remaining"), "0s");
     }
 

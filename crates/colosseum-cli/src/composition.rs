@@ -1,9 +1,5 @@
-//! Independent headless composition root for Colosseum CLI.
-//!
-//! The parser, the dispatch and the resolvers more than one command needs
-//! live here; every command owns a module beside them. The split is a
-//! boundary, not a rewrite: the generated command reference is
-//! byte-identical to the one the single file produced.
+//! The command line: the parser, the dispatch and the exit code of a stopped
+//! run. Each command has its own module.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -50,8 +46,7 @@ mod stats;
 mod status_command;
 mod tournament;
 
-/// A durable run that stopped cleanly on request rather than reaching its
-/// terminal state. Its run directory resumes; nothing about it is a failure.
+/// Exit code of a durable run stopped on request; its run directory resumes.
 pub const CANCELLED_EXIT_CODE: u8 = 6;
 
 #[derive(Debug, Parser)]
@@ -98,7 +93,7 @@ struct Cli {
     command: Command,
 }
 
-/// Return the exact public command model used by the shipped executable.
+/// The clap command tree, for the generated command reference.
 #[must_use]
 pub fn command_spec() -> clap::Command {
     Cli::command()
@@ -145,11 +140,9 @@ enum Command {
     UciStub(uci_stub::StubArgs),
 }
 
-/// Read the invocation, then run it. Run files are expanded and the
-/// arguments parsed before the runtime starts, on the main thread's own
-/// stack: clap builds its whole command tree to parse, and inside the
-/// runtime that stack also holds [`execute`]'s future, the size of the
-/// largest command's.
+/// Expands run files and parses the arguments before the runtime starts, so
+/// clap's command tree and [`execute`]'s large future never share the main
+/// thread's stack.
 pub fn run() -> ExitCode {
     if let Err(error) = colosseum_uci::install_process_tree_guard() {
         eprintln!("infrastructure error: cannot install process-tree guard: {error}");
@@ -168,8 +161,6 @@ pub fn run() -> ExitCode {
 #[tokio::main]
 async fn execute(cli: Cli) -> ExitCode {
     let _run_file_controls = (&cli.run_file, &cli.unset_run_option);
-    // One handle, one listener, one cancellation path for whichever durable
-    // command this invocation turns out to be.
     let mut cancellation = Cancellation::new(Duration::from_secs(cli.stop_grace_secs));
     if let Some(units) = cli.stop_after_units {
         cancellation = cancellation.with_unit_budget(units);
@@ -200,8 +191,7 @@ async fn execute(cli: Cli) -> ExitCode {
                 None => run_spsa_command(command, cli.json, cli.dry_run, cancellation).await,
             }
         }
-        // Boxed: a durable read's future would otherwise sit in this one, on
-        // the main thread's stack.
+        // Boxed to keep this large future off the main thread's stack.
         Command::Nps(command) => {
             Box::pin(run_nps(*command, cli.json, cli.dry_run, cancellation)).await
         }
@@ -309,9 +299,9 @@ mod tests {
             .iter()
             .map(|game| paired_game_entry(game, OFFICIAL_SAMPLE, Some(0)))
             .collect::<Vec<_>>();
-        // The export tags the game for what a reader must do: leave it out.
+        // The PGN tag tells a reader to leave the game out.
         assert_eq!(entries[2].1, UNSCORABLE_SAMPLE);
-        // The journal keeps its class, with the mark beside it.
+        // The journal keeps the sample class and marks the game unscorable.
         assert_eq!(entries[2].0.sample, OFFICIAL_SAMPLE);
         assert!(!entries[2].0.scorable);
         let records = entries
@@ -422,8 +412,7 @@ mod tests {
             })
         );
 
-        // Periods repeat a base time, with or without an increment, and mean
-        // nothing without one.
+        // Moves per period need a base time; an increment is optional.
         for (increment_ms, inc_ms) in [(None, 0), (Some(100), 100)] {
             let periods = TimeControlFlags {
                 moves_per_period: Some(40),
