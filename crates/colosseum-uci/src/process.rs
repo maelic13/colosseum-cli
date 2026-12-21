@@ -1288,15 +1288,12 @@ mod clock_tests {
 mod ponder_tests {
     use super::*;
 
-    /// A process whose output is one `bestmove`, stamped `arrived`.
+    /// A process whose output is one `bestmove`, stamped `arrived`. `sort`
+    /// reads until its input closes, so it takes every command it is sent.
     async fn answering(arrived: Instant) -> EngineProcess {
-        #[cfg(windows)]
-        let (path, args) = ("cmd.exe", ["/D", "/C", "set /p line="].as_slice());
-        #[cfg(not(windows))]
-        let (path, args) = ("sh", ["-c", "read line"].as_slice());
-        let mut options = SpawnOptions::new(path);
-        options.args = args.iter().map(|&arg| arg.to_owned()).collect();
-        let mut engine = EngineProcess::spawn(options).await.unwrap();
+        let mut engine = EngineProcess::spawn(SpawnOptions::new("sort"))
+            .await
+            .unwrap();
         let (sender, lines) = mpsc::unbounded_channel();
         let text = "bestmove e2e4 ponder e7e5".to_owned();
         sender
