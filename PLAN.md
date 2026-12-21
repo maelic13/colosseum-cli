@@ -1002,18 +1002,23 @@ it is, because Windows decides which real core a WSL process runs on.
   whatever the core type and the clock speed, so its cycles are CPU time as on
   x64. `cpu_time/windows_arm64.rs` measures the rate at the start and
   `cpu_time/windows.rs` does the rest for both; its x64 code is unchanged.
-  Measured on a Snapdragon X X1P64100, Windows 11 build 26300, on mains, balanced
-  power plan: CPUs 0 to 3 are efficiency class 0, CPUs 4 to 9 class 1.
+  Measured on a Snapdragon X X1P64100, Windows 11 build 26300, balanced power
+  plan, on mains unless said: CPUs 0 to 3 are efficiency class 0, CPUs 4 to 9 class 1.
 
   - *By CPU*, `tools/cycle_rate.py`, the highest round of each CPU in MHz:
 
     | | CPU 0 | CPUs 1 to 3 | CPUs 4 to 9 |
     |---|---|---|---|
     | 100 ms, three runs | 2,912 to 2,936 | 2,958 to 2,973 | 2,949 to 2,970 |
+    | 100 ms on battery, two runs | 2,895 to 2,932 | 2,943 to 2,965 | 2,929 to 2,972 |
     | 5 ms, two runs | 2,968 to 2,971 | 2,969 to 2,974 | 2,969 to 2,974 |
+    | 5 ms on battery, two runs | 2,953 to 2,974 | 2,973 to 2,975 | 2,971 to 2,992 |
     | 100 ms, CPUs 1, 5 and 9 busy | 2,921 | 2,973 to 2,979 | 2,968 to 2,973 |
 
     The last row is without the three busy CPUs, which read half, as they should.
+    The first battery row is without one round on CPU 2, where the process read
+    3,070 MHz. Its measuring thread read at most 2,957 there, and at most 2,978 in
+    any round on battery, so another thread of the tool ran too.
     Long rounds read low because each contains interruptions, CPU 0 the most.
   - *Against the clock speed.* That tool cannot tell a constant rate from a clock
     that stays the same, so a probe compared it with the processor's own cycle
@@ -1021,7 +1026,8 @@ it is, because Windows decides which real core a WSL process runs on.
     the thread was not interrupted. The processor ran between 700 and 3,400 MHz,
     the slow slices after a sleep, on both core types. The median rate stayed
     between 2,960 and 2,975 MHz at every speed, and was 2,974.9 MHz on every CPU
-    at full speed.
+    at full speed. On battery every CPU ran at six or more speeds from 700 MHz up,
+    and the median rate stayed between 2,968 and 2,976 MHz at each.
   - *The measured rate:* the mean of the windows that lost nothing gave 2,975.3
     to 2,976.0 MHz in 40 measurements on a quiet host and 2,975.5 to 2,976.0 with
     three busy processes on the same CPU, an error below 0.03%. A resumed read
@@ -1035,10 +1041,13 @@ it is, because Windows decides which real core a WSL process runs on.
     search waits about 2 ms more, because the others fall asleep and must
     wake up: with one CPU of each kept busy the wait is 0.2 ms again. It is wall
     time outside the engine's CPU time, so the rate does not contain it.
+  - *Loaded reads on battery* gave 47.2 to 50.1 ms and 4.8 to 5.6 ms of CPU time,
+    and a median CPU over wall time of 0.91 to 0.93 and 0.56 to 0.70. After a wait
+    the processor starts at 700 MHz there, so waking and everything beside the
+    spinning take longer.
 
-  Not measured: on battery, where the clock is lower, although the rate did not
-  depend on the clock here; another Arm64 processor; and an x64 build of the CLI
-  under emulation. The x64 build was not compiled on this PC.
+  Not measured: another Arm64 processor, and an x64 build of the CLI under
+  emulation. The x64 build was not compiled on this PC.
 
   Tests: a process that spins uses as much CPU time as wall time, and interrupted
   windows do not lower the rate (`windows_arm64.rs`); the counters' and the loaded
