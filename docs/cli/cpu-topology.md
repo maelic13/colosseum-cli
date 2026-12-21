@@ -4,7 +4,7 @@ Run `colosseum-cli capabilities` to inspect this machine without launching an
 engine or creating a run directory. Add `--json` for one stable machine-readable
 document containing the build (`build`: version, commit and whether its
 sources differed from it), the topology, current-process restrictions, core class,
-NUMA and last-level cache metadata, affinity mechanism, the clock that reads an
+NUMA and last-level cache metadata, core types, affinity mechanism, the clock that reads an
 engine's CPU time (`engine_cpu_time`), limitations and unavailable reasons. Because this
 is a read-only probe, `--dry-run` is rejected as meaningless.
 
@@ -35,6 +35,23 @@ clock frequency or CPU numbering:
 An unknown class is kept as unknown, and a core the operating system reported
 no cache for keeps no cache domain. This avoids silently treating unlike cores
 as equivalent when the operating system supplies no trustworthy signal.
+
+`capabilities` also lists the host's core types with their cores, the fastest
+first (`core_types`), or says why they are not known. It is a report only:
+placement goes by the core class in the table above.
+
+| Platform | Source of the core types |
+|---|---|
+| Windows | CPU Set `EfficiencyClass` |
+| Linux | The kernel's CPU lists of a hybrid Intel processor (`/sys/devices/cpu_core/cpus` and `cpu_atom/cpus`); else differing `cpu_capacity` values; else, for one type, a single `/sys/devices/cpu` on Intel and the processor's own topology leaf on AMD |
+| macOS | `hw.perflevel*`: the number of cores of each type, not which they are |
+
+On Linux the two can differ. A kernel without `cpu_capacity`, or one that gives
+all CPUs the same capacity, hides a hybrid processor's slow cores from
+`--placement auto`, which then uses cores of both types; `core_types` names
+them, so you can leave them out with an explicit CPU list. In a virtual machine
+no core type is reported, because the outer system decides which real core runs
+a CPU.
 
 Cache domains are the sharing sets at a core's last reported cache level,
 numbered in ascending order of their lowest member CPU so the identity is

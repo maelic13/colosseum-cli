@@ -46,6 +46,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of each side's searches there too, as on x86-64 Windows. `capabilities` says
   which clock reads an engine's CPU time, or why there is none.
   See [docs/cli/run-directories.md](docs/cli/run-directories.md)
+- **Which cores are fast.** `capabilities` lists the host's core types with
+  their cores, the fastest first (`core_types`), or says why they are not known.
+  On Linux it also reads the kernel's lists for hybrid Intel processors, which
+  `--placement auto` does not use: with an older kernel, name the fast cores
+  with `--placement` yourself. macOS gives the number of each type.
+  See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
 
 ### Changed
 - **An `nps` engine with `--cores` is pinned before it starts** on Windows

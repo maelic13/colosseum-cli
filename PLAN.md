@@ -595,7 +595,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 32 | — |
 | 33 | — |
 | 34 | a Mac |
 | 35 | 33, a Mac |
@@ -860,7 +859,7 @@ it is, because Windows decides which real core a WSL process runs on.
   loaded read's CPU time may exceed its wall time by half in the test on
   Linux, because WSL slows its wall clock to correct it. What a real Linux
   host reads is not measured yet.
-- **32 Which cores are fast — `R2`, then `I2`.** `capabilities` reports the
+- **32 Which cores are fast — `R2`, then `I2`, DONE 2026-12-21.** `capabilities` reports the
   core classes with the cores of each: on Linux also from the kernel's lists
   of an Intel hybrid's core types, since `cpu_capacity` is missing on older
   x86 kernels, and on macOS as counts from `hw.perflevel*`. *Open (`R2`):*
@@ -868,6 +867,25 @@ it is, because Windows decides which real core a WSL process runs on.
   should use the new source. **Exit:** on recorded host layouts each source
   gives the right classes, a virtual machine and an unclear host say why they
   have none, and no placement changes.
+
+  **Settled (`R2`).** A type is claimed on evidence only. One type for all
+  cores needs a sign of it: on Intel the single `cpu` counter unit, since the
+  kernel names the units of a hybrid processor `cpu_core`, `cpu_atom` and
+  `cpu_lowpower`; on AMD bit 30 of leaf 0x80000026, or no such leaf, which
+  came with the first mixed parts. A capacity that is the same everywhere is
+  no sign on x86: kernel 6.18 gives 1024 to every CPU in WSL. In a virtual
+  machine nothing is claimed.
+  `--placement auto` does not use the new source. It would move games of a
+  hybrid Linux host from both core types to the fast one, and the scaling sweep
+  with them, which changes how games are played. That is the maintainer's
+  decision (*Deferred*).
+
+  **Done.** `core_types.rs`, and `core_types` in `capabilities`. Tests on
+  recorded layouts, on every platform: a hybrid processor with equal
+  capacities, lists that miss a core, differing capacities, one type with and
+  without evidence, a mixed processor the kernel does not split, a virtual
+  machine; on the host itself every core is counted once. The macOS counts
+  compile and have not run (step 35). No Linux host outside WSL has been read.
 - **33 Loaded and scaling reads without pinning — `R2`, then `I2`.** Apple
   offers no hard pinning, so both reads are refused on macOS. They can run
   unpinned, with at most as many engines or threads as the host has
@@ -906,6 +924,13 @@ it is, because Windows decides which real core a WSL process runs on.
 ### Deferred
 
 Not steps until reopened; each needs its own evidence first.
+
+- **`--placement auto` on a hybrid Intel processor under Linux** — `auto`
+  takes the highest class where classes differ, but reads them from
+  `cpu_capacity` alone. A kernel that has none, or gives every CPU the same,
+  makes it use fast and slow cores together. `core_types` (step 32) knows them
+  there. Using it changes how games are played on such hosts, so it waits for
+  the maintainer's word (2026-12-21) and then repeats the oracle replay.
 
 - **10.9h** — Placement per platform research note (Linux isolated cores
   and IRQ affinity, macOS advisory contract, WSL excluded). Reopens on a

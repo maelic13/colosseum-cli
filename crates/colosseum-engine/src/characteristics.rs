@@ -536,40 +536,43 @@ mod linux {
             }),
         }
     }
+}
 
-    fn parse_cpu_list(
-        path: &Path,
-        value: &str,
-    ) -> Result<BTreeSet<LogicalCpuId>, CharacteristicsError> {
-        let mut cpus = BTreeSet::new();
-        for component in value.trim().split(',').filter(|part| !part.is_empty()) {
-            let (start, end) = match component.split_once('-') {
-                Some((start, end)) => (parse_u32(path, start)?, parse_u32(path, end)?),
-                None => {
-                    let number = parse_u32(path, component)?;
-                    (number, number)
-                }
-            };
-            if start > end || end - start > 1_000_000 {
-                return Err(CharacteristicsError::InvalidValue {
-                    path: path.to_path_buf(),
-                    value: value.into(),
-                });
+/// A kernel CPU list such as `0-3,8`.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn parse_cpu_list(
+    path: &std::path::Path,
+    value: &str,
+) -> Result<BTreeSet<LogicalCpuId>, CharacteristicsError> {
+    let mut cpus = BTreeSet::new();
+    for component in value.trim().split(',').filter(|part| !part.is_empty()) {
+        let (start, end) = match component.split_once('-') {
+            Some((start, end)) => (parse_u32(path, start)?, parse_u32(path, end)?),
+            None => {
+                let number = parse_u32(path, component)?;
+                (number, number)
             }
-            cpus.extend((start..=end).map(|number| LogicalCpuId { group: 0, number }));
-        }
-        Ok(cpus)
-    }
-
-    fn parse_u32(path: &Path, value: &str) -> Result<u32, CharacteristicsError> {
-        value
-            .trim()
-            .parse()
-            .map_err(|_| CharacteristicsError::InvalidValue {
+        };
+        if start > end || end - start > 1_000_000 {
+            return Err(CharacteristicsError::InvalidValue {
                 path: path.to_path_buf(),
                 value: value.into(),
-            })
+            });
+        }
+        cpus.extend((start..=end).map(|number| LogicalCpuId { group: 0, number }));
     }
+    Ok(cpus)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_u32(path: &std::path::Path, value: &str) -> Result<u32, CharacteristicsError> {
+    value
+        .trim()
+        .parse()
+        .map_err(|_| CharacteristicsError::InvalidValue {
+            path: path.to_path_buf(),
+            value: value.into(),
+        })
 }
 
 #[cfg(test)]
