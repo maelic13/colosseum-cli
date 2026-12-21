@@ -137,7 +137,8 @@ jobs:
   complete:
     name: CI complete
     # The one check to require. GitHub reports a skipped job as passing, so
-    # this one always runs, and accepts a skip only where no code changed.
+    # this one always runs, and accepts a skip only where no code changed. Any
+    # other result fails: a job no runner took ends as `abandoned`.
     if: always()
     needs: [documents, lint, test]
     runs-on: ubuntu-latest

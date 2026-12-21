@@ -190,7 +190,8 @@ jobs:
           retention-days: 30
 
   # The one check to require. GitHub reports a skipped job as passing, so this
-  # one always runs, and accepts skipped builds only where none was needed.
+  # one always runs, and accepts skipped builds only where none was needed. Any
+  # other result fails: a build no runner took ends as `abandoned`.
   collect:
     name: Verify the complete matrix
     needs: [prepare, build]
