@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 25** (`R2`, then `I2`): A loaded NPS read.
+**Now:** no step in the order of work.
 
 ## History — CLOSED
 
@@ -18,7 +18,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 
 - [x] **23** How many cores an engine kept busy — REJECTED 2026-12-21
 - [x] **24** NPS reads with more than two arms — REJECTED 2026-12-21
-- [ ] **25** A loaded NPS read — **R2, then I2**
+- [x] **25** A loaded NPS read — DONE 2026-12-21
 - [x] **26** Engine processes at a raised priority — REJECTED 2026-12-21
 - [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [x] **28** A bestmove sent while pondering — DONE 2026-12-21

@@ -1,19 +1,22 @@
 //! The `nps` command: fixed-node speed, A/B comparison and thread scaling.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, ValueEnum};
 use colosseum_application::{
-    CompareNps, EngineLaunchSpec, MeasureNps, NPS_SCHEDULE_VERSION, NodeReport,
-    NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsReport,
-    NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant, SuiteEntry, UciOptionValue,
-    scaling_hash_mb, summarize_nps_scaling,
+    CompareNps, CpuAllocation, EngineLaunchSpec, LogicalCpuId, MeasureNps,
+    NPS_LOADED_SCHEDULE_VERSION, NPS_SCHEDULE_VERSION, NodeReport, NpsEngineFigures,
+    NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsLoad,
+    NpsReport, NpsRequest, NpsScalingInput, NpsStatePolicy, RuntimeParticipant, SuiteEntry,
+    UciOptionValue, nps_pass_schedule, scaling_hash_mb, summarize_nps_scaling,
 };
 use colosseum_core::ParticipantId;
 use colosseum_engine::{
-    CpuPlacementPlan, CpuPlacementPolicy, SuiteInputFormat, detect_allowed_cpu_set,
-    detect_cpu_characteristics, detect_cpu_topology, parse_suite_input, plan_cpu_placement,
+    CpuPlacementPlan, CpuPlacementPolicy, CpuTopology, PhysicalCore, SuiteInputFormat,
+    detect_allowed_cpu_set, detect_cpu_characteristics, detect_cpu_topology, parse_suite_input,
+    plan_cpu_placement,
 };
 use colosseum_uci::AffinityUciSessionFactory;
 use serde::{Deserialize, Serialize};
@@ -80,6 +83,17 @@ pub(crate) struct NpsCommand {
     /// two ucinewgame, outside the timed interval.
     #[arg(long, value_name = "D", value_parser = clap::value_parser!(u32).range(1..))]
     pub(crate) cold_init_depth: Option<u32>,
+    /// Loaded read: this many one-thread engines search at once, half of them
+    /// for each arm, each pinned to a physical core of its own from --cores and
+    /// timed by its process's CPU time. Needs --state session and x86-64
+    /// Windows.
+    #[arg(long, value_name = "ENGINES", requires = "cores", value_parser = clap::value_parser!(u32).range(2..))]
+    pub(crate) loaded: Option<u32>,
+    /// In a loaded read, how many positions count, from the first. An engine
+    /// that has searched them goes on with later ones, uncounted, until the
+    /// last engine is done. Omitted: all of them count.
+    #[arg(long, value_name = "N", requires = "loaded")]
+    pub(crate) count_positions: Option<usize>,
     /// Master seed for position, pair and warm-up scheduling.
     #[arg(long, default_value_t = 0)]
     pub(crate) seed: u64,
@@ -256,6 +270,9 @@ pub(crate) async fn run_nps(
     if command.cold_init_depth.is_some() && !matches!(command.state, NpsStateArg::Cold) {
         return configuration_error("--cold-init-depth applies to --state cold only");
     }
+    if command.loaded.is_some() && command.scale_threads.is_some() {
+        return configuration_error("--loaded and --scale-threads are two different reads");
+    }
     if command.scale_threads.is_some() {
         return run_nps_scaling(command, base_launch, machine, dry_run).await;
     }
@@ -272,11 +289,12 @@ pub(crate) async fn run_nps(
     if !comparison
         && (command.run_directory.is_some()
             || command.positions_file.is_some()
+            || command.loaded.is_some()
             || !command.a_options.is_empty()
             || !command.b_options.is_empty())
     {
         return configuration_error(
-            "--dir, --positions-file and per-arm options apply to an A/B read (--against or --self-pair)",
+            "--dir, --positions-file, --loaded and per-arm options apply to an A/B read (--against or --self-pair)",
         );
     }
     let (positions, positions_file) = match &command.positions_file {
@@ -287,6 +305,21 @@ pub(crate) async fn run_nps(
         None if command.positions.is_empty() => (vec!["startpos".to_owned()], None),
         None => (command.positions.clone(), None),
     };
+    let loaded = match command.loaded {
+        Some(engines) => {
+            let counted = command.count_positions.unwrap_or(positions.len());
+            match nps_load(engines, counted, &base_launch.allocated_cpus) {
+                Ok(load) => Some(load),
+                Err(error) => return configuration_error(error),
+            }
+        }
+        None => None,
+    };
+    let schedule = if loaded.is_some() {
+        NPS_LOADED_SCHEDULE_VERSION
+    } else {
+        NPS_SCHEDULE_VERSION
+    };
     let design = NpsExperimentDesign {
         nodes: command.nodes,
         positions,
@@ -295,7 +328,8 @@ pub(crate) async fn run_nps(
         state_policy: command.state.into(),
         seed: command.seed,
         cold_init_depth: command.cold_init_depth,
-        schedule: NPS_SCHEDULE_VERSION.to_owned(),
+        schedule: schedule.to_owned(),
+        loaded,
     };
     let participants = if comparison {
         match nps_participants(&base_launch, &command) {
@@ -313,6 +347,12 @@ pub(crate) async fn run_nps(
             },
         }]
     };
+    // A layout that cannot run is refused before anything starts.
+    if design.loaded.is_some()
+        && let Err(error) = nps_pass_schedule(&participants, &design, false, 0)
+    {
+        return configuration_error(error);
+    }
     let mut path_pointers = Vec::new();
     for (index, item) in participants.iter().enumerate() {
         path_pointers.push(format!(
@@ -427,6 +467,9 @@ pub(crate) async fn run_nps(
         ))
         .await;
     }
+    if let Some(load) = &design.loaded {
+        leave_measured_cores(load);
+    }
     match CompareNps::execute(
         &AffinityUciSessionFactory::new(apply_nps_affinity),
         &participants,
@@ -451,6 +494,102 @@ pub(crate) async fn run_nps(
             eprintln!("nps measurement failed: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The engines' cores of a loaded read, or why it cannot run here.
+fn nps_load(
+    engines: u32,
+    counted_positions: usize,
+    cpus: &CpuAllocation,
+) -> Result<NpsLoad, String> {
+    colosseum_uci::cpu_time_support().map_err(|reason| format!("--loaded: {reason}"))?;
+    let CpuAllocation::Enforced(cpus) = cpus else {
+        return Err("--loaded needs --cores".into());
+    };
+    let topology = detect_cpu_topology()
+        .map_err(|error| format!("--loaded needs the CPU topology: {error}"))?;
+    Ok(NpsLoad {
+        cores: loaded_cores(engines, cpus, &topology)?,
+        counted_positions,
+    })
+}
+
+/// The listed CPUs by physical core, in the list's order. Two engines on one
+/// core would slow each other down, so each engine needs a core of its own.
+fn loaded_cores(
+    engines: u32,
+    cpus: &[LogicalCpuId],
+    topology: &CpuTopology,
+) -> Result<Vec<Vec<LogicalCpuId>>, String> {
+    let known = topology
+        .cores()
+        .ok_or("--loaded needs to know which logical CPUs share a core")?;
+    let mut cores = Vec::<(usize, Vec<LogicalCpuId>)>::new();
+    for cpu in cpus {
+        let core = known
+            .iter()
+            .position(|core| core.logical_cpus.contains(cpu))
+            .ok_or_else(|| format!("--cores: this host has no CPU {}:{}", cpu.group, cpu.number))?;
+        match cores.iter_mut().find(|(index, _)| *index == core) {
+            Some((_, listed)) => listed.push(*cpu),
+            None => cores.push((core, vec![*cpu])),
+        }
+    }
+    if cores.len() != engines as usize {
+        return Err(format!(
+            "--loaded {engines} needs {engines} physical cores, one for each engine; --cores lists CPUs of {}",
+            cores.len()
+        ));
+    }
+    Ok(cores.into_iter().map(|(_, cpus)| cpus).collect())
+}
+
+/// Where the CLI itself may run during a loaded read: the cores without an
+/// engine, or else the idle siblings of the engines' CPUs.
+fn unmeasured_cpus(
+    load: &NpsLoad,
+    cores: &[PhysicalCore],
+    allowed: &[LogicalCpuId],
+) -> Vec<LogicalCpuId> {
+    let measured = load.cores.iter().flatten().collect::<BTreeSet<_>>();
+    let allowed_free = |core: &PhysicalCore| {
+        core.logical_cpus
+            .iter()
+            .filter(|cpu| allowed.contains(cpu) && !measured.contains(cpu))
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    let whole = cores
+        .iter()
+        .filter(|core| !core.logical_cpus.iter().any(|cpu| measured.contains(cpu)))
+        .flat_map(allowed_free)
+        .collect::<Vec<_>>();
+    if whole.is_empty() {
+        cores.iter().flat_map(allowed_free).collect()
+    } else {
+        whole
+    }
+}
+
+/// Moves this process off the engines' cores, and says so when it cannot. An
+/// engine is pinned before it starts, so it does not inherit this.
+pub(crate) fn leave_measured_cores(load: &NpsLoad) {
+    let moved = detect_cpu_topology()
+        .map_err(|error| error.to_string())
+        .and_then(|topology| {
+            let allowed = detect_allowed_cpu_set(&topology).map_err(|error| error.to_string())?;
+            let (Some(cores), Some(allowed)) = (topology.cores(), allowed.cpus()) else {
+                return Err("the host's CPUs are not known".into());
+            };
+            let free = unmeasured_cpus(load, cores, allowed);
+            if free.is_empty() {
+                return Err("the engines hold every CPU".into());
+            }
+            apply_nps_affinity(std::process::id(), &CpuAllocation::Enforced(free))
+        });
+    if let Err(reason) = moved {
+        eprintln!("nps note: the CLI itself shares the measured cores: {reason}");
     }
 }
 
@@ -491,8 +630,36 @@ fn signed_thousands(value: f64) -> String {
     }
 }
 
+/// One arm's engines in a loaded read. A low CPU-over-wall ratio marks an engine
+/// that was kept off its core.
+fn engine_line(arm: &str, engines: &[NpsEngineFigures]) -> Option<String> {
+    let mut ratios = Vec::new();
+    let mut wall_rates = Vec::new();
+    for engine in engines.iter().filter(|engine| engine.engine.arm == arm) {
+        ratios.push(engine.cpu_over_wall);
+        wall_rates.push(engine.span_wall_rate_nps);
+    }
+    ratios.sort_by(f64::total_cmp);
+    wall_rates.sort_by(f64::total_cmp);
+    let middle = |sorted: &[f64]| (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.0;
+    let lowest = ratios.first()?;
+    Some(format!(
+        "  CPU time over wall time: median {:.4}, lowest {lowest:.4} over {} engine cycles; wall rate with the gaps between searches: median {} NPS",
+        middle(&ratios),
+        ratios.len(),
+        thousands(middle(&wall_rates))
+    ))
+}
+
 pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
     let mut lines = Vec::new();
+    if let Some(load) = &report.design.loaded {
+        lines.push(format!(
+            "loaded read: {} engines at once, {} positions counted; every rate is over the engines' CPU time unless it says wall",
+            load.cores.len(),
+            load.counted_positions
+        ));
+    }
     for arm in &report.arms {
         lines.push(format!(
             "arm {}: level {} NPS over {} build(s); median {:.3} NPS (95% bootstrap CI {:.3}..{:.3}); best build {:.3}",
@@ -513,6 +680,7 @@ pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
                 build.samples
             ));
         }
+        lines.extend(engine_line(&arm.arm, &report.engines));
     }
     for contrast in &report.contrasts {
         let estimate = &contrast.estimate;
@@ -536,13 +704,16 @@ pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
             line.push_str(&format!("; no t-interval: {reason}"));
         }
         lines.push(line);
-        lines.push(format!(
-            "per-round ratio SD: {}",
-            contrast.per_round_ratio_sd.map_or_else(
-                || "unavailable (need at least two rounds)".into(),
-                |value| format!("{value:.6} over {} pairs", contrast.ratio_pairs)
-            )
-        ));
+        // The engines of a loaded read search at once, so it has no pairs.
+        if report.design.loaded.is_none() {
+            lines.push(format!(
+                "per-round ratio SD: {}",
+                contrast.per_round_ratio_sd.map_or_else(
+                    || "unavailable (need at least two rounds)".into(),
+                    |value| format!("{value:.6} over {} pairs", contrast.ratio_pairs)
+                )
+            ));
+        }
         if let Some(difference) = contrast.self_pair_median_difference_percent {
             lines.push(format!("self pair: median difference {difference:+.3}%"));
         }
@@ -561,7 +732,7 @@ pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
             .collect::<Vec<_>>()
             .join(", ");
         lines.push(format!(
-            "node reports: {} of {} searches reported fewer nodes than the budget and {} none{}; the rate is the requested nodes over the harness time, whatever the engine reported",
+            "node reports: {} of {} searches reported fewer nodes than the budget and {} none{}; the rate is the requested nodes over the {} time, whatever the engine reported",
             nodes.short,
             nodes.reached + nodes.short + nodes.missing,
             nodes.missing,
@@ -569,6 +740,11 @@ pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
                 String::new()
             } else {
                 format!("; reported/requested {ratios}")
+            },
+            if report.design.loaded.is_some() {
+                "CPU"
+            } else {
+                "harness"
             }
         ));
     }
@@ -765,6 +941,7 @@ pub(crate) async fn run_nps_scaling(
                 seed: command.seed,
                 cold_init_depth: command.cold_init_depth,
                 schedule: NPS_SCHEDULE_VERSION.to_owned(),
+                loaded: None,
             },
             cycles: command.cycles,
             bootstrap_samples: command.bootstrap_samples,
@@ -1069,14 +1246,12 @@ pub(crate) fn nps_build_label(path: &Path, arm: &str, ordinal: usize) -> String 
 mod tests {
     use super::*;
     use colosseum_engine::{
-        AllowedCpuSet, AllowedCpuSource, CpuCharacteristics, CpuTopology, PhysicalCore,
-        SiblingMapping, TopologySource,
+        AllowedCpuSet, AllowedCpuSource, CpuCharacteristics, SiblingMapping, TopologySource,
     };
 
-    #[test]
-    fn a_scaling_point_holds_one_logical_cpu_per_core_off_the_headroom() {
-        // Core `i` owns CPUs `i` and `i + 8`.
-        let topology = CpuTopology {
+    /// Eight cores; core `i` owns CPUs `i` and `i + 8`.
+    fn eight_cores() -> CpuTopology {
+        CpuTopology {
             source: TopologySource::LinuxThreadSiblingsList,
             physical_core_count: 8,
             logical_cpu_count: 16,
@@ -1087,7 +1262,45 @@ mod tests {
                     })
                     .collect(),
             },
+        }
+    }
+
+    #[test]
+    fn a_loaded_read_gives_each_engine_a_core_and_the_cli_the_others() {
+        let topology = eight_cores();
+        let cpus = |list: &[u32]| list.iter().map(|&cpu| cpu.into()).collect::<Vec<_>>();
+        // CPU 11 is core 3's second CPU, so it goes to that core's engine.
+        let cores = loaded_cores(3, &cpus(&[5, 3, 2, 11]), &topology).unwrap();
+        assert_eq!(cores, [cpus(&[5]), cpus(&[3, 11]), cpus(&[2])]);
+        let shared = loaded_cores(2, &cpus(&[3, 11]), &topology).unwrap_err();
+        assert!(shared.contains("CPUs of 1"), "{shared}");
+        assert!(loaded_cores(1, &cpus(&[16]), &topology).is_err());
+
+        let all = (0..16).map(Into::into).collect::<Vec<_>>();
+        let load = |list: &[u32]| NpsLoad {
+            cores: list.iter().map(|&cpu| vec![cpu.into()]).collect(),
+            counted_positions: 1,
         };
+        let known = topology.cores().unwrap();
+        // The sibling of a measured CPU is not free: it slows its core down.
+        assert_eq!(
+            unmeasured_cpus(&load(&[2, 3, 4, 5, 6, 7]), known, &all),
+            cpus(&[0, 8, 1, 9])
+        );
+        assert_eq!(
+            unmeasured_cpus(&load(&[2, 3, 4, 5, 6, 7]), known, &cpus(&[1, 2, 9])),
+            cpus(&[1, 9])
+        );
+        // With an engine on every core only the siblings are left.
+        assert_eq!(
+            unmeasured_cpus(&load(&[0, 1, 2, 3, 4, 5, 6, 7]), known, &all),
+            cpus(&[8, 9, 10, 11, 12, 13, 14, 15])
+        );
+    }
+
+    #[test]
+    fn a_scaling_point_holds_one_logical_cpu_per_core_off_the_headroom() {
+        let topology = eight_cores();
         let allowed = AllowedCpuSet::Known {
             source: AllowedCpuSource::LinuxSchedulerAffinity,
             cpus: (0..16).map(Into::into).collect(),

@@ -15,6 +15,15 @@ pub struct ProcessSample {
     pub page_faults: u64,
 }
 
+/// Whether a search's CPU time can be read here, or why not.
+pub fn cpu_time_support() -> Result<(), String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if cycles_per_second().is_some() {
+        return Ok(());
+    }
+    Err("an engine's CPU time is read from its process's cycles, which needs x86-64 Windows".into())
+}
+
 pub(crate) struct ProcessCpu {
     #[cfg(all(windows, target_arch = "x86_64"))]
     handle: windows_sys::Win32::Foundation::HANDLE,
@@ -103,7 +112,9 @@ impl Drop for ProcessCpu {
 }
 
 /// Rate of the time-stamp counter, the unit of Windows thread cycles, measured
-/// once against the monotonic clock over 20 ms.
+/// once against the monotonic clock over 20 ms. Each end is the tightest of
+/// several pairs of readings, so an interrupted one cannot shift the rate: the
+/// error stays below one part in 100,000.
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn cycles_per_second() -> Option<f64> {
     static RATE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
@@ -111,12 +122,23 @@ fn cycles_per_second() -> Option<f64> {
         use std::time::{Duration, Instant};
         // SAFETY: `_rdtsc` has no preconditions on x86_64.
         let read = || unsafe { core::arch::x86_64::_rdtsc() };
-        let (start, first) = (Instant::now(), read());
+        let end = || {
+            (0..50)
+                .map(|_| {
+                    let (before, at, after) = (read(), Instant::now(), read());
+                    (after.wrapping_sub(before), at, before)
+                })
+                .min_by_key(|(width, ..)| *width)
+        };
+        let (first_width, start, first) = end()?;
         while start.elapsed() < Duration::from_millis(20) {
             std::hint::spin_loop();
         }
-        let (elapsed, last) = (start.elapsed(), read());
-        let rate = last.wrapping_sub(first) as f64 / elapsed.as_secs_f64();
+        let (last_width, stop, last) = end()?;
+        // Each instant lies in the middle of its pair.
+        let ticks =
+            last.wrapping_sub(first) as f64 + (last_width as f64 - first_width as f64) / 2.0;
+        let rate = ticks / stop.duration_since(start).as_secs_f64();
         (rate.is_finite() && rate > 1e8).then_some(rate)
     })
 }

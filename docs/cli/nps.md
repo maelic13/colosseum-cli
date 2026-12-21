@@ -142,6 +142,68 @@ the divergence counts so far.
 - **Status.** `colosseum-cli status <DIR>` and `--json` compute the same
   figures from the journal, without changing anything.
 
+## A loaded read
+
+In an ordinary read one engine searches at a time and has the shared cache and
+the memory to itself. In a real test many games run at once. A change that
+saves memory traffic, such as a prefetch or a smaller table entry, can be worth
+more there, or less. `--loaded N` runs N one-thread engines at the same time,
+half of them for each arm:
+
+```powershell
+colosseum-cli nps D:\pool\a1.exe --a-build D:\pool\a2.exe `
+  --against D:\pool\b1.exe --b-build D:\pool\b2.exe `
+  --state session --loaded 14 --cores 4,6,8,10,12,14,16,18,20,22,24,26,28,30 `
+  --positions-file cohort.epd --count-positions 200 --nodes 150000 `
+  --option Hash=64 --warmup 0 --cycles 6 --dir reads\prefetch
+```
+
+It needs x86-64 Windows, `--state session` and one thread per engine, and
+refuses anything else before an engine starts. `--dir`, resuming, extending,
+`status`, host load and per-arm options work as in any other read.
+
+- **Cores.** `--cores` must cover exactly N physical cores, and each engine is
+  pinned to the CPUs you list of its own core before it runs its first
+  instruction. List one logical CPU of each core to leave the siblings idle.
+  The CLI itself moves to the cores you did not list, so leave it one or two.
+- **Who runs where.** The cores, in the order you list them, form neighbouring
+  pairs with one core for each arm. The arms exchange the two cores of a pair
+  every cycle, and each pair moves on to the arms' next builds every second
+  cycle. **Use an even number of cycles**, so that every exchange is complete.
+  An arm can have at most N/2 builds, so every build runs in every cycle.
+- **What counts.** All engines are ready before the first `go`, and then all
+  are started together. Each searches the first `--count-positions` positions
+  of the file, in order. An engine that has finished them goes on with the next
+  ones, and with the file's start after its end, so that the load stays until
+  the last engine is done. Those searches count nowhere, and the last is
+  stopped. A cycle that is interrupted runs again whole.
+- **The clock** is the CPU time of each engine's process, read just before its
+  first counted `go` and just after its last counted `bestmove`. Waiting for
+  memory counts as CPU time, but time off the processor does not, so being
+  interrupted does not lower an engine's rate.
+- **A quiet host still matters.** Work on the idle sibling of an engine's CPU
+  slows that engine without taking CPU time from it. It shows as one core that
+  is slow in every cycle, whichever build it runs, in `engines`. The exchange
+  keeps such a core from favouring an arm, but it widens the intervals.
+- **Windows starts its own maintenance** when nobody has used the PC for about
+  four minutes, a virus scan included. A read that runs longer unattended can
+  lose a cycle to it: its deviation and its host load both rise. The medians
+  absorb one or two such cycles of six.
+
+Each build's rate in a cycle is the requested nodes of its engines over their
+summed CPU time. Build medians, arm levels, the intervals and the cycle
+deviations follow from those rates exactly as in an ordinary read. The arms'
+pooled medians are over the engines' cycles, not over single searches, and
+there is no per-round ratio, since nothing is paired in time.
+
+For every engine in every cycle, `engines` in `result.json` and in `--json`
+holds `cpu_ns`, `wall_ns`, `cpu_rate_nps`, `span_wall_rate_nps` and
+`cpu_over_wall`. The wall time covers the same span as the CPU time, the gaps
+between searches included, so `span_wall_rate_nps` is not the rate an ordinary
+read reports; each search's own time is in `searches.jsonl`. The summary prints
+each arm's median and lowest CPU time over wall time: an engine well below the
+others was kept off its core.
+
 ## Thread scaling
 
 `--scale-threads 1,2,4,8 --threads-option Threads` runs a scaling sweep. The

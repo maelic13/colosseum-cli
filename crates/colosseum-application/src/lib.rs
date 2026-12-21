@@ -27,13 +27,13 @@ pub use commit::{CommitUnit, CommitUnitDependencies};
 pub use inspect::InspectEngine;
 pub use model::*;
 pub use nps::{
-    CompareNps, MeasureNps, NPS_SCHEDULE_VERSION, NodeReport, NpsArmCycle, NpsArmDivergence,
-    NpsArmSummary, NpsBuildCycle, NpsBuildSummary, NpsContrast, NpsCycleRow, NpsDivergence,
-    NpsError, NpsEstimate, NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport,
-    NpsHashPolicy, NpsInterval, NpsMeasuredSample, NpsNodeCounts, NpsProgress, NpsReport,
-    NpsRequest, NpsRunOutcome, NpsScalingInput, NpsScalingPoint, NpsScalingReport,
-    NpsScheduleEntry, NpsStatePolicy, RunNps, nps_pass_schedule, scaling_hash_mb, summarize_nps,
-    summarize_nps_scaling,
+    CompareNps, MeasureNps, NPS_LOADED_SCHEDULE_VERSION, NPS_SCHEDULE_VERSION, NodeReport,
+    NpsArmCycle, NpsArmDivergence, NpsArmSummary, NpsBuildCycle, NpsBuildSummary, NpsContrast,
+    NpsCycleRow, NpsDivergence, NpsEngineCycle, NpsEngineFigures, NpsError, NpsEstimate,
+    NpsExperimentDesign, NpsExperimentParticipant, NpsExperimentReport, NpsHashPolicy, NpsInterval,
+    NpsLoad, NpsMeasuredSample, NpsNodeCounts, NpsProgress, NpsReport, NpsRequest, NpsRunOutcome,
+    NpsScalingInput, NpsScalingPoint, NpsScalingReport, NpsScheduleEntry, NpsStatePolicy, RunNps,
+    nps_pass_schedule, scaling_hash_mb, summarize_nps, summarize_nps_scaling,
 };
 pub use pair_commit::{CompletePair, PairCommitError, PairCommitQueue};
 pub use ports::*;

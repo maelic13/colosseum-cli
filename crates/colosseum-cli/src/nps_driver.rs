@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use colosseum_application::{
-    ApplicationError, CpuAllocation, LogicalCpuId, NpsExperimentDesign, NpsExperimentParticipant,
-    NpsExperimentReport, NpsMeasuredSample, NpsProgress, PortFuture, RunNps, nps_pass_schedule,
-    summarize_nps,
+    ApplicationError, CpuAllocation, LogicalCpuId, NpsEngineCycle, NpsExperimentDesign,
+    NpsExperimentParticipant, NpsExperimentReport, NpsMeasuredSample, NpsProgress, PortFuture,
+    RunNps, nps_pass_schedule, summarize_nps,
 };
 use colosseum_engine::host_load::{
     EngineRegistry, LoadFigures, LoadGroup, LoadShare, RegisteredProcess,
@@ -87,6 +87,17 @@ pub(crate) struct NpsCycleRecord {
     pub(crate) ended_unix_ms: u64,
     pub(crate) searches: u64,
     pub(crate) host_load: NpsCycleLoad,
+    /// The engines of a loaded read's cycle, with their CPU and wall time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) engines: Vec<NpsEngineCycle>,
+}
+
+/// The engines of every complete cycle of a loaded read.
+fn cycle_engines(cycles: &[NpsCycleRecord]) -> Vec<NpsEngineCycle> {
+    cycles
+        .iter()
+        .flat_map(|cycle| cycle.engines.iter().cloned())
+        .collect()
 }
 
 /// One invocation of the read.
@@ -389,7 +400,9 @@ impl NpsProgress for DurableProgress {
         &self,
         warmup: bool,
         cycle: u32,
+        engines: &[NpsEngineCycle],
     ) -> PortFuture<'_, Result<(), ApplicationError>> {
+        let engines = engines.to_vec();
         Box::pin(async move {
             if warmup {
                 return Ok(());
@@ -426,18 +439,22 @@ impl NpsProgress for DurableProgress {
                 ended_unix_ms: unix_ms(),
                 searches: pending.len() as u64,
                 host_load,
+                engines,
             };
             let counted = {
                 let mut counted = self.counted.lock().map_err(|_| lock_poisoned())?;
                 counted.extend(pending);
                 counted.clone()
             };
-            let completed = {
+            let (completed, engines) = {
                 let mut checkpoint = self.checkpoint.lock().map_err(|_| lock_poisoned())?;
                 checkpoint.cycles.push(record.clone());
                 checkpoint.journal_lines = self.journal.lock().map_err(|_| lock_poisoned())?.1;
                 self.write_checkpoint(&checkpoint)?;
-                checkpoint.cycles.len() as u64
+                (
+                    checkpoint.cycles.len() as u64,
+                    cycle_engines(&checkpoint.cycles),
+                )
             };
             if let Some(recorder) = self.recorder.lock().map_err(|_| lock_poisoned())?.as_mut() {
                 recorder
@@ -448,7 +465,9 @@ impl NpsProgress for DurableProgress {
                     .map_err(|error| infrastructure("update nps run record", error))?;
             }
             // One bootstrap resample, as this line prints no interval.
-            if let Ok(report) = summarize_nps(&self.design, &self.participants, &counted, 1) {
+            if let Ok(report) =
+                summarize_nps(&self.design, &self.participants, &counted, &engines, 1)
+            {
                 let line = self.cycle_line(&record, &report);
                 if self.machine {
                     eprintln!("{line}");
@@ -748,6 +767,12 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
                 register(registry, process, cpus);
             }
         }));
+    // The host is measured by now, and the engines are not started yet.
+    if let Some(load) = &read.design.loaded
+        && !to_run.is_empty()
+    {
+        crate::composition::nps::leave_measured_cores(load);
+    }
     let checkpoint = Mutex::new(checkpoint);
     let progress = DurableProgress {
         directory: Arc::clone(&directory),
@@ -837,6 +862,7 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
         &read.design,
         &read.participants,
         &counted,
+        &cycle_engines(&checkpoint.cycles),
         read.bootstrap_samples,
     ) {
         Ok(report) => report,
@@ -960,7 +986,8 @@ pub(crate) fn read_status(root: &Path) -> Result<NpsReadOutput, String> {
         .as_u64()
         .and_then(|value| u32::try_from(value).ok())
         .unwrap_or(checkpoint.cycles.len() as u32);
-    let report = summarize_nps(&design, &participants, &counted, bootstrap)
+    let engines = cycle_engines(&checkpoint.cycles);
+    let report = summarize_nps(&design, &participants, &counted, &engines, bootstrap)
         .map_err(|error| error.to_string())?;
     Ok(NpsReadOutput {
         run_directory: root.to_path_buf(),

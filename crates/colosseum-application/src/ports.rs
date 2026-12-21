@@ -32,6 +32,11 @@ pub trait EngineSession: Send {
         deadline_ms: u64,
     ) -> PortFuture<'_, Result<SearchObservation, ApplicationError>>;
     fn shutdown(&mut self) -> PortFuture<'_, Result<(), ApplicationError>>;
+    /// CPU time the engine's process has used so far; `None` where it cannot be
+    /// read finely enough to time a search.
+    fn cpu_time_ns(&mut self) -> Option<u64> {
+        None
+    }
 }
 
 pub trait EngineSessionFactory: Send + Sync {

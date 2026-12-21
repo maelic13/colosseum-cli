@@ -481,6 +481,230 @@ fn cold_init_and_session_states_send_their_commands_in_order() {
     }
 }
 
+/// Where an engine's CPU time cannot be read, a loaded read is refused before
+/// anything runs.
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[test]
+fn a_loaded_read_is_refused_without_a_cpu_clock() {
+    let output = cli()
+        .arg("nps")
+        .arg(fixture())
+        .args(["--nodes", "1", "--self-pair", "--state", "session"])
+        .args(["--loaded", "2", "--cores", "0,1"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("x86-64 Windows"), "{stderr}");
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod loaded {
+    use serde_json::json;
+
+    use super::*;
+
+    /// One logical CPU of each of the host's first two physical cores.
+    fn two_cores() -> [u32; 2] {
+        let topology = colosseum_engine::detect_cpu_topology().unwrap();
+        let cores = topology.cores().unwrap();
+        [
+            cores[0].logical_cpus[0].number,
+            cores[1].logical_cpus[0].number,
+        ]
+    }
+
+    /// Two engines that spin for 5 ms a search, one an arm, with
+    /// two of three positions counted.
+    fn loaded_read(directory: &Path, builds: &[PathBuf], positions: &Path) -> Command {
+        let [first, second] = two_cores();
+        let mut command = cli();
+        command
+            .arg("--json")
+            .arg("nps")
+            .arg(&builds[0])
+            .arg("--against")
+            .arg(&builds[2])
+            .args(["--nodes", "1000", "--warmup", "0", "--state", "session"])
+            .args(["--bootstrap-samples", "10", "--cycles", "2"])
+            .args(["--engine-arg=--legal-sequence", "--engine-arg=--busy-ms=5"])
+            .args(["--loaded", "2", "--count-positions", "2"])
+            .arg("--cores")
+            .arg(format!("{first},{second}"))
+            .arg("--positions-file")
+            .arg(positions)
+            .arg("--dir")
+            .arg(directory);
+        command
+    }
+
+    /// A stopped cycle is run again whole, and every figure can be computed
+    /// from the engines' CPU and wall times in the checkpoint.
+    #[test]
+    fn a_stopped_loaded_read_resumes_and_its_figures_follow_from_its_times() {
+        let root = tempfile::tempdir().unwrap();
+        let builds = builds(root.path());
+        let positions = positions_file(root.path(), 3);
+        let directory = root.path().join("read");
+        let stopped = loaded_read(&directory, &builds, &positions)
+            .args(["--__stop-after-units", "1"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            stopped.status.code(),
+            Some(6),
+            "{}",
+            String::from_utf8_lossy(&stopped.stderr)
+        );
+        let stopped: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+        assert_eq!(stopped["report"]["cycles"], 0);
+        assert!(stopped["report"].get("engines").is_none());
+
+        let read = json(
+            &loaded_read(&directory, &builds, &positions)
+                .output()
+                .unwrap(),
+        );
+        let report = &read["report"];
+        assert_eq!(report["cycles"], 2);
+        assert_eq!(read["abandoned_searches"], stopped["abandoned_searches"]);
+        assert_eq!(report["samples"].as_array().unwrap().len(), 2 * 2 * 2);
+
+        // The arms exchange the two cores.
+        let [first, second] = two_cores();
+        let seats = report["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|engine| json!([engine["cycle"], engine["arm"], engine["cpus"][0]["number"]]))
+            .collect::<Value>();
+        assert_eq!(
+            seats,
+            json!([
+                [0, "A", first],
+                [0, "B", second],
+                [1, "B", first],
+                [1, "A", second]
+            ])
+        );
+
+        let checkpoint: Value =
+            serde_json::from_slice(&std::fs::read(directory.join("checkpoint.json")).unwrap())
+                .unwrap();
+        let mut rates = BTreeMap::<String, Vec<f64>>::new();
+        let mut shown = report["engines"].as_array().unwrap().iter();
+        for cycle in checkpoint["payload"]["cycles"].as_array().unwrap() {
+            assert_eq!(cycle["session"], 2);
+            for engine in cycle["engines"].as_array().unwrap() {
+                let number = |field: &str| engine[field].as_f64().unwrap();
+                let (cpu, wall) = (number("cpu_ns"), number("wall_ns"));
+                assert_eq!((number("searches"), number("nodes")), (2.0, 2_000.0));
+                // How much of the wall time it ran depends on the host's load.
+                assert!(cpu > 1e5 && cpu <= wall * 1.001, "{engine}");
+                let figures = shown.next().unwrap();
+                let close = |field: &str, expected: f64| {
+                    let found = figures[field].as_f64().unwrap();
+                    assert!((found / expected - 1.0).abs() < 1e-9, "{field}: {figures}");
+                };
+                close("cpu_rate_nps", 2e12 / cpu);
+                close("span_wall_rate_nps", 2e12 / wall);
+                close("cpu_over_wall", cpu / wall);
+                let arm = engine["arm"].as_str().unwrap().to_owned();
+                rates.entry(arm).or_default().push(2e12 / cpu);
+            }
+        }
+        for (arm, name) in report["arms"].as_array().unwrap().iter().zip(["A", "B"]) {
+            let level = rates[name].iter().sum::<f64>() / 2.0;
+            let found = arm["level_nps"].as_f64().unwrap();
+            assert!((found / level - 1.0).abs() < 1e-9, "{name}");
+        }
+
+        let status = json(
+            &cli()
+                .args(["--json", "status"])
+                .arg(&directory)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(status["nps"]["report"]["engines"], report["engines"]);
+        assert_eq!(status["nps"]["report"]["arms"], report["arms"]);
+    }
+
+    #[test]
+    fn a_loaded_read_that_cannot_be_timed_or_placed_is_refused() {
+        let [first, second] = two_cores();
+        let both = format!("{first},{second}");
+        let one = first.to_string();
+        for (arguments, reason) in [
+            (
+                vec!["--state", "session", "--cores", &one],
+                "2 physical cores",
+            ),
+            (vec!["--state", "warm", "--cores", &both], "--state session"),
+            (
+                vec![
+                    "--state",
+                    "session",
+                    "--cores",
+                    &both,
+                    "--option",
+                    "Threads=2",
+                ],
+                "more than one thread",
+            ),
+            (
+                vec![
+                    "--state",
+                    "session",
+                    "--cores",
+                    &both,
+                    "--count-positions",
+                    "2",
+                ],
+                "at most all 1 positions",
+            ),
+        ] {
+            let output = cli()
+                .arg("nps")
+                .arg(fixture())
+                .args(["--nodes", "1", "--self-pair", "--loaded", "2", "--dry-run"])
+                .args(&arguments)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(reason), "{arguments:?}: {stderr}");
+        }
+    }
+
+    /// The engine writes its process identifier first thing, so while the
+    /// caller's step runs, there is no file yet.
+    #[test]
+    fn an_engine_has_not_run_when_it_is_pinned() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("pid");
+        let mut options = colosseum_uci::SpawnOptions::new(fixture());
+        options.args = vec![format!("--pid-file={}", file.display())];
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let engine = colosseum_uci::EngineProcess::spawn_with(options, |_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                assert!(!file.exists());
+                Ok(())
+            })
+            .await;
+            let mut engine = engine.ok().unwrap();
+            let deadline = std::time::Duration::from_secs(10);
+            engine.handshake(deadline).await.unwrap();
+            assert!(file.exists());
+            let _ = engine.quit(deadline).await;
+        });
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
