@@ -95,7 +95,7 @@ fn open_session(
             working_dir: launch.working_directory,
             env: launch.environment,
         };
-        let process = EngineProcess::spawn_with(options, |process_id| {
+        let process = EngineProcess::spawn_with(options, &launch.allocated_cpus, |process_id| {
             apply_affinity.map_or(Ok(()), |apply| apply(process_id, &launch.allocated_cpus))
         })
         .await

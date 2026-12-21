@@ -194,6 +194,10 @@ The OS adapter has an explicit capability contract:
 | Linux | `sched_setaffinity` for every current process thread, followed by per-thread read-back verification | Newly observed threads are rescanned until the process thread set is stable |
 | macOS | Unavailable | Public affinity tags are scheduler hints, not verifiable logical-CPU pinning |
 
+`nps` pins an engine before it runs its first instruction: on Windows while the
+process is suspended, on Linux by a mask it inherits as it starts. A game's
+engine is pinned right after its start, before the UCI handshake.
+
 Any requested hard placement that cannot be applied or verified is a run
 error. It is never silently changed to advisory placement or normal scheduling.
 The explicit `off` mode is different: it is a successful, recorded no-op and

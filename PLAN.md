@@ -595,8 +595,7 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 30 | — |
-| 31 | 30 |
+| 31 | — |
 | 32 | — |
 | 33 | 31 |
 | 34 | a Mac |
@@ -824,7 +823,8 @@ What a platform cannot do is refused with the reason, in the command and in
 `capabilities`. A figure from WSL shows that code works, never how accurate
 it is, because Windows decides which real core a WSL process runs on.
 
-- **30 Pin an engine before its first instruction on Linux — `I2`.** `nps`
+- **30 Pin an engine before its first instruction on Linux — `I2`, DONE
+  2026-12-21.** `nps`
   pins an engine while it is still suspended on Windows. On Linux the engine
   already runs when its mask is set, so its first instructions run on the
   CLI's CPUs, and an engine that sizes itself by its CPU mask reads the wrong
@@ -833,6 +833,15 @@ it is, because Windows decides which real core a WSL process runs on.
   **Exit:** in WSL an engine's own first reading of its mask is the requested
   one while the later step has done nothing, and the test fails without the
   early mask.
+
+  **Done.** `EngineProcess::spawn_with` takes the engine's CPUs, and on Linux
+  `sched_setaffinity` runs in the child beside the parent-death signal, from a
+  mask built before the fork. A mask the kernel refuses is left to the adapter,
+  whose own request then fails with the reason. All `nps` reads with `--cores`
+  and the scaling sweep use it; a game's engine starts as before. Tests, in
+  WSL: a shell that prints its own mask first shows the requested CPU, and a
+  refused mask is reported by the later step (`process.rs`). Each fails with
+  its behaviour broken.
 - **31 CPU time of an engine on Linux — `I2`.** `held_ns`, `kernel_ns` and
   `page_faults` of a search, and with them `nps --loaded`, exist on Windows
   x64 only. Linux gives the CPU time by the process's CPU clock, which

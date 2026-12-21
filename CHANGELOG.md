@@ -42,8 +42,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
 
 ### Changed
-- **An `nps` engine with `--cores` is pinned before it starts** on Windows,
-  where it ran its first instructions on any CPU before.
+- **An `nps` engine with `--cores` is pinned before it starts** on Windows
+  and Linux, where it ran its first instructions on any CPU before.
 
 ### Fixed
 - **A run's `--json` output and its record hold the same host load.** The

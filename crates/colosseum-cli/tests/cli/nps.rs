@@ -690,7 +690,8 @@ mod loaded {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let engine = colosseum_uci::EngineProcess::spawn_with(options, |_| {
+            let cpus = colosseum_application::CpuAllocation::Unrestricted;
+            let engine = colosseum_uci::EngineProcess::spawn_with(options, &cpus, |_| {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 assert!(!file.exists());
                 Ok(())
