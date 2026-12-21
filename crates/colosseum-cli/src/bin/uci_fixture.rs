@@ -383,6 +383,9 @@ fn write_scripted_bestmove(
         {
             std::thread::sleep(Duration::from_millis(1));
         }
+        // The early answer is in the pipe. A busy harness still needs a moment
+        // to read it before this answer makes it send the next command.
+        std::thread::sleep(Duration::from_millis(50));
     }
     let nodes = arguments.reported_nodes.unwrap_or(1);
     writeln!(output, "info depth 1 nodes {nodes} score cp 0")?;

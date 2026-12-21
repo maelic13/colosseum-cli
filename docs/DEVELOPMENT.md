@@ -249,8 +249,8 @@ directly.
    protection requires one check from each, which gathers the rest:
    - `CI complete` (`ci.yml`): the boards and the comments, formatting,
      clippy with `-D warnings`, the generated command reference, and the
-     hermetic workspace tests on Windows, Linux and macOS, with an optimized
-     run on Linux;
+     hermetic workspace tests on Windows, Linux and macOS, each on x64 and
+     Arm64, with an optimized run on Linux;
    - `Verify the complete matrix` (`release.yml`): every release archive
      built, packaged and smoked, exactly as a tag would build it.
 
@@ -305,9 +305,8 @@ x64 and Arm64, each natively on a runner of its own architecture, stages only
 the executable, license, README, changelog and `docs/cli/`, then checks
 packaged documentation links and runs version/help/self-test/deterministic JSON
 smoke and a two-game `match` (the executable's hidden stub as both engines)
-against each unpacked archive. Linux Arm64 and macOS x64 have release archives
-but no CI test cells, as Windows Arm64 has none: declaring them supported is
-a recurring procedure in `PLAN.md` §S8.
+against each unpacked archive. CI runs the tests on the same six platforms;
+declaring one supported is a recurring procedure in `PLAN.md` §S8.
 
 1. **The release commit, by pull request.** On a branch from `master` (it may
    carry the changes being released), `crates/colosseum-cli/Cargo.toml` reads

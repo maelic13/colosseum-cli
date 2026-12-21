@@ -110,6 +110,10 @@ jobs:
           - { name: Linux, os: ubuntu-latest, profile: dev }
           - { name: Windows, os: windows-latest, profile: dev }
           - { name: macOS, os: macos-latest, profile: dev }
+          - { name: Linux Arm64, os: ubuntu-24.04-arm, profile: dev }
+          - { name: Windows Arm64, os: windows-11-arm, profile: dev }
+          # Real Intel hardware, unlike Rosetta on an Apple Silicon Mac.
+          - { name: macOS Intel, os: macos-15-intel, profile: dev }
           # Once, on the fastest runner: an optimized Windows build of the
           # tests takes four minutes and the archives cover each platform.
           - { name: Optimized, os: ubuntu-latest, profile: ci-release }
