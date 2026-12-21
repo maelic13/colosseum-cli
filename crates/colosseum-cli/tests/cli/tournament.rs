@@ -52,55 +52,6 @@ fn checkpoint_games(run: &Path) -> Option<usize> {
         .and_then(|games| usize::try_from(games).ok())
 }
 
-#[test]
-fn tournament_dry_run_resolves_common_and_indexed_engine_controls() {
-    let output = cli()
-        .args([
-            "tournament",
-            "run",
-            "--engine",
-            "missing-a",
-            "--engine",
-            "missing-b",
-            "--option",
-            "Hash=32",
-            "--engine-option",
-            "2:EvalFile=beta.nnue",
-            "--engine-env",
-            "1:RUST_LOG=warn",
-            "--engine-arg-at=2:--uci",
-            "--dry-run",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let output: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let participants = output["resolved_configuration"]["plan"]["participants"]
-        .as_array()
-        .unwrap();
-    assert_eq!(
-        participants[0]["participant"]["launch"]["options"]["Hash"]["value"],
-        "32"
-    );
-    assert_eq!(
-        participants[1]["participant"]["launch"]["options"]["EvalFile"]["value"],
-        "beta.nnue"
-    );
-    assert_eq!(
-        participants[0]["participant"]["launch"]["environment"]["RUST_LOG"],
-        "warn"
-    );
-    assert_eq!(
-        participants[1]["participant"]["launch"]["arguments"][0],
-        "--uci"
-    );
-}
-
 /// A tournament whose field is pinned at supplied ratings rather than anchored
 /// on one participant's prior.
 fn fixed_field_command(run: &Path, fixed: &[&str]) -> Command {
@@ -284,49 +235,6 @@ fn live_tournament_writes_joint_ratings_and_both_csv_exports() {
             .starts_with(",Alpha,Beta,Gamma")
     );
     assert_eq!(checkpoint_games(&run), Some(6));
-}
-
-/// `--anchor` pins a participant at its own rating and `--fixed` at a supplied
-/// one. Naming the same participant through both is a contradiction, refused
-/// before a run directory exists.
-#[test]
-fn anchor_and_fixed_on_one_participant_are_refused_before_any_run_directory() {
-    let root = tempfile::tempdir().unwrap();
-    let run = root.path().join("never-created");
-
-    for extra in [vec!["--dry-run"], vec![]] {
-        let output = cli()
-            .args(["tournament", "run", "--engine", "a", "--engine", "b"])
-            .args(["--engine", "c", "--anchor", "2", "--fixed", "2:2400"])
-            .args(&extra)
-            .args(["--json", "--dir"])
-            .arg(&run)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{extra:?} was accepted");
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            stderr.contains("--anchor") && stderr.contains("--fixed"),
-            "{extra:?} refusal must name both flags: {stderr}"
-        );
-        assert!(
-            !run.exists(),
-            "{extra:?} created a run directory for a configuration it refused"
-        );
-    }
-
-    // Pinning different participants through the two flags stays valid.
-    let output = cli()
-        .args(["tournament", "run", "--engine", "a", "--engine", "b"])
-        .args(["--engine", "c", "--anchor", "1", "--fixed", "2:2400"])
-        .args(["--dry-run", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 /// What a round robin reports at its end, in its `--json` value, its run

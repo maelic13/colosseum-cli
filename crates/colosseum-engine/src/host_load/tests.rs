@@ -463,17 +463,19 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
 
     // macOS cannot pin the spinner, so there the whole host must show one CPU's
     // worth of busy time.
-    let mut spinner = spin(2_500);
-    std::thread::sleep(Duration::from_millis(400));
+    let mut spinner = spin(20_000);
+    std::thread::sleep(Duration::from_millis(300));
     let mut source = OsCounters::new().unwrap();
     let reading = measure_window(
         &mut source,
         &cpus,
         &[],
-        Duration::from_secs(1),
-        SAMPLE_INTERVAL,
+        Duration::from_millis(600),
+        Duration::from_millis(200),
     )
     .unwrap();
+    spinner.kill().unwrap();
+    spinner.wait().unwrap();
     let busy = |number: u32| {
         reading
             .cpus
@@ -494,10 +496,9 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
             busy(target.number)
         );
     }
-    spinner.wait().unwrap();
 
     // Two samplers watch the same CPUs and only one counts the spinner as the
-    // run. Other load reads alike in both, so they differ by the spinner's 1.3
+    // run. Other load reads alike in both, so they differ by the spinner's 0.8
     // CPU-seconds.
     let group = if cfg!(target_os = "macos") {
         cpus.clone()
@@ -519,7 +520,7 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
     let (told, untold) = (sampler(), sampler());
     told.begin_game(0);
     untold.begin_game(0);
-    let mut spinner = spin(1_300);
+    let mut spinner = spin(800);
     let allocation = if cfg!(target_os = "macos") {
         colosseum_application::CpuAllocation::Unrestricted
     } else {
@@ -534,22 +535,22 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
     .unwrap();
     told.registry().register(registered);
     spinner.wait().unwrap();
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(300));
     told.end_game(0);
     untold.end_game(0);
     // CPU-seconds outside the run, over the sampler's intervals.
     let outside = |monitor: &HostLoadMonitor| {
         let (figures, unreadable, error) = monitor.figures();
         assert_eq!(unreadable, 0, "{error:?}");
-        assert!(figures[0].intervals >= 5, "{figures:?}");
+        assert!(figures[0].intervals >= 3, "{figures:?}");
         figures[0].weighted_share_seconds * group.len() as f64
     };
     let (told, untold) = (outside(&told), outside(&untold));
     let spinner_seconds = untold - told;
     assert!(
-        (0.6..=2.2).contains(&spinner_seconds),
+        (0.35..=1.4).contains(&spinner_seconds),
         "registering the spinner removed {spinner_seconds:.3} CPU-seconds from outside the run \
-         (told {told:.3}, untold {untold:.3}); it spun for 1.3"
+         (told {told:.3}, untold {untold:.3}); it spun for 0.8"
     );
 }
 

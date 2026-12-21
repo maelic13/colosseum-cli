@@ -31,7 +31,7 @@ fn copy_to_temp(src: &Path) -> (tempfile::TempDir, PathBuf) {
 }
 
 #[tokio::test]
-async fn stockfish_full_cycle() {
+async fn an_engine_completes_a_full_session() {
     let src = smoke_engine_path();
     let (_guard, exe) = copy_to_temp(&src);
 

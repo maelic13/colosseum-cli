@@ -15,6 +15,7 @@ categories = ["command-line-utilities", "games"]
 [[bin]]
 name = "colosseum-cli"
 path = "src/main.rs"
+test = false
 
 [[bin]]
 name = "colosseum-uci-fixture"

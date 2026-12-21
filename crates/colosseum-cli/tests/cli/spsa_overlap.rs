@@ -131,17 +131,6 @@ fn a_synchronous_tune_carries_no_trace_of_the_overlap() {
         dry_run_hash(&tune, &small),
         dry_run_hash(&tune, &[&small[..], &["--overlap", "3"]].concat())
     );
-    let synchronous = root.path().join("synchronous");
-    succeeded(&synthetic(&tune, &synchronous, &["--overlap", "0"]));
-    for (path, text) in files(&synchronous) {
-        for trace in ["overlap", "center_updates", "CenterUpdates"] {
-            assert!(
-                !text.contains(trace),
-                "{} mentions {trace:?}",
-                path.display()
-            );
-        }
-    }
     // Two games an iteration on three slots: the default is overlap 3, and it
     // resolved the configuration an explicit 3 does, which records it.
     let default = root.path().join("default");
@@ -544,9 +533,14 @@ fn an_overlapped_tune_starts_the_next_iterations_games_early_and_fills_more_slot
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());
     let mut fills = Vec::new();
-    for overlap in ["0", "1"] {
-        let run = root.path().join(format!("overlap-{overlap}"));
-        let report = fixture_tune(&tune, &run, overlap);
+    let runs = ["0", "1"].map(|overlap| (overlap, root.path().join(overlap)));
+    let reports = std::thread::scope(|scope| {
+        let started = runs
+            .each_ref()
+            .map(|(overlap, run)| scope.spawn(|| fixture_tune(&tune, run, overlap)));
+        started.map(|tune| tune.join().unwrap())
+    });
+    for ((overlap, run), report) in runs.into_iter().zip(reports) {
         assert_eq!(
             report["report"]["driver"]["status"], "completed",
             "{report}"

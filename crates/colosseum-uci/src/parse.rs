@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn rejects_non_option_lines() {
-        assert!(parse_option_line("id name Stockfish").is_none());
+        assert!(parse_option_line("id name Alpha").is_none());
         assert!(parse_option_line("option name Foo").is_none()); // no type
     }
 

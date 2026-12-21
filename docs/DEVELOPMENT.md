@@ -187,7 +187,8 @@ colosseum-cli/
 ├─ tools/xtask/           the build/package/release-check entry point the workflow calls
 ├─ tools/docs/            parser-derived CLI command-reference generator
 ├─ packaging/cli/         README.md, the front page of every archive
-├─ tests/fixtures/        vendored statistics fixtures and their generator
+├─ tests/fixtures/        recorded tunes and an annotated PGN that tests read
+├─ docs/fixtures/         recorded evidence: other runners' statistics, acceptance manifests
 ├─ docs/cli/              CLI user guide (shipped in every archive)
 ├─ docs/architecture/     architecture, ADRs, phase records and acceptance evidence
 ├─ docs/                  this guide and the logo

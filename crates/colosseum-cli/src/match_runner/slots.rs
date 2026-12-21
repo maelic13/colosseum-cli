@@ -169,8 +169,7 @@ pub(super) fn unix_us() -> u64 {
 #[serde(rename_all = "kebab-case")]
 pub enum EngineProcesses {
     /// Each slot keeps its two engine processes from game to game, restarting
-    /// one after a fault or when its launch or option names change, as a
-    /// runner that keeps engines for a whole tournament does. An engine's
+    /// one after a fault or when its launch or option names change. An engine's
     /// one-time work is paid once per run, not inside a game's search.
     #[default]
     PerSlot,

@@ -26,6 +26,12 @@ strip = true
 [profile.dev.package.sha2]
 opt-level = 3
 
+[profile.dev.package.colosseum-core]
+opt-level = 2
+
+[profile.dev]
+debug = "line-tables-only"
+
 # ── Optimized test profile ────────────────────────────────────────────────────
 # The release test leg exists to run the suite with optimizations on, assertions
 # off and overflow checks off. Whole-program LTO and one codegen unit per crate

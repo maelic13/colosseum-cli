@@ -30,5 +30,5 @@ tempfile = "3.27.0"
 
 [[test]]
 name = "uci_smoke"
-path = "tests/stockfish.rs"
+path = "tests/real_engine.rs"
 required-features = ["real-engine-smoke"]

@@ -17,4 +17,3 @@ uuid = { version = "1.23.2", features = ["serde"] }
 [dev-dependencies]
 # Exact float parsing, as the CLI reads its run directories.
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
-toml = "1.1.2"

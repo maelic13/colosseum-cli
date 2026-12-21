@@ -4,8 +4,7 @@ GUIDE_GUI.md from PLAN_GUI.md.
 
 A plan's step heads are the only place a step's title, class and status are
 written; the board in its guide is generated from them, so the two cannot
-disagree. The design and the board's format are Rarog's
-`tools/diag/guide_board.py`, adapted to this repository.
+disagree.
 
 What a plan must look like (the grammar this reads):
 

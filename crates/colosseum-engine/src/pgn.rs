@@ -332,8 +332,8 @@ mod tests {
             site: "Local".into(),
             date: "2026.06.08".into(),
             round: 1,
-            white: "Stockfish".into(),
-            black: "Basilisk".into(),
+            white: "Alpha".into(),
+            black: "Beta".into(),
             result: GameResult::WhiteWin,
             time_controls: ["0.1/move".into(), "0.1/move".into()],
             termination: Some(Termination::Checkmate),
@@ -347,7 +347,7 @@ mod tests {
             forfeited_search: None,
         };
         let pgn = build_pgn(&tags, &["e4".into(), "e5".into(), "Qh5".into()], &[]);
-        assert!(pgn.contains("[White \"Stockfish\"]"));
+        assert!(pgn.contains("[White \"Alpha\"]"));
         assert!(pgn.contains("[Result \"1-0\"]"));
         assert!(pgn.contains("[Termination \"normal\"]"));
         assert!(pgn.contains("[OpeningPlyCount \"2\"]"));

@@ -37,28 +37,20 @@ fn share(value: &Value) -> f64 {
     share
 }
 
-/// A match of fixture engines that burn CPU on every search, long enough
-/// for several 500 ms intervals per game.
+/// A match of fixture engines that burn CPU on every search, so that each
+/// game lasts more than two 500 ms sampling intervals.
 fn busy_match(directory: &Path, extra: &[&str]) -> Output {
     let fixture = fixture().to_string_lossy().into_owned();
     crate::cli_command()
         .args(["--json", "match", &fixture, &fixture, "--games", "4"])
         .args([
             "--a-engine-arg=--legal-sequence",
-            "--a-engine-arg=--busy-ms=250",
-        ])
-        .args([
+            "--a-engine-arg=--busy-ms=210",
             "--b-engine-arg=--legal-sequence",
-            "--b-engine-arg=--busy-ms=250",
+            "--b-engine-arg=--busy-ms=210",
         ])
-        .args([
-            "--max-moves",
-            "8",
-            "--concurrency",
-            "2",
-            "--placement",
-            "off",
-        ])
+        .args(["--max-moves", "8", "--concurrency", "2"])
+        .args(["--placement", "off"])
         .arg("--dir")
         .arg(directory)
         .args(extra)
@@ -66,27 +58,51 @@ fn busy_match(directory: &Path, extra: &[&str]) -> Output {
         .unwrap()
 }
 
+/// One run, stopped after two games and resumed: the start reading, each
+/// game's figure and each group's, over the whole run and in every output.
 #[test]
-fn a_run_keeps_its_start_reading_and_each_games_and_each_groups_figures() {
+fn a_resumed_run_keeps_its_readings_and_the_figures_of_all_its_games() {
     let root = tempfile::tempdir().unwrap();
     let run = root.path().join("run");
-    let output = json(&busy_match(&run, &["--idle-window", "0.5"]));
-    let host_load = &output["host_load"];
-    assert_eq!(host_load["interval_ms"], 500);
+    let first = busy_match(&run, &["--idle-window", "0.5", "--__stop-after-units", "2"]);
+    assert_eq!(
+        first.status.code(),
+        Some(6),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
+    let before = &record["host_load"];
+    assert_eq!(before["interval_ms"], 500);
 
     // The start: every covered CPU's busy share over the window.
-    let starts = host_load["starts"].as_array().unwrap();
-    assert_eq!(starts.len(), 1);
-    assert_eq!(starts[0]["window_secs"], 0.5);
-    let cpus = starts[0]["cpus"].as_array().unwrap();
+    assert_eq!(before["starts"].as_array().unwrap().len(), 1);
+    assert_eq!(before["starts"][0]["window_secs"], 0.5);
+    let cpus = before["starts"][0]["cpus"].as_array().unwrap();
     assert!(!cpus.is_empty());
     for cpu in cpus {
         share(&cpu["mean"]);
         share(&cpu["max"]);
     }
+    let intervals = before["groups"][0]["intervals"].as_u64().unwrap();
+    assert!(intervals > 0, "{before}");
 
-    // Engines not confined: one group of every CPU and both slots, with
-    // figures over the intervals in which a game held a slot.
+    // The resume skips its reading; the record still says it started.
+    let output = json(&busy_match(&run, &[]));
+    let host_load = &output["host_load"];
+    assert_eq!(host_load["starts"][0], before["starts"][0]);
+    assert_eq!(host_load["starts"][1]["window_secs"], 0.0);
+    assert!(
+        host_load["starts"][1]["cpus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|cpu| cpu["mean"].is_null())
+    );
+
+    // Engines not confined: one group of every CPU and both slots, its
+    // figures over the intervals of all four games.
     let groups = host_load["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1, "{host_load}");
     assert_eq!(groups[0]["slots"], serde_json::json!([0, 1]));
@@ -94,7 +110,10 @@ fn a_run_keeps_its_start_reading_and_each_games_and_each_groups_figures() {
         groups[0]["covered_cpus"].as_array().unwrap().len(),
         cpus.len()
     );
-    assert!(groups[0]["intervals"].as_u64().unwrap() > 0, "{host_load}");
+    assert!(
+        groups[0]["intervals"].as_u64().unwrap() > intervals,
+        "{host_load}"
+    );
     let (mean, p95, max) = (
         share(&groups[0]["mean"]),
         share(&groups[0]["p95"]),
@@ -102,7 +121,7 @@ fn a_run_keeps_its_start_reading_and_each_games_and_each_groups_figures() {
     );
     assert!(mean <= max && p95 <= max, "{host_load}");
 
-    // Each game longer than an interval carries its slot's highest one.
+    // Each game longer than two intervals carries its slot's highest one.
     let journal = std::fs::read_to_string(run.join("games.jsonl")).unwrap();
     let mut measured = 0;
     for line in journal.lines() {
@@ -115,70 +134,24 @@ fn a_run_keeps_its_start_reading_and_each_games_and_each_groups_figures() {
             measured += 1;
         }
     }
-    assert!(
-        measured > 0,
-        "no game lasted more than an interval: {journal}"
-    );
+    assert!(measured > 0, "no game lasted two intervals: {journal}");
 
     // The run record keeps what the run printed, and `status` says it.
-    let status = json(
-        &crate::cli_command()
-            .args(["--json", "status"])
+    let status = |format: &[&str]| {
+        let output = crate::cli_command()
+            .args(format)
+            .arg("status")
             .arg(&run)
             .output()
-            .unwrap(),
-    );
-    assert_eq!(status["record"]["host_load"], *host_load);
-    let text = crate::cli_command()
-        .arg("status")
-        .arg(&run)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(text.stdout).unwrap();
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let stored: Value = serde_json::from_str(&status(&["--json"])).unwrap();
+    assert_eq!(stored["record"]["host_load"], *host_load);
+    let text = status(&[]);
     assert!(text.contains("host load outside the run"), "{text}");
     assert!(text.contains("host load before the first game"), "{text}");
-}
-
-#[test]
-fn a_resumed_run_reads_its_host_again_and_keeps_the_figures_of_the_whole_run() {
-    let root = tempfile::tempdir().unwrap();
-    let run = root.path().join("run");
-    let first = busy_match(&run, &["--idle-window", "0.5", "--__stop-after-units", "2"]);
-    assert_eq!(
-        first.status.code(),
-        Some(6),
-        "{}",
-        String::from_utf8_lossy(&first.stderr)
-    );
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(run.join("run-record.json")).unwrap()).unwrap();
-    let before = record["host_load"]["groups"][0]["intervals"]
-        .as_u64()
-        .unwrap();
-
-    // The resume skips its reading; the record still says it started.
-    let output = json(&busy_match(&run, &[]));
-    let host_load = &output["host_load"];
-    let starts = host_load["starts"].as_array().unwrap();
-    assert_eq!(starts.len(), 2, "{host_load}");
-    assert_eq!(starts[1]["window_secs"], 0.0);
-    assert!(
-        starts[1]["cpus"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|cpu| cpu["mean"].is_null())
-    );
-    assert!(
-        host_load["groups"][0]["intervals"].as_u64().unwrap() > before,
-        "{host_load}"
-    );
-    let text = crate::cli_command()
-        .arg("status")
-        .arg(&run)
-        .output()
-        .unwrap();
-    let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains("not read (--idle-window 0)"), "{text}");
 }
 
@@ -194,7 +167,7 @@ fn spinner(cpu: u64) -> Child {
 fn the_query_reads_a_planted_busy_cpu() {
     let cpus = json(
         &crate::cli_command()
-            .args(["--json", "host-load", "--window", "0.5"])
+            .args(["--json", "host-load", "--window", "0.1"])
             .output()
             .unwrap(),
     );
@@ -205,7 +178,7 @@ fn the_query_reads_a_planted_busy_cpu() {
     let mut planted = spinner(target);
     std::thread::sleep(Duration::from_millis(300));
     let mut query = crate::cli_command();
-    query.args(["--json", "host-load", "--window", "1.5"]);
+    query.args(["--json", "host-load", "--window", "0.6"]);
     if !cfg!(target_os = "macos") {
         query.args(["--cpus", &target.to_string()]);
     }
@@ -231,7 +204,7 @@ fn the_query_reads_the_slots_of_a_command_line_or_run_file() {
     let query = |command: &[&str]| {
         json(
             &crate::cli_command()
-                .args(["--json", "host-load", "--window", "0.5", "--"])
+                .args(["--json", "host-load", "--window", "0.1", "--"])
                 .args(command)
                 .output()
                 .unwrap(),
@@ -269,7 +242,7 @@ fn the_query_reads_the_slots_of_a_command_line_or_run_file() {
 
     // A command that places no games has no slots to read.
     let refused = crate::cli_command()
-        .args(["host-load", "--window", "0.5", "--", "capabilities"])
+        .args(["host-load", "--window", "0.1", "--", "capabilities"])
         .output()
         .unwrap();
     assert_eq!(refused.status.code(), Some(2));

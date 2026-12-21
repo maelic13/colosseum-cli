@@ -693,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn schedule_matches_hand_computed_fishtest_coefficients_per_iteration() {
+    fn schedule_matches_hand_computed_coefficients_per_iteration() {
         let schedule = SpsaSchedule::new(100).unwrap();
         let knob = SpsaKnob::new(-100, 100, 2.5, 0.75).unwrap();
         let first = schedule.coefficients(0, knob).unwrap();

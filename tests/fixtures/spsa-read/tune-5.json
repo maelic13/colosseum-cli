@@ -1,6 +1,4 @@
 {
- "block": "b23-spsa-block2",
- "source": "Basilisk tools/results, exported by tools/spsa_read_fixtures.py",
  "schedule": {
   "schema_version": 2,
   "rng_version": 1,

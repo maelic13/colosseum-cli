@@ -43,18 +43,18 @@ fn spec(
 }
 
 #[tokio::test]
-async fn stockfish_self_play_one_game() {
+async fn an_engine_plays_itself_for_one_game() {
     let (_guard, exe) = common::smoke_engine();
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-Strong",
+        "Strong",
         &exe,
         vec![("Threads", "1"), ("Hash", "16")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-Weak",
+        "Weak",
         &exe,
         vec![
             ("Threads", "1"),
@@ -110,8 +110,8 @@ async fn stockfish_self_play_one_game() {
     assert!(!report.san_moves.is_empty(), "no moves were played");
     assert_eq!(report.san_moves.len(), report.uci_moves.len());
     assert_eq!(report.stats.plies as usize, report.san_moves.len());
-    assert!(report.pgn.contains("[White \"SF-Strong\"]"));
-    assert!(report.pgn.contains("[Black \"SF-Weak\"]"));
+    assert!(report.pgn.contains("[White \"Strong\"]"));
+    assert!(report.pgn.contains("[Black \"Weak\"]"));
     assert!(report.pgn.contains(report.result.pgn()));
     // nps should have been observed for at least the side that moved first.
     assert!(report.stats.white_nps.is_some());
@@ -130,13 +130,13 @@ async fn game_pre_plays_opening_moves() {
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-W",
+        "One",
         &exe,
         vec![("Threads", "1")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-B",
+        "Two",
         &exe,
         vec![("Threads", "1")],
     );
@@ -198,13 +198,13 @@ async fn game_starts_from_fen() {
 
     let white = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-W",
+        "One",
         &exe,
         vec![("Threads", "1")],
     );
     let black = spec(
         EngineId::from_uuid(uuid::Uuid::new_v4()),
-        "SF-B",
+        "Two",
         &exe,
         vec![("Threads", "1")],
     );

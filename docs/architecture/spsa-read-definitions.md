@@ -164,8 +164,9 @@ live or quiet, rail or forecast. A project keeps those in its wrapper, reads
 
 - **Golden vectors** from the reference at the pinned revision: the sign
   stream, the gradient with zero scores, the rounding.
-- **Agreement**: the five recorded blocks exported compactly by
-  `tools/spsa_read_fixtures.py` from Basilisk's run directories (each
+- **Agreement**: five recorded blocks of Basilisk's (b33, b46, b54 and b23's
+  two, as `tune-1` to `tune-5` under `tests/fixtures/spsa-read/`), exported
+  compactly by `tools/spsa_read_fixtures.py` from their run directories (each
   block's schedule, seed, starting centres, games per iteration, every
   iteration's `D`, and the recorded centres every 100 iterations, which the
   CLI's re-derived centres must reproduce to within `1e-9` of a unit move,

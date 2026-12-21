@@ -167,8 +167,8 @@ pub(crate) struct MatchConditions {
     /// CPU placement: off, auto, or an explicit logical CPU list.
     #[arg(long, default_value = "off")]
     pub(crate) placement: String,
-    /// Whole physical cores left free when placement is auto.
-    /// Whole physical cores left free for the harness and the operating system.
+    /// Whole physical cores `--placement auto` leaves free for the harness and
+    /// the operating system.
     #[arg(long, default_value_t = colosseum_engine::DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES)]
     pub(crate) headroom_cores: usize,
     /// Trusted hard budget for the two engines' configured Hash memory.

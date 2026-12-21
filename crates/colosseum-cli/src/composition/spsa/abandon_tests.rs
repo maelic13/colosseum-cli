@@ -85,6 +85,7 @@ impl Tune {
             // Synchronous: one mini-match in flight, and a stop commits nothing
             // more.
             "--overlap=0".into(),
+            "--idle-window=0".into(),
             "--dir".into(),
             path(run),
         ];

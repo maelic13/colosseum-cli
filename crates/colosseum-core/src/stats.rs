@@ -1214,6 +1214,7 @@ mod tests {
     fn sprt_accepts_h1_for_a_strong_result() {
         let r = sprt(700, 200, 100, 0.0, 5.0, 0.05, 0.05).unwrap();
         assert_eq!(r.decision, SprtDecision::AcceptH1);
+        assert!(approx(r.llr, 10.664_342_856_537_9, 1e-12));
         assert!(r.llr >= r.upper);
     }
 
@@ -1476,6 +1477,50 @@ mod tests {
         assert_eq!(normalized.decision, SprtDecision::AcceptH1);
     }
 
+    /// A recorded match, with the LLR an independent implementation printed
+    /// after every second pair and the pair at which it stopped.
+    #[test]
+    fn a_recorded_normalized_sprt_stops_at_the_same_pair_with_the_same_llr() {
+        use PairGameResult::{Draw as D, Loss as L};
+
+        let pairs = [
+            (L, D),
+            (L, D),
+            (L, L),
+            (L, D),
+            (D, D),
+            (D, L),
+            (D, D),
+            (L, L),
+            (L, L),
+            (L, L),
+        ];
+        let printed_hundredths = [(4, -128.0), (6, -172.0), (8, -230.0), (10, -314.0)];
+        let mut sample = PentanomialVector::default();
+        for (index, (first, second)) in pairs.into_iter().enumerate() {
+            sample.record_pair(first, second);
+            let played = index + 1;
+            if played <= 2 {
+                // Two equal pairs have no variance yet.
+                continue;
+            }
+            let result =
+                pentanomial_sprt(&sample, EloModel::Normalized, -50.0, 50.0, 0.05, 0.05).unwrap();
+            assert_eq!(
+                result.decision == SprtDecision::AcceptH0,
+                played == 10,
+                "after {played} pairs: {result:?}"
+            );
+            if let Some((_, llr)) = printed_hundredths.iter().find(|(at, _)| *at == played) {
+                assert!(
+                    approx(result.llr, llr / 100.0, 0.005),
+                    "{played}: {}",
+                    result.llr
+                );
+            }
+        }
+    }
+
     #[test]
     fn symmetric_pentanomial_sample_has_zero_llr_in_both_models() {
         let sample = pentanomial_sample([1, 2, 3, 2, 1]);
@@ -1720,7 +1765,7 @@ mod tests {
     }
 
     #[test]
-    fn pentanomial_statistics_match_fastchess_reference_values() {
+    fn pentanomial_statistics_match_an_independent_implementation() {
         use PairGameResult::{Draw, Loss, Win};
 
         let mut sample = PentanomialVector::default();

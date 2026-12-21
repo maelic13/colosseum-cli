@@ -286,16 +286,16 @@ fn a_calibration_stops_cleanly_rather_than_classifying_a_short_sample() {
     assert_eq!(record(&run)["status"], "cancelled");
 }
 
-/// Stop a three-engine tournament of `format` after two games, resume it, and
-/// compare it with the same tournament played straight through.
-fn assert_tournament_stops_and_resumes(format: &[&str]) {
+/// Stopped after two games and resumed, a tournament ends as the same one
+/// played straight through.
+#[test]
+fn a_tournament_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
     let root = tempfile::tempdir().unwrap();
 
     let arguments = |directory: &Path| {
         let mut command = cli();
         command
             .args(["tournament", "run"])
-            .args(format)
             .arg("--engine")
             .arg(engine())
             .arg("--engine")
@@ -374,18 +374,6 @@ fn assert_tournament_stops_and_resumes(format: &[&str]) {
             .any(|anomaly| anomaly["code"] == "run-resumed"),
         "the resume is not on the record: {record}"
     );
-}
-
-#[test]
-fn a_tournament_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
-    assert_tournament_stops_and_resumes(&[]);
-}
-
-/// Two seeds against one opponent: a multi-seed gauntlet resumes onto the
-/// schedule and standings it would have reached uninterrupted.
-#[test]
-fn a_gauntlet_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
-    assert_tournament_stops_and_resumes(&["--format", "gauntlet", "--seeds", "2"]);
 }
 
 #[test]

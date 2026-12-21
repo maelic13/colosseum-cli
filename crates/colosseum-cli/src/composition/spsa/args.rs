@@ -306,9 +306,7 @@ pub(crate) struct SpsaConditions {
     pub(crate) run_directory: Option<PathBuf>,
     #[arg(long, requires = "run_directory")]
     pub(crate) restart: bool,
-    /// Committed iterations between progress blocks on standard error. One
-    /// block per iteration: a mini-match takes about half a minute, which is a
-    /// useful pulse and no flood, and a run is never silent at its start.
+    /// Committed iterations between progress blocks on standard error.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
     pub(crate) progress_every: u64,
     /// Shortest time between two progress blocks. A run whose iterations

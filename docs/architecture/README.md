@@ -40,5 +40,5 @@ repository's history at `56cbd00`, and their decisions are in the ADRs.
 | [`phase-9.4-candidate.md`](phase-9.4-candidate.md), [`phase-9.5-coverage.md`](phase-9.5-coverage.md), [`phase-9.6-usability.md`](phase-9.6-usability.md), [`phase-9.7-release-acceptance.md`](phase-9.7-release-acceptance.md) | Candidate identity, coverage acceptance, usability exercise, release acceptance |
 
 The recorded parity commands and per-phase acceptance manifests are in
-[`../fixtures/`](../fixtures/); the vendored statistics fixtures and their
-generator are in `tests/fixtures/`.
+[`../fixtures/`](../fixtures/), with the statistics evidence recorded from
+other runners in [`../fixtures/statistics/`](../fixtures/statistics/).

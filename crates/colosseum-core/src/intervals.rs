@@ -78,16 +78,16 @@ mod tests {
     /// Two crosstable cells worked by hand to one decimal.
     #[test]
     fn the_trinomial_interval_reproduces_the_hand_calculation() {
-        let houdini = trinomial_elo(248, 88, 64);
-        assert_eq!(houdini.games, 400);
-        close(houdini.score, 0.73, 1e-12);
-        close(houdini.elo, 172.8, 0.05);
-        close(houdini.elo_lower, 141.5, 0.05);
-        close(houdini.elo_upper, 206.9, 0.05);
-        let basilisk = trinomial_elo(347, 44, 9);
-        close(basilisk.elo, 430.3, 0.05);
-        close(basilisk.elo_lower, 385.5, 0.05);
-        close(basilisk.elo_upper, 487.6, 0.05);
+        let close_match = trinomial_elo(248, 88, 64);
+        assert_eq!(close_match.games, 400);
+        close(close_match.score, 0.73, 1e-12);
+        close(close_match.elo, 172.8, 0.05);
+        close(close_match.elo_lower, 141.5, 0.05);
+        close(close_match.elo_upper, 206.9, 0.05);
+        let one_sided = trinomial_elo(347, 44, 9);
+        close(one_sided.elo, 430.3, 0.05);
+        close(one_sided.elo_lower, 385.5, 0.05);
+        close(one_sided.elo_upper, 487.6, 0.05);
     }
 
     #[test]

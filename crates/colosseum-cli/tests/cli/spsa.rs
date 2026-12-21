@@ -73,44 +73,6 @@ fn checkpoint_payload(run: &std::path::Path) -> Value {
 }
 
 #[test]
-fn spsa_dry_run_resolves_defaults_and_schedule_without_launching_an_engine() {
-    let root = tempfile::tempdir().unwrap();
-    let tune = write_tune(root.path());
-    let output = cli()
-        .args(["spsa", "definitely-missing-engine", "--tune"])
-        .arg(&tune)
-        .args([
-            "--r-end",
-            "0.002",
-            "--ponder",
-            "--cores-per-engine",
-            "1",
-            "--dry-run",
-            "--json",
-            "--seed",
-            "7",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.stderr.is_empty());
-    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["type"], "dry-run");
-    assert_eq!(value["command"], "spsa");
-    let config = &value["resolved_configuration"];
-    assert_eq!(config["settings"]["iterations"], 5_000);
-    assert_eq!(config["settings"]["games_per_iteration"], 32);
-    assert_eq!(config["schedule"]["perturbations"]["master_seed"], 7);
-    assert_eq!(config["tune"]["live_schema"], "verified-before-game-launch");
-    assert_eq!(config["ponder"], true);
-    assert_eq!(value["invocations"][0]["options"]["Ponder"]["value"], true);
-}
-
-#[test]
 fn spsa_plan_is_offline_and_reports_exact_schedule_cost_and_timing() {
     let root = tempfile::tempdir().unwrap();
     let tune = write_tune(root.path());

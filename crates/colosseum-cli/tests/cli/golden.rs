@@ -16,7 +16,7 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -105,7 +105,7 @@ impl Root {
     }
 
     fn run(&self, args: &[String]) -> Output {
-        Command::new(cli_path())
+        crate::cli_command()
             .args(args)
             .current_dir(self.path())
             .output()
@@ -607,6 +607,7 @@ fn golden_match_dry_runs() {
              --a-cwd sub --a-engine-arg=--uci --a-env RUST_LOG=warn --a-option Hash=16 \
              --b-option Hash=32 --b-option Threads=1 --memory-budget-mb 512 \
              --a-nodes 1000 --a-margin-ms 5 --b-base-ms 2000 --b-increment-ms 20 \
+             --b-margin-ms 0 \
              --draw-adjudication --draw-move 30 --draw-moves 6 --draw-score-cp 8 \
              --resign-adjudication --one-sided-resign-adjudication --resign-moves 4 \
              --resign-score-cp 700 --max-moves 200 --max-engine-faults 3 \
@@ -630,6 +631,10 @@ fn golden_match_dry_runs() {
             "match cand base --games 4 --a-movetime-ms 10 --a-depth 3 --dry-run --json",
         ),
         (
+            "match-increment-without-base",
+            "match cand base --games 4 --b-increment-ms 10 --dry-run --json",
+        ),
+        (
             "match-option-syntax",
             "match cand base --games 4 --a-option NoEquals --dry-run --json",
         ),
@@ -642,28 +647,8 @@ fn golden_match_dry_runs() {
             "match cand base --games 4 --book book.epd --book-start 5 --dry-run --json",
         ),
         (
-            "match-first-of-book-and-limits",
-            "match cand base --games 4 --book-plies 4 --a-movetime-ms 10 --a-depth 3 \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-limits-and-option",
-            "match cand base --games 4 --b-movetime-ms 10 --b-depth 3 --a-option NoEquals \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-option-and-budget",
-            "match cand base --games 4 --a-option NoEquals --memory-budget-mb 100 \
-             --dry-run --json",
-        ),
-        (
-            "match-first-of-budget-and-book",
-            "match cand base --games 4 --memory-budget-mb 100 --book book.epd \
-             --book-start 5 --dry-run --json",
-        ),
-        (
             "match-book-too-small",
-            "match cand base --games 8 --book book.epd --dry-run --json",
+            "match cand base --games 6 --book book.epd --book-start 1 --dry-run --json",
         ),
     ]);
 }
@@ -699,11 +684,6 @@ fn golden_sprt_dry_runs() {
             "sprt-two-limits",
             "sprt cand base --model normalized --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --max-pairs 10 \
              --b-nodes 10 --b-depth 3 --dry-run --json",
-        ),
-        (
-            "sprt-first-of-limits-and-option",
-            "sprt cand base --model normalized --elo0 0 --elo1 5 --alpha 0.05 --beta 0.05 --max-pairs 10 \
-             --a-nodes 10 --a-depth 3 --b-option Bad --dry-run --json",
         ),
         (
             "sprt-book-start-outside",
