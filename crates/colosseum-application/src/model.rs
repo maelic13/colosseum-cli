@@ -178,6 +178,32 @@ pub struct SearchObservation {
     pub reported_nps: Option<u64>,
     pub harness_elapsed_ns: u64,
     pub diagnostics: Vec<String>,
+    /// What the engine's process used over the search, where it can be read.
+    #[serde(skip)]
+    pub cpu_time: Option<ProcessCpuTime>,
+}
+
+/// CPU time of an engine's process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessCpuTime {
+    pub total_ns: u64,
+    /// The part spent on efficiency cores; `None` where the system does not
+    /// tell.
+    pub efficiency_ns: Option<u64>,
+}
+
+impl ProcessCpuTime {
+    /// From an earlier reading to this one.
+    #[must_use]
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            total_ns: self.total_ns.saturating_sub(earlier.total_ns),
+            efficiency_ns: self
+                .efficiency_ns
+                .zip(earlier.efficiency_ns)
+                .map(|(now, before)| now.saturating_sub(before)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

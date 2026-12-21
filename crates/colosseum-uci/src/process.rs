@@ -1,7 +1,9 @@
 //! An async handle to a running UCI engine: spawn, handshake, options, searches
 //! under a deadline and shutdown. Each engine has its own kill-on-close Job
 //! Object on Windows, or process group on Unix, so its descendants end with it.
-//! `kill_on_drop` is a second guard for the engine itself.
+//! `kill_on_drop` is a second guard for the engine itself. When this process is
+//! killed, the job ends the engines on Windows, a parent-death signal on Linux
+//! and a guard process on macOS.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -9,6 +11,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use colosseum_application::{CpuAllocation, ProcessCpuTime};
 use colosseum_core::UciOption;
 
 use crate::cpu_time::ProcessSample;
@@ -89,7 +92,7 @@ pub fn process_is_alive(pid: u32) -> bool {
 
 /// Put this process and all its later descendants in one kill-on-close job, so
 /// they end with it even before an engine has a job of its own. Does nothing
-/// outside Windows.
+/// outside Windows, where each engine is guarded as it starts.
 pub fn install_process_tree_guard() -> Result<(), UciError> {
     install_process_tree_guard_platform()
 }
@@ -152,7 +155,7 @@ pub struct EngineProcess {
 
 impl EngineProcess {
     pub async fn spawn(options: SpawnOptions) -> Result<Self, UciError> {
-        Self::spawn_with(options, |_| Ok(()))
+        Self::spawn_with(options, &CpuAllocation::Unrestricted, |_| Ok(()))
             .await
             .map_err(|error| match error {
                 SpawnError::Process(error) => error,
@@ -160,11 +163,13 @@ impl EngineProcess {
             })
     }
 
-    /// Spawns the engine and calls `before_start` with its process identifier.
-    /// On Windows the engine has not run an instruction yet, so a CPU mask set
-    /// there holds from its start; elsewhere it already runs.
+    /// Spawns the engine and calls `before_start` with its process identifier,
+    /// to apply and verify the CPU mask of `cpus`. The engine's first
+    /// instruction already runs under that mask: on Windows it is suspended
+    /// until `before_start` returns, and on Linux the mask is set before exec.
     pub async fn spawn_with(
         options: SpawnOptions,
+        cpus: &CpuAllocation,
         before_start: impl FnOnce(u32) -> Result<(), String>,
     ) -> Result<Self, SpawnError> {
         let mut std_cmd = std::process::Command::new(&options.path);
@@ -188,6 +193,7 @@ impl EngineProcess {
         {
             use std::os::unix::process::CommandExt;
             let parent = unsafe { libc::getpid() };
+            let mask = start_mask(cpus);
             // SAFETY: pre_exec performs only async-signal-safe libc calls.
             unsafe {
                 std_cmd.pre_exec(move || {
@@ -200,10 +206,21 @@ impl EngineProcess {
                             "engine owner exited during spawn",
                         ));
                     }
+                    if let Some(mask) = &mask {
+                        // A refused mask is not an error here: `before_start`
+                        // requests the same one and reports why it fails.
+                        libc::sched_setaffinity(
+                            0,
+                            std::mem::size_of_val(mask.as_slice()),
+                            mask.as_ptr().cast(),
+                        );
+                    }
                     Ok(())
                 });
             }
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = cpus;
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -216,6 +233,9 @@ impl EngineProcess {
         let mut command = Command::from(std_cmd);
         command.kill_on_drop(true);
 
+        // Before the first engine, which could inherit the guard's pipe.
+        #[cfg(target_os = "macos")]
+        engine_guard()?;
         let mut child = command.spawn()?;
         let containment = ProcessContainment::attach(&child)?;
         before_start(child.id().ok_or(UciError::Terminated)?).map_err(SpawnError::BeforeStart)?;
@@ -574,8 +594,20 @@ impl EngineProcess {
 
     /// CPU time the process has used so far, where a search's can be read.
     #[must_use]
-    pub fn cpu_time_ns(&self) -> Option<u64> {
-        self.process_sample().map(|sample| sample.cpu_ns)
+    pub fn cpu_time(&self) -> Option<ProcessCpuTime> {
+        self.process_sample().map(ProcessSample::cpu_time)
+    }
+
+    /// CPU time over the last answered search.
+    #[must_use]
+    pub fn search_cpu_time(&self) -> Option<ProcessCpuTime> {
+        let timing = self.last_timing.as_ref()?;
+        Some(
+            timing
+                .process_at_answer?
+                .cpu_time()
+                .since(timing.process_at_go?.cpu_time()),
+        )
     }
 
     fn process_sample(&self) -> Option<ProcessSample> {
@@ -1050,6 +1082,22 @@ fn push_stderr(tail: &Arc<Mutex<VecDeque<String>>>, line: &[u8], truncated: bool
     }
 }
 
+/// The kernel's CPU bit mask for an enforced allocation, built before the fork
+/// because the child may not allocate. `None` leaves the inherited mask.
+#[cfg(target_os = "linux")]
+fn start_mask(cpus: &CpuAllocation) -> Option<Vec<libc::c_ulong>> {
+    let CpuAllocation::Enforced(cpus) = cpus else {
+        return None;
+    };
+    const BITS: usize = libc::c_ulong::BITS as usize;
+    let highest = cpus.iter().map(|cpu| cpu.number as usize).max()?;
+    let mut mask = vec![0; highest / BITS + 1];
+    for cpu in cpus {
+        mask[cpu.number as usize / BITS] |= 1 << (cpu.number as usize % BITS);
+    }
+    Some(mask)
+}
+
 #[cfg(unix)]
 struct ProcessContainment {
     process_group: i32,
@@ -1058,9 +1106,10 @@ struct ProcessContainment {
 #[cfg(unix)]
 impl ProcessContainment {
     fn attach(child: &Child) -> Result<Self, UciError> {
-        Ok(Self {
-            process_group: child.id().ok_or(UciError::Terminated)? as i32,
-        })
+        let process_group = child.id().ok_or(UciError::Terminated)? as i32;
+        #[cfg(target_os = "macos")]
+        engine_guard()?.watch(process_group)?;
+        Ok(Self { process_group })
     }
 
     fn terminate(&self) {
@@ -1073,7 +1122,22 @@ impl ProcessContainment {
 impl Drop for ProcessContainment {
     fn drop(&mut self) {
         self.terminate();
+        #[cfg(target_os = "macos")]
+        if let Ok(guard) = engine_guard() {
+            guard.release(self.process_group);
+        }
     }
+}
+
+/// The guard of all engines, started with the first one.
+#[cfg(target_os = "macos")]
+fn engine_guard() -> Result<&'static crate::engine_guard::EngineGuard, UciError> {
+    static GUARD: OnceLock<Result<crate::engine_guard::EngineGuard, std::io::ErrorKind>> =
+        OnceLock::new();
+    GUARD
+        .get_or_init(|| crate::engine_guard::EngineGuard::start().map_err(|error| error.kind()))
+        .as_ref()
+        .map_err(|kind| UciError::Io(std::io::Error::from(*kind)))
 }
 
 #[cfg(unix)]
@@ -1449,5 +1513,60 @@ mod termination_tests {
             }
             other => panic!("expected the exit status, got: {other}"),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod start_tests {
+    use super::*;
+
+    /// The last CPU this process may use.
+    fn last_allowed_cpu() -> u32 {
+        // SAFETY: a zeroed set is empty, and the call fills a live, sized one.
+        let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::cpu_set_t>();
+        assert_eq!(unsafe { libc::sched_getaffinity(0, size, &mut set) }, 0);
+        (0..libc::CPU_SETSIZE as usize)
+            .rev()
+            .find(|cpu| unsafe { libc::CPU_ISSET(*cpu, &set) })
+            .expect("some CPU is allowed") as u32
+    }
+
+    /// The engine prints its own mask as its first act, and nothing but the
+    /// spawn itself has set one.
+    #[tokio::test]
+    async fn an_engine_starts_under_its_mask() {
+        let mut options = SpawnOptions::new("/bin/sh");
+        options.args = vec![
+            "-c".into(),
+            "grep Cpus_allowed_list /proc/$$/status; echo uciok; cat >/dev/null".into(),
+        ];
+        let cpu = last_allowed_cpu();
+        let cpus = CpuAllocation::Enforced(vec![cpu.into()]);
+        let Ok(mut engine) = EngineProcess::spawn_with(options, &cpus, |_| Ok(())).await else {
+            panic!("the engine did not start");
+        };
+        engine.handshake(Duration::from_secs(10)).await.unwrap();
+        let expected = format!("< Cpus_allowed_list:\t{cpu}");
+        assert!(
+            engine.transcript().contains(&expected),
+            "{expected:?} is not in {:?}",
+            engine.transcript()
+        );
+        let _ = engine.kill().await;
+    }
+
+    /// The kernel refuses a mask without a CPU of this host. The step that
+    /// applies the mask names the reason, not the spawn.
+    #[tokio::test]
+    async fn a_refused_mask_is_left_to_the_step_before_the_start() {
+        let mut options = SpawnOptions::new("/bin/sh");
+        options.args = vec!["-c".into(), "cat >/dev/null".into()];
+        let cpus = CpuAllocation::Enforced(vec![100_000.into()]);
+        let refused = EngineProcess::spawn_with(options, &cpus, |_| Err("no such CPU".into()));
+        assert!(matches!(
+            refused.await,
+            Err(SpawnError::BeforeStart(reason)) if reason == "no such CPU"
+        ));
     }
 }

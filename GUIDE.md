@@ -23,6 +23,16 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [x] **28** A bestmove sent while pondering — DONE 2026-12-21
 - [x] **29** How soon a ponderhit came after `go ponder` — DONE 2026-12-21
+- [x] **30** Pin an engine before its first instruction on Linux — DONE 2026-12-21
+- [x] **31** CPU time of an engine on Linux — DONE 2026-12-21
+- [x] **32** Which cores are fast — DONE 2026-12-21
+- [x] **33** Loaded and scaling reads without pinning — DONE 2026-12-21
+- [x] **34** End the engines when the CLI is killed on macOS — DONE 2026-12-21
+- [x] **35** The readings of macOS — DONE 2026-12-21
+- [x] **36** The readings of Windows Arm64 — DONE 2026-12-21
+- [x] **37** Tests on the three platforms that have none — DONE 2026-12-21
+- [x] **38** `--placement auto` without a choice between core types — DONE 2026-12-21
+- [x] **39** Speed and depth by side — DONE 2026-12-21
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from

@@ -401,6 +401,7 @@ mod tests {
                     reported_nps: None,
                     harness_elapsed_ns: 1,
                     diagnostics: Vec::new(),
+                    cpu_time: None,
                 })
             })
         }
@@ -428,6 +429,7 @@ mod tests {
                     reported_nps: None,
                     harness_elapsed_ns: 1,
                     diagnostics: Vec::new(),
+                    cpu_time: None,
                 })
             })
         }

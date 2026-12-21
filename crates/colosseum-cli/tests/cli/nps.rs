@@ -481,24 +481,7 @@ fn cold_init_and_session_states_send_their_commands_in_order() {
     }
 }
 
-/// Where an engine's CPU time cannot be read, a loaded read is refused before
-/// anything runs.
-#[cfg(not(all(windows, target_arch = "x86_64")))]
-#[test]
-fn a_loaded_read_is_refused_without_a_cpu_clock() {
-    let output = cli()
-        .arg("nps")
-        .arg(fixture())
-        .args(["--nodes", "1", "--self-pair", "--state", "session"])
-        .args(["--loaded", "2", "--cores", "0,1"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("x86-64 Windows"), "{stderr}");
-}
-
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(windows, target_os = "linux"))]
 mod loaded {
     use serde_json::json;
 
@@ -600,7 +583,9 @@ mod loaded {
                 let (cpu, wall) = (number("cpu_ns"), number("wall_ns"));
                 assert_eq!((number("searches"), number("nodes")), (2.0, 2_000.0));
                 // How much of the wall time it ran depends on the host's load.
-                assert!(cpu > 1e5 && cpu <= wall * 1.001, "{engine}");
+                // A virtual machine may slow its wall clock to correct it.
+                let slack = if cfg!(windows) { 1.001 } else { 1.5 };
+                assert!(cpu > 1e5 && cpu <= wall * slack, "{engine}");
                 let figures = shown.next().unwrap();
                 let close = |field: &str, expected: f64| {
                     let found = figures[field].as_f64().unwrap();
@@ -640,6 +625,7 @@ mod loaded {
                 vec!["--state", "session", "--cores", &one],
                 "2 physical cores",
             ),
+            (vec!["--state", "session"], "--loaded needs --cores"),
             (vec!["--state", "warm", "--cores", &both], "--state session"),
             (
                 vec![
@@ -679,6 +665,7 @@ mod loaded {
 
     /// The engine writes its process identifier first thing, so while the
     /// caller's step runs, there is no file yet.
+    #[cfg(windows)]
     #[test]
     fn an_engine_has_not_run_when_it_is_pinned() {
         let root = tempfile::tempdir().unwrap();
@@ -690,7 +677,8 @@ mod loaded {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let engine = colosseum_uci::EngineProcess::spawn_with(options, |_| {
+            let cpus = colosseum_application::CpuAllocation::Unrestricted;
+            let engine = colosseum_uci::EngineProcess::spawn_with(options, &cpus, |_| {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 assert!(!file.exists());
                 Ok(())
@@ -702,6 +690,151 @@ mod loaded {
             assert!(file.exists());
             let _ = engine.quit(deadline).await;
         });
+    }
+}
+
+/// Reads on a host that cannot pin a process, as macOS cannot.
+mod unpinned {
+    use serde_json::json;
+
+    use super::*;
+
+    fn read(arguments: &[&str]) -> Output {
+        cli()
+            .arg("nps")
+            .arg(fixture())
+            .args(["--nodes", "1000", "--warmup", "0", "--cycles", "2"])
+            .args(["--bootstrap-samples", "10", "--positions", FENS[0]])
+            .args(["--engine-arg=--legal-sequence", "--engine-arg=--busy-ms=2"])
+            .arg("--__without-pinning")
+            .args(arguments)
+            .output()
+            .unwrap()
+    }
+
+    fn text(output: &Output) -> String {
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout.clone()).unwrap()
+    }
+
+    /// The efficiency cores' share is given where the system tells it.
+    fn share(report: &str) -> bool {
+        if colosseum_uci::cpu_time_support().is_ok_and(|source| source.tells_efficiency_cores()) {
+            report.contains("share of CPU time on efficiency cores: mean ")
+        } else {
+            report.contains("does not tell how much ran on efficiency cores")
+        }
+    }
+
+    #[test]
+    fn a_loaded_read_says_that_nothing_was_pinned() {
+        if colosseum_uci::cpu_time_support().is_err() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("read");
+        let directory = directory.to_str().unwrap();
+        let loaded = ["--self-pair", "--state", "session", "--loaded", "2"];
+        let with = |more: &[&'static str]| [&loaded[..], more].concat();
+
+        let shown = text(&read(&[&loaded[..], &["--dir", directory]].concat()));
+        assert!(shown.contains("not pinned: the system chose"), "{shown}");
+        assert!(share(&shown), "{shown}");
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(format!("{directory}/result.json")).unwrap())
+                .unwrap();
+        assert_eq!(report["design"]["loaded"]["pinned"], false);
+        assert_eq!(report["design"]["loaded"]["cores"], json!([[], []]));
+        for engine in report["engines"].as_array().unwrap() {
+            assert_eq!(engine["cpus"], json!([]));
+            assert!(engine["cpu_ns"].as_u64().unwrap() > 0);
+        }
+
+        for (arguments, reason) in [
+            (with(&["--cores", "0,1"]), "--cores cannot be enforced here"),
+            (
+                [&loaded[..4], &["100000"]].concat(),
+                "need a fast core each",
+            ),
+        ] {
+            let refused = read(&arguments);
+            assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+            let stderr = String::from_utf8_lossy(&refused.stderr);
+            assert!(stderr.contains(reason), "{stderr}");
+        }
+    }
+
+    /// The fixture's only option stands for both the threads and the hash.
+    #[test]
+    fn a_scaling_sweep_says_that_nothing_was_pinned() {
+        let sweep = ["--scale-threads", "1", "--headroom-cores", "0"];
+        let sweep = [&sweep[..], &["--threads-option", "Hash"]].concat();
+        let with = |more: &[&'static str]| [&sweep[..], more].concat();
+        let shown = text(&read(&sweep));
+        assert!(shown.contains("1 threads / not pinned / "), "{shown}");
+        assert!(shown.contains("not pinned: the system chose"), "{shown}");
+        assert!(share(&shown), "{shown}");
+
+        let point = &json(&read(&with(&["--json"])))["report"]["points"][0];
+        assert_eq!(point["pinned"], false, "{point}");
+        assert_eq!(point["pinned_physical_cores"], 0);
+        let dry = json(&read(&with(&["--json", "--dry-run"])));
+        let resolved = &dry["resolved_configuration"];
+        assert_eq!(resolved["pinned"], false, "{resolved}");
+        let launch = &resolved["jobs"][0]["participants"][0]["participant"]["launch"];
+        assert_eq!(launch["allocated_cpus"]["mode"], "unrestricted");
+
+        for (arguments, reason) in [
+            (with(&["--cores", "0"]), "--cores cannot be enforced here"),
+            (
+                [&["--scale-threads", "1,100000"], &sweep[2..]].concat(),
+                "fast cores are available",
+            ),
+        ] {
+            let refused = read(&arguments);
+            assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+            let stderr = String::from_utf8_lossy(&refused.stderr);
+            assert!(stderr.contains(reason), "{stderr}");
+        }
+    }
+}
+
+/// A sweep on CPUs of the user's choice: one of each core, in the host's
+/// order of cores; two of one core are refused.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_scaling_sweep_runs_on_the_cores_listed() {
+    let topology = colosseum_engine::detect_cpu_topology().unwrap();
+    let cores = topology.cores().unwrap();
+    if cores.len() < 2 {
+        return;
+    }
+    let sweep = |cores: &str| {
+        cli()
+            .args(["--json", "--dry-run", "nps"])
+            .arg(fixture())
+            .args(["--nodes", "1000", "--scale-threads", "1,2"])
+            .args(["--threads-option", "Hash", "--cores", cores])
+            .output()
+            .unwrap()
+    };
+    let [first, second] = [&cores[0], &cores[1]].map(|core| core.logical_cpus[0].number);
+    let dry = json(&sweep(&format!("{second},{first}")));
+    let cpus = |job: usize| {
+        dry["resolved_configuration"]["jobs"][job]["cpus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cpu| cpu["number"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cpus(0), [u64::from(first)]);
+    assert_eq!(cpus(1), [u64::from(first), u64::from(second)]);
+    if let [one, two, ..] = cores[0].logical_cpus[..] {
+        let refused = sweep(&format!("{},{}", one.number, two.number));
+        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(stderr.contains("one CPU of each core"), "{stderr}");
     }
 }
 

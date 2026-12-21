@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ApplicationError, CpuAllocation, EngineSession, EngineSessionFactory, LogicalCpuId,
-    SearchLimit, SearchRequest,
+    ProcessCpuTime, SearchLimit, SearchRequest,
 };
 
 use super::run::{NpsProgress, measure, open_all, shutdown_all};
@@ -21,7 +21,7 @@ use super::schedule::{arms, loaded_schedule};
 use super::summary::rate;
 use super::{
     NpsError, NpsExperimentDesign, NpsExperimentParticipant, NpsMeasuredSample, NpsScheduleEntry,
-    domain_error,
+    domain_error, efficiency_core_share,
 };
 
 /// How long an engine has to answer the `stop` that ends its uncounted search.
@@ -29,8 +29,13 @@ const STOP_DEADLINE_MS: u64 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NpsLoad {
-    /// One engine per entry, on these logical CPUs of one physical core.
+    /// One engine per entry, on these logical CPUs of one physical core; empty
+    /// entries when the engines are not pinned.
     pub cores: Vec<Vec<LogicalCpuId>>,
+    /// False where the system cannot pin a process. The engines then run where
+    /// it puts them, and the arms exchange no real core.
+    #[serde(default = "super::yes", skip_serializing_if = "super::is_true")]
+    pub pinned: bool,
     /// How many positions of the file count, from its start. An engine that has
     /// searched them goes on with the next ones as load for the others.
     pub counted_positions: usize,
@@ -52,6 +57,9 @@ pub struct NpsEngineCycle {
     pub nodes: u64,
     /// CPU time of the engine's process.
     pub cpu_ns: u64,
+    /// The part of `cpu_ns` spent on efficiency cores, where the system tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_cpu_ns: Option<u64>,
     /// Wall time, the gaps between searches included.
     pub wall_ns: u64,
 }
@@ -63,6 +71,10 @@ impl NpsEngineCycle {
             cpu_rate_nps: rate(self.nodes, self.cpu_ns),
             span_wall_rate_nps: rate(self.nodes, self.wall_ns),
             cpu_over_wall: self.cpu_ns as f64 / self.wall_ns.max(1) as f64,
+            efficiency_core_share: efficiency_core_share([Some(ProcessCpuTime {
+                total_ns: self.cpu_ns,
+                efficiency_ns: self.efficiency_cpu_ns,
+            })]),
             engine: self.clone(),
         }
     }
@@ -80,6 +92,9 @@ pub struct NpsEngineFigures {
     /// Below one by the time the engine was off its processor or between
     /// searches.
     pub cpu_over_wall: f64,
+    /// Of the CPU time, where the system tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efficiency_core_share: Option<f64>,
 }
 
 /// Which participant each engine of a cycle runs. The cores form neighbouring
@@ -164,7 +179,7 @@ struct Engine<'a> {
     entries: Vec<NpsScheduleEntry>,
     figures: NpsEngineCycle,
     /// The process's CPU time before its first `go`.
-    cpu_before: u64,
+    cpu_before: ProcessCpuTime,
 }
 
 /// One cycle of a loaded read; `None` when a stop cut it short. Every process
@@ -185,7 +200,11 @@ pub(super) async fn run_loaded_pass(
         .zip(&load.cores)
         .map(|(&index, cpus)| {
             let mut seated = participants[index].clone();
-            seated.participant.launch.allocated_cpus = CpuAllocation::Enforced(cpus.clone());
+            seated.participant.launch.allocated_cpus = if load.pinned {
+                CpuAllocation::Enforced(cpus.clone())
+            } else {
+                CpuAllocation::Unrestricted
+            };
             seated
         })
         .collect::<Vec<_>>();
@@ -237,6 +256,7 @@ async fn run_engines(
                 searches: 0,
                 nodes: 0,
                 cpu_ns: 0,
+                efficiency_cpu_ns: None,
                 wall_ns: 0,
             },
             cpu_before,
@@ -258,9 +278,9 @@ async fn run_engines(
     Ok(figures.into_iter().collect())
 }
 
-fn cpu_time(session: &mut dyn EngineSession) -> Result<u64, ApplicationError> {
+fn cpu_time(session: &mut dyn EngineSession) -> Result<ProcessCpuTime, ApplicationError> {
     session
-        .cpu_time_ns()
+        .cpu_time()
         .ok_or_else(|| ApplicationError::InfrastructureFault {
             operation: "engine-cpu-time".into(),
             message: "the engine process's CPU time cannot be read".into(),
@@ -315,7 +335,9 @@ async fn count(engine: &mut Engine<'_>, shared: &Cycle<'_>) -> Result<bool, Appl
             // Both clocks stop before the search is written down.
             engine.figures.wall_ns =
                 u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-            engine.figures.cpu_ns = cpu_time(engine.session)?.saturating_sub(engine.cpu_before);
+            let used = cpu_time(engine.session)?.since(engine.cpu_before);
+            engine.figures.cpu_ns = used.total_ns;
+            engine.figures.efficiency_cpu_ns = used.efficiency_ns;
         }
         shared
             .progress
@@ -420,6 +442,7 @@ mod tests {
             schedule: NPS_LOADED_SCHEDULE_VERSION.into(),
             loaded: Some(NpsLoad {
                 cores: (0..engines).map(|cpu| vec![(2 * cpu).into()]).collect(),
+                pinned: true,
                 counted_positions: counted,
             }),
             ..design(positions)
@@ -484,6 +507,7 @@ mod tests {
             reported_nps: None,
             harness_elapsed_ns: 1_000,
             diagnostics: Vec::new(),
+            cpu_time: None,
         }
     }
 
@@ -543,8 +567,11 @@ mod tests {
             self.log("quit");
             Box::pin(async { Ok(()) })
         }
-        fn cpu_time_ns(&mut self) -> Option<u64> {
-            Some(self.cpu_ns)
+        fn cpu_time(&mut self) -> Option<ProcessCpuTime> {
+            Some(ProcessCpuTime {
+                total_ns: self.cpu_ns,
+                efficiency_ns: None,
+            })
         }
     }
 
@@ -826,6 +853,104 @@ mod tests {
             summarize_nps(&design, &participants, &samples, &engines[..4], 10),
             Err(NpsError::LoadedWithoutCpuTime(2))
         );
+    }
+
+    /// Engines the system places itself: none is given CPUs, and each cycle
+    /// tells how much of the CPU time efficiency cores gave.
+    #[test]
+    fn unpinned_engines_get_no_cpus_and_show_their_efficiency_cores() {
+        /// The n-th engine opened has 1,000 ns more behind it than the one
+        /// before, a quarter of each search's 400 ns on an efficiency core.
+        struct Free(AtomicUsize);
+        struct Session(u64);
+        impl EngineSessionFactory for Free {
+            fn open(
+                &self,
+                participant: &RuntimeParticipant,
+            ) -> PortFuture<'_, Result<Box<dyn EngineSession>, ApplicationError>> {
+                assert_eq!(
+                    participant.launch.allocated_cpus,
+                    CpuAllocation::Unrestricted
+                );
+                let opened = self.0.fetch_add(1, Ordering::Relaxed) as u64;
+                Box::pin(async move { Ok(Box::new(Session(opened)) as Box<dyn EngineSession>) })
+            }
+        }
+        impl EngineSession for Session {
+            fn inspect(&mut self) -> PortFuture<'_, Result<EngineInspection, ApplicationError>> {
+                Box::pin(async { Ok(EngineInspection::default()) })
+            }
+            fn is_ready(&mut self) -> PortFuture<'_, Result<(), ApplicationError>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn set_option(
+                &mut self,
+                _: &str,
+                _: Option<&str>,
+            ) -> PortFuture<'_, Result<(), ApplicationError>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn new_game(&mut self) -> PortFuture<'_, Result<(), ApplicationError>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn search(
+                &mut self,
+                _: SearchRequest,
+            ) -> PortFuture<'_, Result<SearchObservation, ApplicationError>> {
+                self.0 += 1_000;
+                let mut asked = false;
+                Box::pin(std::future::poll_fn(move |_| {
+                    // The other engines get their turn before the answer.
+                    if std::mem::replace(&mut asked, true) {
+                        Poll::Ready(Ok(observation()))
+                    } else {
+                        Poll::Pending
+                    }
+                }))
+            }
+            fn start_search(
+                &mut self,
+                _: SearchRequest,
+            ) -> PortFuture<'_, Result<(), ApplicationError>> {
+                unreachable!("a loaded read awaits its searches")
+            }
+            fn stop(
+                &mut self,
+                _: u64,
+            ) -> PortFuture<'_, Result<SearchObservation, ApplicationError>> {
+                Box::pin(async { Ok(observation()) })
+            }
+            fn shutdown(&mut self) -> PortFuture<'_, Result<(), ApplicationError>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn cpu_time(&mut self) -> Option<ProcessCpuTime> {
+                let (engine, searches) = (self.0 % 1_000, self.0 / 1_000);
+                Some(ProcessCpuTime {
+                    total_ns: 1_000 * engine + 400 * searches,
+                    efficiency_ns: Some(1_000 * engine + 100 * searches),
+                })
+            }
+        }
+
+        let participants = participants(&[("A", 1), ("B", 1)]);
+        let mut design = loaded_design(2, 2, 2);
+        design.loaded = Some(NpsLoad {
+            cores: vec![Vec::new(); 2],
+            pinned: false,
+            counted_positions: 2,
+        });
+        let kept = Kept::default();
+        let free = Free(AtomicUsize::new(0));
+        block_on(RunNps::execute(&free, &participants, &design, 0..1, &kept)).unwrap();
+        let engines = kept.engines.into_inner().unwrap();
+        let samples = kept.samples.into_inner().unwrap();
+        let report = summarize_nps(&design, &participants, &samples, &engines, 10).unwrap();
+        assert_eq!(report.engines.len(), 2);
+        for engine in &report.engines {
+            assert!(engine.engine.cpus.is_empty());
+            assert_eq!(engine.engine.cpu_ns, 800);
+            assert_eq!(engine.efficiency_core_share, Some(0.25));
+        }
     }
 
     #[test]

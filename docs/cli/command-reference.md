@@ -1136,7 +1136,7 @@ Options:
           Under --state cold, a `go depth D` before the charged search, between two ucinewgame, outside the timed interval
 
       --loaded <ENGINES>
-          Loaded read: this many one-thread engines search at once, half of them for each arm, each pinned to a physical core of its own from --cores and timed by its process's CPU time. Needs --state session and x86-64 Windows
+          Loaded read: this many one-thread engines search at once, half of them for each arm, each pinned to a physical core of its own from --cores and timed by its process's CPU time. Needs --state session. macOS cannot pin: leave --cores out there
 
       --count-positions <N>
           In a loaded read, how many positions count, from the first. An engine that has searched them goes on with later ones, uncounted, until the last engine is done. Omitted: all of them count
@@ -1173,7 +1173,7 @@ Options:
           Advertised UCI spin option controlling engine search threads
 
       --headroom-cores <HEADROOM_CORES>
-          Whole physical cores a scaling sweep leaves free for the harness and the operating system, counted from the lowest-numbered
+          Whole physical cores a scaling sweep leaves free for the harness and the operating system, counted from the lowest-numbered. With --cores, the sweep uses the cores listed, one CPU of each, in their order
 
           [default: 1]
 

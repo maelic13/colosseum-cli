@@ -87,7 +87,28 @@ const AUTO_ON_ONE_CORE: [&str; 4] = ["--placement", "auto", "--headroom-cores", 
 #[cfg(not(target_os = "macos"))]
 const TWO_THREADS_ON_ONE_CPU: &str = "two has 2 threads but its game slot gives it 1 logical CPU; --cores-per-game or --cores-per-engine gives it more";
 
-/// The warning is on standard error and in the JSON value.
+/// Whether the CPUs this process may use are of several core types, where
+/// `auto` is refused.
+#[cfg(not(target_os = "macos"))]
+fn several_core_types() -> bool {
+    let topology = colosseum_engine::detect_cpu_topology().unwrap();
+    let characteristics = colosseum_engine::detect_cpu_characteristics(&topology).ok();
+    let allowed = colosseum_engine::detect_allowed_cpu_set(&topology).unwrap();
+    let allowed = allowed.cpus().unwrap();
+    match colosseum_engine::detect_core_types(&topology, characteristics.as_ref()) {
+        Ok(found) => {
+            let usable = found.types.iter().filter(|kind| {
+                let cpus = kind.logical_cpus.as_ref().unwrap();
+                cpus.iter().any(|cpu| allowed.contains(cpu))
+            });
+            usable.count() > 1
+        }
+        Err(unknown) => unknown.mixed,
+    }
+}
+
+/// The warning is on standard error and in the JSON value. Every command
+/// refuses `auto` on several core types.
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
@@ -140,6 +161,7 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
             &["--engine", "two", "--engine-option", "3:Threads=2"],
         ),
     ];
+    let several_core_types = several_core_types();
     for (command, threads) in commands {
         let output = cli()
             .args(command)
@@ -149,6 +171,14 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
             .output()
             .unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
+        if several_core_types {
+            assert_eq!(output.status.code(), Some(2), "{command:?}: {stderr}");
+            assert!(
+                stderr.contains("does not choose between core types"),
+                "{command:?}: {stderr}"
+            );
+            continue;
+        }
         assert!(output.status.success(), "{command:?}: {stderr}");
         assert_eq!(
             stderr.matches(TWO_THREADS_ON_ONE_CPU).count(),
@@ -164,7 +194,8 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
     }
 }
 
-/// The warning is on standard error and in the run record.
+/// The warning is on standard error and in the run record. On several core
+/// types, where `auto` is refused, only `off` is played.
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
@@ -196,6 +227,17 @@ fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
         (stderr, kept)
     };
 
+    let warns_of_nothing = |name: &str, threads: &str, placement: &[&str]| {
+        let (stderr, kept) = play(name, threads, placement);
+        assert!(!stderr.contains("threads but"), "{name}: {stderr}");
+        assert!(kept.is_empty(), "{name}: {kept:?}");
+    };
+    warns_of_nothing("off", "Threads=2", &["--placement", "off"]);
+    if several_core_types() {
+        return;
+    }
+    warns_of_nothing("within", "Threads=1", &AUTO_ON_ONE_CORE);
+
     let (stderr, kept) = play("over", "Threads=2", &AUTO_ON_ONE_CORE);
     assert_eq!(
         stderr.matches(TWO_THREADS_ON_ONE_CPU).count(),
@@ -203,13 +245,20 @@ fn a_run_warns_of_more_threads_than_the_slot_has_cpus_and_records_it() {
         "{stderr}"
     );
     assert_eq!(kept, [TWO_THREADS_ON_ONE_CPU]);
+}
 
-    for (name, threads, placement) in [
-        ("within", "Threads=1", &AUTO_ON_ONE_CORE[..]),
-        ("off", "Threads=2", &["--placement", "off"][..]),
-    ] {
-        let (stderr, kept) = play(name, threads, placement);
-        assert!(!stderr.contains("threads but"), "{name}: {stderr}");
-        assert!(kept.is_empty(), "{name}: {kept:?}");
-    }
+/// macOS cannot pin a process, and says so instead of naming what it lacks.
+#[test]
+#[cfg(target_os = "macos")]
+fn auto_placement_on_macos_is_refused_with_the_reason() {
+    let engine = env!("CARGO_BIN_EXE_colosseum-uci-fixture");
+    let output = crate::cli_command()
+        .args(["match", engine, engine, "--games", "2", "--dry-run"])
+        .args(["--placement", "auto"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot pin a process to a CPU"), "{stderr}");
+    assert!(stderr.contains("--placement off"), "{stderr}");
 }

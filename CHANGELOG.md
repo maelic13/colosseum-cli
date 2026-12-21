@@ -38,14 +38,52 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   process's CPU time. The arms exchange cores every cycle, `--count-positions`
   says how many positions count, and an engine that is done keeps searching
   until the last one is. Everything else works as in other reads, `--dir`
-  included. It needs x86-64 Windows and `--state session`.
+  included. It needs Windows, Linux or macOS, and
+  `--state session`; macOS cannot pin, and its reads say so.
   See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
 
+- **On Windows Arm64, Linux and macOS, how long an engine was kept off its
+  processors.**
+  `games.jsonl` and the report of a lost game give `held_ns`, `kernel_ns` and `page_faults`
+  of each side's searches there too, as on x86-64 Windows. `capabilities` says
+  which clock reads an engine's CPU time, or why there is none.
+  See [docs/cli/run-directories.md](docs/cli/run-directories.md)
+- **Which cores are fast.** `capabilities` lists the host's core types with
+  their cores, the fastest first (`core_types`), or says why they are not known.
+  On Linux it also reads the kernel's list of each core type's CPUs. macOS
+  gives the number of each type.
+  See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
+- **`nps --scale-threads` without pinning** on macOS, which cannot pin a
+  process and refused the sweep before. It uses at most as many threads as there
+  are fast cores, and its output says that nothing was pinned.
+  See [docs/cli/nps.md](docs/cli/nps.md#without-pinning)
+
+- **Speed and depth by side.** `stats`, `result.json` and `results.txt` give
+  each engine's nodes per second over its own time, without the harness's
+  round trip, and for a two-engine run the ratio of the sides, and each side's
+  speed and depth over each fifth of the games, with the fifth's time window, so
+  that a drift over the run shows.
+  See [docs/cli/stats.md](docs/cli/stats.md)
+
 ### Changed
-- **An `nps` engine with `--cores` is pinned before it starts** on Windows,
-  where it ran its first instructions on any CPU before.
+- **`--placement auto` no longer chooses between core types.** On a processor
+  with fast and slow cores it refuses and prints the CPUs of each type and of
+  all of them, to pass to `--placement`: only you know whether a run should
+  use the fast cores, the slow ones or all. Before, it took the fast cores on
+  Windows, and on Linux only where the kernel gave them a higher capacity.
+  Where the system cannot pin at all, as on macOS, `auto` and CPU lists now
+  say so. `nps --scale-threads` refuses the same way, and takes `--cores` to
+  run on cores of your choice.
+  See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
+- **An `nps` engine with `--cores` is pinned before it starts** on Windows
+  and Linux, where it ran its first instructions on any CPU before.
 
 ### Fixed
+- **Engines end when the CLI is killed on macOS.** One that did not notice that
+  its input had closed could run on alone.
+- **The Intel build measures host load correctly on Apple Silicon.** Under
+  Rosetta it took an engine's CPU time as 42 times smaller than it was, so the
+  engines' own work counted as outside load.
 - **A run's `--json` output and its record hold the same host load.** The
   output could count one more half-second interval, which closed after
   `run-record.json` was finished.

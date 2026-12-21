@@ -17,6 +17,8 @@ struct FixtureArgs {
     uciok_after_ms: u64,
     /// Append every command received here, after this process's identifier.
     log_commands: Option<std::path::PathBuf>,
+    /// Live on for ten minutes after the input closes without a `quit`.
+    ignore_closed_input: bool,
     /// Delay between `quit` and the exit: a slow shutdown.
     exit_after_quit_ms: u64,
     /// A search in timed phases. Each line is flushed as it is written, so each
@@ -69,6 +71,8 @@ fn arguments() -> FixtureArgs {
             parsed.crash_on_go = true;
         } else if argument == "--hang-on-go" {
             parsed.hang_on_go = true;
+        } else if argument == "--ignore-closed-input" {
+            parsed.ignore_closed_input = true;
         } else if argument == "--legal-sequence" {
             parsed.legal_sequence = true;
         } else if argument == "--overlong-before-bestmove" {
@@ -206,7 +210,7 @@ fn main() -> std::io::Result<()> {
             "isready" => writeln!(stdout, "readyok")?,
             "quit" => {
                 std::thread::sleep(Duration::from_millis(arguments.exit_after_quit_ms));
-                break;
+                return Ok(());
             }
             "stop" if searching => {
                 writeln!(stdout, "bestmove e2e4")?;
@@ -296,6 +300,9 @@ fn main() -> std::io::Result<()> {
         }
         stdout.flush()?;
     }
+    if arguments.ignore_closed_input {
+        std::thread::sleep(Duration::from_secs(600));
+    }
     Ok(())
 }
 
@@ -376,6 +383,9 @@ fn write_scripted_bestmove(
         {
             std::thread::sleep(Duration::from_millis(1));
         }
+        // The early answer is in the pipe. A busy harness still needs a moment
+        // to read it before this answer makes it send the next command.
+        std::thread::sleep(Duration::from_millis(50));
     }
     let nodes = arguments.reported_nodes.unwrap_or(1);
     writeln!(output, "info depth 1 nodes {nodes} score cp 0")?;

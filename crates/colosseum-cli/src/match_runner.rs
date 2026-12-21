@@ -14,12 +14,13 @@ use colosseum_core::{
     Termination, TimeControl, is_hash_option, is_thread_option,
 };
 use colosseum_engine::{
-    AllowedCpuSet, ClockAccountingReport, CoreClass, CpuCharacteristics, CpuPlacementPolicy,
-    CpuTopology, EngineCpuPlacement, EngineFaultKind, EngineGameSpec, GameFault, GamePairIdentity,
-    GameSide, GameSlotCpuAllocation, GameSpec, KeptEngine, LiveGameState, MoveCounterSources,
-    OpeningList, ResolvedOpening, SlotAllocation, allocate_game_slots, detect_allowed_cpu_set,
-    detect_cpu_characteristics, detect_cpu_topology, load_openings_named, plan_cpu_placement,
-    run_game, run_game_keeping,
+    AffinityCapability, AffinitySupportLevel, AllowedCpuSet, ClockAccountingReport, CoreClass,
+    CoreTypes, CpuCharacteristics, CpuPlacementPolicy, CpuTopology, EngineCpuPlacement,
+    EngineFaultKind, EngineGameSpec, GameFault, GamePairIdentity, GameSide, GameSlotCpuAllocation,
+    GameSpec, KeptEngine, LiveGameState, MoveCounterSources, OpeningList, ResolvedOpening,
+    SlotAllocation, UnknownCoreTypes, affinity_capability, allocate_game_slots,
+    detect_allowed_cpu_set, detect_core_types, detect_cpu_characteristics, detect_cpu_topology,
+    load_openings_named, plan_cpu_placement, run_game, run_game_keeping,
 };
 use colosseum_uci::SpawnOptions;
 use serde::{Deserialize, Serialize};
@@ -196,7 +197,8 @@ mod tests {
             allocated_cpus: CpuAllocation::Enforced(vec![1.into()]),
             ..EngineLaunchSpec::path_only("engine".into())
         };
-        let plan = plan_execution(
+        let plan = plan_execution_on(
+            || panic!("CPUs given by hand need no reading of the host"),
             &engine_a,
             &engine_b,
             1,
@@ -265,6 +267,7 @@ mod tests {
                 cpus: (0..cores).map(Into::into).collect(),
             },
             characteristics: CpuCharacteristics::unknown(&topology).unwrap(),
+            core_types: Err(UnknownCoreTypes::unknown("not reported")),
             topology,
         }
     }
@@ -285,6 +288,50 @@ mod tests {
             },
             None,
         )
+    }
+
+    /// `auto` does not choose between the types of a hybrid host, and a system
+    /// that cannot pin refuses every placement that would.
+    #[test]
+    fn auto_on_a_hybrid_host_and_placement_without_pinning_are_refused() {
+        let mut hybrid = host(4);
+        for (index, core) in hybrid.characteristics.cores.iter_mut().enumerate() {
+            core.core_class = CoreClass::WindowsEfficiencyClass(u8::from(index < 2));
+        }
+        hybrid.core_types = colosseum_engine::core_types_from_classes(
+            &hybrid.characteristics,
+            colosseum_engine::CoreTypeSource::WindowsEfficiencyClass,
+        );
+        let engine = EngineLaunchSpec::path_only("engine".into());
+        let refused = plan_execution_on(
+            || Ok(hybrid.clone()),
+            &engine,
+            &engine,
+            1,
+            SlotAllocation::Shared { cores_per_game: 1 },
+            CpuPlacementPolicy::auto(0),
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            refused.contains("efficiency class 1 0-1; efficiency class 0 2-3")
+                && refused.contains("(0-3)"),
+            "{refused}"
+        );
+
+        let unpinnable = AffinityCapability {
+            level: AffinitySupportLevel::Unavailable,
+            mechanism: None,
+            constraints: Vec::new(),
+            reason: Some("no such call".into()),
+        };
+        let refused = pinning_available(&unpinnable).unwrap_err().to_string();
+        assert!(
+            refused.contains("cannot pin a process to a CPU (no such call); use --placement off"),
+            "{refused}"
+        );
+        assert!(pinning_available(&affinity_capability()).is_ok() || cfg!(target_os = "macos"));
     }
 
     #[test]
@@ -366,6 +413,7 @@ mod tests {
                 cpus: (0..cores * 2).map(Into::into).collect(),
             },
             characteristics: CpuCharacteristics::unknown(&topology).unwrap(),
+            core_types: Err(UnknownCoreTypes::unknown("not reported")),
             topology,
         }
     }

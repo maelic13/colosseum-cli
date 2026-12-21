@@ -298,6 +298,14 @@ fn a_match_journals_each_sides_phase_maxima_and_writes_the_overhead_beside_the_t
             ),
         ],
     );
+    // Engine A sleeps through its delays, so it is held for them. The figures
+    // exist exactly where the process's CPU time can be read.
+    if colosseum_uci::cpu_time_support().is_ok() {
+        assert!(a["held_ns"].as_i64().unwrap() >= 60_000_000, "{a}");
+        assert!(a["kernel_ns"].is_u64() && a["page_faults"].is_u64(), "{a}");
+    } else {
+        assert!(a.get("held_ns").is_none(), "{a}");
+    }
     // Engine B has no delays and figures of its own.
     let b = &game["clock"]["black_round_trip"];
     assert!(b["searches"].as_u64().unwrap() > 0, "{game}");

@@ -1,11 +1,12 @@
-//! Read-only probe of the host's CPUs: topology, allowed set, class, affinity.
+//! Read-only probe of the host's CPUs: topology, allowed set, types, affinity,
+//! and whether an engine's CPU time can be read.
 
 use std::collections::BTreeSet;
 
 use colosseum_engine::{
-    AffinityCapability, AllowedCpuSet, CacheDomainId, CoreClass, CpuCharacteristics, CpuTopology,
-    NumaNodeId, SiblingMapping, affinity_capability, detect_allowed_cpu_set,
-    detect_cpu_characteristics, detect_cpu_topology,
+    AffinityCapability, AllowedCpuSet, CacheDomainId, CoreClass, CoreTypes, CpuCharacteristics,
+    CpuTopology, NumaNodeId, SiblingMapping, affinity_capability, detect_allowed_cpu_set,
+    detect_core_types, detect_cpu_characteristics, detect_cpu_topology,
 };
 use serde::Serialize;
 
@@ -54,7 +55,17 @@ pub struct CapabilitiesReport {
     pub topology: Probe<CpuTopology>,
     pub allowed_cpus: Probe<AllowedCpuSet>,
     pub core_characteristics: Probe<CpuCharacteristics>,
+    pub core_types: Probe<CoreTypes>,
     pub hard_affinity: AffinityCapability,
+    pub engine_cpu_time: Probe<EngineCpuTime>,
+}
+
+/// The clock behind `held_ns` and a loaded speed read.
+#[derive(Debug, Serialize)]
+pub struct EngineCpuTime {
+    pub mechanism: &'static str,
+    /// Whether the time spent on efficiency cores is known too.
+    pub tells_efficiency_cores: bool,
 }
 
 #[must_use]
@@ -63,7 +74,7 @@ pub fn probe() -> CapabilitiesReport {
         Ok(topology) => Probe::available(topology),
         Err(error) => Probe::unavailable(error.to_string()),
     };
-    let (allowed_cpus, core_characteristics) = if let Some(topology) = &topology.value {
+    let (allowed_cpus, core_characteristics, core_types) = if let Some(topology) = &topology.value {
         let allowed = match detect_allowed_cpu_set(topology) {
             Ok(AllowedCpuSet::Known { source, cpus }) => {
                 Probe::available(AllowedCpuSet::Known { source, cpus })
@@ -75,10 +86,21 @@ pub fn probe() -> CapabilitiesReport {
             Ok(characteristics) => Probe::available(characteristics),
             Err(error) => Probe::unavailable(error.to_string()),
         };
-        (allowed, characteristics)
+        let types = match detect_core_types(topology, characteristics.value.as_ref()) {
+            Ok(types) => Probe::available(types),
+            Err(unknown) if unknown.mixed => {
+                Probe::unavailable(format!("mixed, but not which CPU is which: {unknown}"))
+            }
+            Err(unknown) => Probe::unavailable(unknown.reason),
+        };
+        (allowed, characteristics, types)
     } else {
         let reason = "topology detection is unavailable";
-        (Probe::unavailable(reason), Probe::unavailable(reason))
+        (
+            Probe::unavailable(reason),
+            Probe::unavailable(reason),
+            Probe::unavailable(reason),
+        )
     };
 
     CapabilitiesReport {
@@ -89,7 +111,15 @@ pub fn probe() -> CapabilitiesReport {
         topology,
         allowed_cpus,
         core_characteristics,
+        core_types,
         hard_affinity: affinity_capability(),
+        engine_cpu_time: match colosseum_uci::cpu_time_support() {
+            Ok(source) => Probe::available(EngineCpuTime {
+                mechanism: source.mechanism(),
+                tells_efficiency_cores: source.tells_efficiency_cores(),
+            }),
+            Err(reason) => Probe::unavailable(reason),
+        },
     }
 }
 
@@ -156,6 +186,21 @@ pub fn render_text(report: &CapabilitiesReport) -> String {
             line(format!("last-level cache domains: unavailable - {reason}"));
         }
     }
+    line(match &report.core_types.value {
+        Some(known) => format!(
+            "core types: {}",
+            known
+                .types
+                .iter()
+                .map(|kind| format!("{} x {}", kind.physical_cores, kind.name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        None => format!(
+            "core types: unavailable - {}",
+            reason_of(&report.core_types.reason)
+        ),
+    });
     line(format!(
         "hard affinity: {}",
         match report.hard_affinity.level {
@@ -172,6 +217,13 @@ pub fn render_text(report: &CapabilitiesReport) -> String {
     if let Some(reason) = &report.hard_affinity.reason {
         line(format!("affinity reason: {reason}"));
     }
+    line(match &report.engine_cpu_time.value {
+        Some(time) => format!("engine CPU time: {}", time.mechanism),
+        None => format!(
+            "engine CPU time: unavailable - {}",
+            reason_of(&report.engine_cpu_time.reason)
+        ),
+    });
     out
 }
 
@@ -235,13 +287,15 @@ mod tests {
     use super::*;
 
     /// The headings printed on every host.
-    const HEADINGS: [&str; 7] = [
+    const HEADINGS: [&str; 9] = [
         "platform:",
         "topology:",
         "allowed logical CPUs:",
         "core class / NUMA:",
         "last-level cache domains:",
+        "core types:",
         "hard affinity:",
+        "engine CPU time:",
         "build: colosseum-cli ",
     ];
 
@@ -263,7 +317,9 @@ mod tests {
             }),
             allowed_cpus: Probe::unavailable("no logical CPU identities"),
             core_characteristics: Probe::unavailable("logical CPU identities are unavailable"),
+            core_types: Probe::unavailable("no core types"),
             hard_affinity: colosseum_engine::affinity_capability(),
+            engine_cpu_time: Probe::unavailable("no CPU clock"),
         }
     }
 

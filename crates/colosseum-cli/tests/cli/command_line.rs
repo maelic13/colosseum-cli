@@ -1168,6 +1168,13 @@ fn fixed_match_resolves_direct_per_side_cpu_controls() {
         ])
         .output()
         .unwrap();
+    // macOS cannot pin a process, so it refuses CPUs named for one.
+    if cfg!(target_os = "macos") {
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("cannot pin a process to a CPU"), "{stderr}");
+        return;
+    }
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

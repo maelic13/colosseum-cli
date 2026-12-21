@@ -314,7 +314,107 @@ pub(crate) fn run_results_lines(results: &crate::stats_replay::RunResults) -> Ve
             lines.push(format!("{}: {}", engine.engine, node_budget_text(budget)));
         }
     }
+    if let Some(sides) = &telemetry.sides {
+        lines.extend(side_lines(&telemetry.engines, sides));
+    }
     lines
+}
+
+/// The two sides' speed over their own time and their depth, over the run and
+/// by fifths of its games. A figure the moves do not give is left out.
+fn side_lines(
+    engines: &[crate::pgn_telemetry::EngineTelemetryReport],
+    sides: &crate::pgn_telemetry::SideComparison,
+) -> Vec<String> {
+    let speed = |nps: f64| format!("{:.3}M", nps / 1e6);
+    let ratio =
+        |ratio: Option<f64>| ratio.map_or_else(String::new, |ratio| format!("; B/A {ratio:.4}"));
+    let mut lines = Vec::new();
+    let overall = sides
+        .engines
+        .iter()
+        .filter_map(|name| engines.iter().find(|engine| engine.engine == *name))
+        .filter_map(|engine| {
+            Some(format!(
+                "{} {}",
+                engine.engine,
+                speed(engine.engine_time_nps?)
+            ))
+        })
+        .collect::<Vec<_>>();
+    if !overall.is_empty() {
+        lines.push(format!(
+            "nodes per second over the engines' own time: {}{}",
+            overall.join(", "),
+            ratio(sides.engine_time_nps_b_over_a)
+        ));
+    }
+    if !sides.fifths.is_empty() {
+        lines.push("by fifths of the games, in the order they ended:".into());
+    }
+    for fifth in &sides.fifths {
+        let window = match (fifth.started_unix_us, fifth.ended_unix_us) {
+            (Some(start), Some(end)) => format!(", {} to {} UTC", utc_text(start), utc_text(end)),
+            _ => String::new(),
+        };
+        let engines = fifth
+            .engines
+            .iter()
+            .map(|engine| {
+                let mut parts = Vec::new();
+                if let Some(depth) = engine.depth {
+                    parts.push(format!("depth {depth:.2}"));
+                }
+                if let Some(depth) = engine.non_mate_depth {
+                    parts.push(format!("{depth:.2} without mate scores"));
+                }
+                if let Some(nps) = engine.engine_time_nps {
+                    parts.push(format!("{} NPS", speed(nps)));
+                }
+                if parts.is_empty() {
+                    parts.push("no figures".into());
+                }
+                format!("{} {}", engine.engine, parts.join(", "))
+            })
+            .collect::<Vec<_>>();
+        lines.push(format!(
+            "  fifth {} ({} game{}{window}): {}{}",
+            fifth.fifth,
+            fifth.games,
+            if fifth.games == 1 { "" } else { "s" },
+            engines.join("; "),
+            ratio(fifth.engine_time_nps_b_over_a)
+        ));
+    }
+    lines
+}
+
+/// `2026-12-21 21:03:05`, from microseconds since the Unix epoch.
+fn utc_text(unix_us: u64) -> String {
+    let seconds = unix_us / 1_000_000;
+    let (days, time) = (seconds / 86_400, seconds % 86_400);
+    // Civil date from days since 1970-01-01, in 400-year eras that begin on
+    // 1 March.
+    let days = days as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        time / 3_600,
+        time / 60 % 60,
+        time % 60
+    )
 }
 
 /// `node budget 5,000: largest 5,000 nodes reported; 0 of 120 moves over`.
@@ -761,6 +861,14 @@ pub(crate) fn parse_u32_five(value: &str) -> Result<[u32; 5], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_written_as_its_utc_date_and_clock() {
+        assert_eq!(utc_text(0), "1970-01-01 00:00:00");
+        // Leap day of a leap year divisible by 400.
+        assert_eq!(utc_text(951_782_400_000_000), "2000-02-29 00:00:00");
+        assert_eq!(utc_text(1_798_059_785_999_999), "2026-12-23 21:03:05");
+    }
 
     use std::path::PathBuf;
 

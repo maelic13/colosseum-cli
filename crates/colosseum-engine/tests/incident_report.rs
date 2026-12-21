@@ -1,6 +1,7 @@
 //! An engine that starts but never speaks UCI is a setup crash and leaves an
 //! incident file. The incident directory can be set once per process, so this
-//! test has a binary of its own.
+//! test has a binary of its own. Its name avoids "setup", for which Windows
+//! asks for administrator rights before it runs a program.
 
 use std::time::Duration;
 

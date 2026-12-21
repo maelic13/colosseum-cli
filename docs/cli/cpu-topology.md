@@ -4,8 +4,8 @@ Run `colosseum-cli capabilities` to inspect this machine without launching an
 engine or creating a run directory. Add `--json` for one stable machine-readable
 document containing the build (`build`: version, commit and whether its
 sources differed from it), the topology, current-process restrictions, core class,
-NUMA and last-level cache metadata, affinity mechanism, limitations and
-unavailable reasons. Because this
+NUMA and last-level cache metadata, core types, affinity mechanism, the clock that reads an
+engine's CPU time (`engine_cpu_time`), limitations and unavailable reasons. Because this
 is a read-only probe, `--dry-run` is rejected as meaningless.
 
 Colosseum obtains physical-core and simultaneous-multithreading relationships
@@ -36,6 +36,22 @@ An unknown class is kept as unknown, and a core the operating system reported
 no cache for keeps no cache domain. This avoids silently treating unlike cores
 as equivalent when the operating system supplies no trustworthy signal.
 
+`capabilities` also lists the host's core types with their cores, the fastest
+first (`core_types`), or says why they are not known. `--placement auto` reads
+them to refuse a hybrid host (below).
+
+| Platform | Source of the core types |
+|---|---|
+| Windows | CPU Set `EfficiencyClass` |
+| Linux | The kernel's CPU list of each core type's counter unit (`/sys/devices/*/cpus`, such as `cpu_core` and `cpu_atom` on a hybrid Intel processor); else differing `cpu_capacity` values; else, for one type, a single `/sys/devices/cpu` on Intel and the processor's own topology leaf on AMD |
+| macOS | `hw.perflevel*`: the number of cores of each type, not which they are |
+
+None of these needs a list of processors, so a new one is recognised as long
+as its system reports it the same way. An AMD processor that mixes core types
+says so, but Linux does not always say which CPU is which; `capabilities` then
+reports it as mixed. In a virtual machine no core type is reported, because the
+outer system decides which real core runs a CPU.
+
 Cache domains are the sharing sets at a core's last reported cache level,
 numbered in ascending order of their lowest member CPU so the identity is
 stable between runs. On a multi-die part this is the chiplet boundary: two
@@ -59,7 +75,7 @@ The placement-policy resolver has three modes:
 
 | Mode | Selection |
 |---|---|
-| `auto` | Physical cores from the allowed set, highest-performance class only where classes differ, leaving one whole physical core free by default; the headroom is configurable. Each core carries all its SMT siblings, or one logical CPU when an engine runs more than one thread |
+| `auto` | Physical cores from the allowed set, counted alike, leaving one whole physical core free by default; the headroom is configurable. Each core carries all its SMT siblings, or one logical CPU when an engine runs more than one thread. Refused where the allowed cores are of more than one known type |
 | `off` | No CPU selection or affinity request |
 | explicit CPU list | Exactly the named group-qualified logical CPU identities |
 
@@ -71,16 +87,35 @@ systems route interrupts and housekeeping there first, and an engine pinned to
 it pays for them on its own clock. On a 16-core, 32-thread host the default
 leaves core 0 (CPUs 0 and 16) free and plays on cores 1–15.
 
-Placement knows nothing about any particular processor. It reads core class,
+Placement knows nothing about any particular processor. It reads core types,
 NUMA node and last-level cache domain from the operating system and decides
-from those alone. On a host whose classes differ, `auto` selects the
-highest-performance class only, because mixed classes make game slots unequal.
+from those alone.
+
+**`auto` does not choose between core types.** Which cores a run should use on
+a hybrid processor depends on what it measures: the fast ones for one kind of
+game slot, the slow ones for more slots, or all of them for the most games,
+accepting that slots differ in speed. Only you know which, so where the cores
+`auto` may use are of more than one type, it refuses and prints the CPUs of
+each type and of all of them, ready to pass to `--placement`:
+
+```text
+automatic CPU placement does not choose between core types, and the CPUs it may use are of several: efficiency class 1 0-7; efficiency class 0 8-15; give a CPU list instead, of one type or all of them (0-15)
+```
+
+A list of your own is always accepted, mixed or not. With mixed cores each
+game is still fair, as both engines of a game share its slot, but a game on a
+slow core is in effect played at a shorter time control. With `--ponder` or
+`--cores-per-engine` the two engines have cores of their own; placement keeps
+both on one type where it can and records any mismatch. `games.jsonl` records
+each game's slot, so results can be compared by slot afterwards. If your
+system already restricts the CLI to one type, for example with `taskset` or
+`start /affinity`, `auto` uses those cores without complaint.
 
 Where the operating system's own evidence is too thin to decide, `auto`
 refuses, names the detected topology and asks for an explicit CPU list rather
 than guessing:
 
-- the host reports mixed core classes and at least one of them is unknown;
+- the host mixes core types but does not say which CPU has which;
 - the host reports a cache domain for some cores and none for others;
 - the host reports no cache topology at all for a part it also reports as
   spanning more than one NUMA node.
@@ -95,9 +130,8 @@ SMT sibling belonging to a selected core, except for engines that run more
 than one thread (below). Explicit lists are canonicalized and
 validated against both the discovered and allowed logical identities, but may
 intentionally name part of a physical core. Both modes require the exact
-sibling map; on macOS they therefore report that the selection cannot yet be
-resolved rather than guessing CPU identities. `off` remains available without
-a sibling map or allowed-set identity.
+sibling map and a system that can pin; macOS can do neither, so they are
+refused there with that reason. `off` remains available everywhere.
 
 **Engines with more than one thread.** When any engine of a run is set to
 search with more than one thread, `auto` gives every slot one logical CPU per
@@ -194,9 +228,15 @@ The OS adapter has an explicit capability contract:
 | Linux | `sched_setaffinity` for every current process thread, followed by per-thread read-back verification | Newly observed threads are rescanned until the process thread set is stable |
 | macOS | Unavailable | Public affinity tags are scheduler hints, not verifiable logical-CPU pinning |
 
+`nps` pins an engine before it runs its first instruction: on Windows while the
+process is suspended, on Linux by a mask it inherits as it starts. A game's
+engine is pinned right after its start, before the UCI handshake.
+
 Any requested hard placement that cannot be applied or verified is a run
 error. It is never silently changed to advisory placement or normal scheduling.
 The explicit `off` mode is different: it is a successful, recorded no-op and
 leaves scheduling to the operating system. Consequently, a clock match remains
 valid on macOS when placement is `off`; only a hard-placement request is
-rejected there.
+rejected there. The two speed reads that would pin their engines,
+`nps --loaded` and `nps --scale-threads`, run without it there and say so
+([speed](nps.md#without-pinning)).

@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 
 use colosseum_application::CpuAllocation;
 use colosseum_engine::{
-    AllowedCpuSet, CacheDomainId, CharacteristicsSource, CoreClass, CpuCharacteristics,
-    CpuPlacementPolicy, CpuTopology, LogicalCpuId, NumaNodeId, PhysicalCore,
+    AllowedCpuSet, CacheDomainId, CharacteristicsSource, CoreClass, CoreTypeSource,
+    CpuCharacteristics, CpuPlacementPolicy, CpuTopology, LogicalCpuId, NumaNodeId, PhysicalCore,
     PhysicalCoreCharacteristics, PlacementAsymmetry, SiblingMapping, SlotAllocation,
-    TopologySource, allocate_game_slots, plan_cpu_placement,
+    TopologySource, allocate_game_slots, core_types_from_classes, plan_cpu_placement,
 };
 use serde::Deserialize;
 
@@ -25,8 +25,13 @@ struct RecordedFixture {
     /// Whole physical cores `auto` leaves free.
     #[serde(default)]
     headroom_physical_cores: usize,
+    /// What `auto` refuses with, instead of a pool.
+    #[serde(default)]
+    expected_refusal: Option<String>,
     /// The logical CPUs `auto` selects, before slots are allocated.
+    #[serde(default)]
     expected_pool: Vec<[u32; 2]>,
+    #[serde(default)]
     expected: Vec<ExpectedSlot>,
 }
 
@@ -122,13 +127,24 @@ fn recorded_topology_corpus_selects_exact_expected_cpu_lists() {
                 })
                 .collect(),
         };
-        let plan = plan_cpu_placement(
+        let planned = plan_cpu_placement(
             &topology,
             &allowed,
             &characteristics,
+            &core_types_from_classes(&characteristics, CoreTypeSource::WindowsEfficiencyClass),
             &CpuPlacementPolicy::auto(fixture.headroom_physical_cores),
-        )
-        .unwrap_or_else(|error| panic!("{} planning failed: {error}", fixture.name));
+        );
+        if let Some(refusal) = &fixture.expected_refusal {
+            let error = planned.expect_err(&fixture.name).to_string();
+            assert!(
+                error.contains(refusal.as_str()),
+                "{}: {error}",
+                fixture.name
+            );
+            continue;
+        }
+        let plan =
+            planned.unwrap_or_else(|error| panic!("{} planning failed: {error}", fixture.name));
         assert_eq!(
             plan.logical_cpus(),
             Some(ids(&fixture.expected_pool)),

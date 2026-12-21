@@ -5,6 +5,7 @@
 pub mod affinity;
 pub mod allowed_cpus;
 pub mod characteristics;
+pub mod core_types;
 pub mod host_load;
 #[cfg(feature = "runner")]
 pub mod incidents;
@@ -34,6 +35,10 @@ pub use characteristics::{
 };
 #[cfg(feature = "runner")]
 pub use colosseum_uci::Score;
+pub use core_types::{
+    CoreType, CoreTypeSource, CoreTypes, UnknownCoreTypes, core_types_from_classes,
+    detect_core_types,
+};
 #[cfg(feature = "runner")]
 pub use live::{EvalPoint, LiveGameHandle, LiveGameState, LiveSearch};
 #[cfg(feature = "runner")]
@@ -60,5 +65,5 @@ pub use runner::{
 pub use suite_input::{SuiteInputFormat, parse_suite_input};
 pub use topology::{
     CpuTopology, LogicalCpuId, PhysicalCore, SiblingMapping, TopologyError, TopologySource,
-    detect_cpu_topology,
+    cpu_list_text, detect_cpu_topology,
 };

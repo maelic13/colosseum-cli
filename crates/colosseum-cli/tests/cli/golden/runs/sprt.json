@@ -1250,7 +1250,7 @@
         },
         "status": "inconclusive"
       },
-      "results.txt": "Elo and nElo unavailable: the observed sample has zero variance\nPtnml: [0, 0, 3, 0, 0]\nNew: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nOld: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nterminations: Checkmate 4, MaxMoves 2\n  New: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\n  Old: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\nfaults: none\ntime losses: none\nNew: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nOld: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move",
+      "results.txt": "Elo and nElo unavailable: the observed sample has zero variance\nPtnml: [0, 0, 3, 0, 0]\nNew: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nOld: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nterminations: Checkmate 4, MaxMoves 2\n  New: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\n  Old: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\nfaults: none\ntime losses: none\nNew: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nOld: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nby fifths of the games, in the order they ended:\n  fifth 1 (2 games, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 2 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 3 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 4 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 5 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores",
       "run-record.json": {
         "anomalies": [],
         "command": "sprt",
@@ -1487,6 +1487,104 @@
             "excluded_opening_moves": 0,
             "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
             "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "sides": {
+              "engines": [
+                "New",
+                "Old"
+              ],
+              "fifths": [
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 1,
+                  "games": 2,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 2,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 3,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 4,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 5,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                }
+              ]
+            },
             "status": "available",
             "supported_syntaxes": [
               "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
@@ -2342,6 +2440,104 @@
           "excluded_opening_moves": 0,
           "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
           "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+          "sides": {
+            "engines": [
+              "New",
+              "Old"
+            ],
+            "fifths": [
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "New",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "depth": 1.0,
+                    "engine": "Old",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 1,
+                "games": 2,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "New",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "depth": 1.0,
+                    "engine": "Old",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 2,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "New",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "depth": 1.0,
+                    "engine": "Old",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 3,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "New",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "depth": 1.0,
+                    "engine": "Old",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 4,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              },
+              {
+                "ended_unix_us": "<volatile>",
+                "engines": [
+                  {
+                    "depth": 1.0,
+                    "engine": "New",
+                    "non_mate_depth": 1.0
+                  },
+                  {
+                    "depth": 1.0,
+                    "engine": "Old",
+                    "non_mate_depth": 1.0
+                  }
+                ],
+                "fifth": 5,
+                "games": 1,
+                "started_unix_us": "<volatile>"
+              }
+            ]
+          },
           "status": "available",
           "supported_syntaxes": [
             "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",
@@ -3637,7 +3833,7 @@
         },
         "status": "inconclusive"
       },
-      "results.txt": "Elo and nElo unavailable: the observed sample has zero variance\nPtnml: [0, 0, 3, 0, 0]\nNew: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nOld: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nterminations: Checkmate 4, MaxMoves 2\n  New: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\n  Old: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\nfaults: none\ntime losses: none\nNew: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nOld: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move",
+      "results.txt": "Elo and nElo unavailable: the observed sample has zero variance\nPtnml: [0, 0, 3, 0, 0]\nNew: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nOld: as White 1 W / 1 D / 1 L of 3, score 50.0%; as Black 1 W / 1 D / 1 L of 3, score 50.0%\nterminations: Checkmate 4, MaxMoves 2\n  New: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\n  Old: won Checkmate 2; drew MaxMoves 2; lost Checkmate 2\nfaults: none\ntime losses: none\nNew: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nOld: 23 of 23 moves annotated (100.0%); depth 1.00 mean, 1 median; without mate scores 1.00 mean, 1 median over 23 moves; 1 nodes per move; <n> ms per move\nby fifths of the games, in the order they ended:\n  fifth 1 (2 games, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 2 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 3 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 4 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores\n  fifth 5 (1 game, <stamp> to <stamp> UTC): New depth 1.00, 1.00 without mate scores; Old depth 1.00, 1.00 without mate scores",
       "run-record.json": {
         "anomalies": [],
         "command": "sprt",
@@ -3874,6 +4070,104 @@
             "excluded_opening_moves": 0,
             "node_semantics_warning": "implied NPS is comparable only when node accounting has compatible semantics, normally within the same engine lineage",
             "opening_exclusion": "OpeningPlyCount tag, then per-move book comments",
+            "sides": {
+              "engines": [
+                "New",
+                "Old"
+              ],
+              "fifths": [
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 1,
+                  "games": 2,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 2,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 3,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 4,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                },
+                {
+                  "ended_unix_us": "<volatile>",
+                  "engines": [
+                    {
+                      "depth": 1.0,
+                      "engine": "New",
+                      "non_mate_depth": 1.0
+                    },
+                    {
+                      "depth": 1.0,
+                      "engine": "Old",
+                      "non_mate_depth": 1.0
+                    }
+                  ],
+                  "fifth": 5,
+                  "games": 1,
+                  "started_unix_us": "<volatile>"
+                }
+              ]
+            },
             "status": "available",
             "supported_syntaxes": [
               "PGN tags: [%depth N] [%emt SECONDS] [%nodes N]",

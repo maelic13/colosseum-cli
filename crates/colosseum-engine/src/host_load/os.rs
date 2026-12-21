@@ -782,7 +782,15 @@ mod macos {
         static mach_task_self_: libc::c_uint;
     }
 
+    /// Nanoseconds per Mach unit, as a fraction. An Intel build on Apple Silicon
+    /// is told that a unit is 1 ns, while the kernel goes on counting the
+    /// processor's own units, so there the rate comes from the hardware's clock.
     fn timebase() -> (u64, u64) {
+        if number::<u32>(c"sysctl.proc_translated") == Some(1)
+            && let Some(frequency) = number::<u64>(c"hw.tbfrequency").filter(|rate| *rate > 0)
+        {
+            return (1_000_000_000, frequency);
+        }
         let mut info = TimebaseInfo { numer: 0, denom: 0 };
         // SAFETY: a live out-pointer.
         unsafe { mach_timebase_info(&mut info) };
@@ -791,6 +799,23 @@ mod macos {
         } else {
             (u64::from(info.numer), u64::from(info.denom))
         }
+    }
+
+    /// A number the system publishes, in the size it has there.
+    fn number<T: Copy + Default>(name: &std::ffi::CStr) -> Option<T> {
+        let mut value = T::default();
+        let mut length = std::mem::size_of::<T>();
+        // SAFETY: a live buffer with its length, and a terminated name.
+        let status = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                std::ptr::addr_of_mut!(value).cast(),
+                &mut length,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (status == 0 && length == std::mem::size_of::<T>()).then_some(value)
     }
 
     /// Start (Mach absolute time) and CPU time in nanoseconds; `None` once the
@@ -810,8 +835,9 @@ mod macos {
             return None;
         }
         let (numer, denom) = timebase();
-        let time = (info.ri_user_time + info.ri_system_time) * numer / denom;
-        Some((info.ri_proc_start_abstime, time))
+        let time = u128::from(info.ri_user_time + info.ri_system_time);
+        let time = time * u128::from(numer) / u128::from(denom);
+        Some((info.ri_proc_start_abstime, time as u64))
     }
 
     pub(super) use self::process_usage as process_time;
@@ -906,5 +932,38 @@ mod macos {
             (time.tv_sec.max(0) as u64) * 1_000_000_000 + (time.tv_usec.max(0) as u64) * 1_000
         };
         Ok(nanos(usage.ru_utime) + nanos(usage.ru_stime))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// The kernel's other account of this process is in microseconds, so a
+        /// missing or doubled conversion of Mach units is far outside it.
+        #[test]
+        fn a_processes_cpu_time_is_in_nanoseconds() {
+            let accounted = || {
+                // SAFETY: a zeroed rusage is a valid out-value, and the pointer
+                // is live.
+                let usage = unsafe {
+                    let mut usage: libc::rusage = std::mem::zeroed();
+                    assert_eq!(libc::getrusage(libc::RUSAGE_SELF, &mut usage), 0);
+                    usage
+                };
+                [usage.ru_utime, usage.ru_stime]
+                    .iter()
+                    .map(|time| time.tv_sec as u64 * 1_000_000_000 + time.tv_usec as u64 * 1_000)
+                    .sum::<u64>()
+            };
+            while accounted() < 20_000_000 {
+                std::hint::spin_loop();
+            }
+            let before = accounted();
+            let (_, read) = super::process_usage(std::process::id()).unwrap();
+            let after = accounted();
+            let slack = 2_000_000;
+            assert!(
+                (before - slack..=after + slack).contains(&read),
+                "{read} ns, accounted {before} to {after} ns"
+            );
+        }
     }
 }

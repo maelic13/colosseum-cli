@@ -59,6 +59,11 @@ and SPSA workflows preserve pair/iteration atomicity and do not turn incomplete
 evidence into a statistical sample. Infrastructure or persistence failures are
 never scored as chess results.
 
+If the CLI itself is killed, its engines end with it: Windows closes their job,
+Linux signals them, and on macOS a small helper process of the CLI kills them.
+The helper starts with the first engine, waits without using CPU time and ends
+with the CLI. It shows as a second `colosseum-cli` in a list of processes.
+
 Machine mode writes one JSON document only when a final report exists;
 diagnostics and progress stay on standard error. See the individual workflow
 page and [output contract](output.md) for terminal states and exit codes.

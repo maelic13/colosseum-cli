@@ -158,8 +158,9 @@ colosseum-cli nps D:\pool\a1.exe --a-build D:\pool\a2.exe `
   --option Hash=64 --warmup 0 --cycles 6 --dir reads\prefetch
 ```
 
-It needs x86-64 Windows, `--state session` and one thread per engine, and
-refuses anything else before an engine starts. `--dir`, resuming, extending,
+It needs Windows, Linux or macOS, `--state session` and one thread per engine,
+and refuses anything else before an engine starts; `capabilities` names the
+CPU clock of the host, or why there is none. `--dir`, resuming, extending,
 `status`, host load and per-arm options work as in any other read.
 
 - **Cores.** `--cores` must cover exactly N physical cores, and each engine is
@@ -180,7 +181,12 @@ refuses anything else before an engine starts. `--dir`, resuming, extending,
 - **The clock** is the CPU time of each engine's process, read just before its
   first counted `go` and just after its last counted `bestmove`. Waiting for
   memory counts as CPU time, but time off the processor does not, so being
-  interrupted does not lower an engine's rate.
+  interrupted does not lower an engine's rate. Windows counts the process's
+  cycles, Linux and macOS keep a CPU clock for each process, and all resolve a
+  single search. In a virtual machine, WSL included, the outer system decides which
+  real core an engine runs on and may correct the clocks as it goes, so CPU
+  time can exceed wall time there. Such a read shows that the setup works, and
+  is no measurement of speed.
 - **A quiet host still matters.** Work on the idle sibling of an engine's CPU
   slows that engine without taking CPU time from it. It shows as one core that
   is slow in every cycle, whichever build it runs, in `engines`. The exchange
@@ -204,6 +210,34 @@ read reports; each search's own time is in `searches.jsonl`. The summary prints
 each arm's median and lowest CPU time over wall time: an engine well below the
 others was kept off its core.
 
+### Without pinning
+
+macOS offers no way to pin a process to a core, so `--cores` is refused there.
+Leave it out, and the engines of a loaded read run wherever the system puts
+them. At most as many can run as the host has fast cores
+(`core_types` in [`capabilities`](cpu-topology.md)); the CLI and the system
+need some of those too, so use fewer. The arms then exchange no real cores,
+only their places in the schedule.
+
+**Leave two fast cores free where you can.** On an Apple M4, which has four, two
+copies of one engine read within 0.05% of each other either way. With two
+engines at once every cycle of an arm stayed within 0.7% of its median. With
+four, each engine was 14 to 17% slower and slowed further during the read, so
+that cycles 25 seconds apart differed by 7 to 9%. Both arms slowed alike, so their
+difference held, but a rule that drops cycles by their deviation would drop good
+ones, and the rates themselves are not comparable between reads. An arm has at
+most N/2 builds, so two engines allow one build in each arm and give no
+t-interval: on a Mac with four fast cores, an interval needs all four.
+
+The summary says `not pinned`, `design.loaded.pinned` is `false`, and `cpus` is
+empty for every engine. Where the system tells how much CPU time ran on
+efficiency cores, as macOS 13 and later do, each engine has it as `efficiency_cpu_ns` and
+`efficiency_core_share`, and the summary gives the mean and the highest share.
+An engine with a share well above the others was moved to a slower core, and
+its rate says nothing about its build. Where the system does not tell, the
+summary says so. Windows and Linux can pin, so a loaded read without `--cores`
+is refused there.
+
 ## Thread scaling
 
 `--scale-threads 1,2,4,8 --threads-option Threads` runs a scaling sweep. The
@@ -216,8 +250,17 @@ of the same detected core pool. The pool leaves one whole physical core free
 for the harness and the operating system, the lowest-numbered, so CPU 0 is
 never measured; `--headroom-cores N` changes how many, and
 `--headroom-cores 0` measures on every core. A point with more threads than
-the pool has cores is refused. A sweep refuses to run when exact SMT sibling identity,
-the allowed CPU set, hard affinity, or CPU-class/NUMA evidence is unavailable.
+the pool has cores is refused. A sweep that pins refuses to run when exact SMT
+sibling identity, the allowed CPU set or CPU-class/NUMA evidence is unavailable,
+and, as `--placement auto` does, on a hybrid processor. `--cores` names the
+cores instead, one logical CPU of each: the sweep then uses them in the host's
+order of cores, and `--headroom-cores` does not apply.
+
+On macOS nothing can be pinned, and the sweep runs without it: at most as many
+threads as the host has fast cores, less `--headroom-cores`. The summary then
+says `not pinned`, each point has `"pinned": false` with
+`pinned_physical_cores` 0, and `efficiency_core_share` where the system tells
+it. A speedup measured this way also holds what the system's scheduler did.
 
 Hash policy must be interpretable across points:
 
