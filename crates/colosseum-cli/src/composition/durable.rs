@@ -1,5 +1,5 @@
-//! What every durable command shares: resuming from its journal, and when to
-//! write a checkpoint.
+//! What every durable command shares: resuming from the journal, the checkpoint
+//! cadence, progress and the end-of-run results.
 
 use std::time::Instant;
 
@@ -22,15 +22,13 @@ use colosseum_application::CompletePair;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// Units committed between two checkpoints at most.
+/// Most units committed between two checkpoints.
 pub(crate) const CHECKPOINT_EVERY_UNITS: u64 = 50;
-/// Time between two checkpoints at most, while units are being committed.
+/// Longest time between two checkpoints while units are being committed.
 pub(crate) const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(5);
 
-/// When a checkpoint is due: every [`CHECKPOINT_EVERY_UNITS`] units or every
-/// [`CHECKPOINT_INTERVAL`], whichever comes first. A checkpoint is constant in
-/// size, so its cost does not grow with the run; only how often it is paid
-/// is bounded here.
+/// Checkpoint cadence: due every [`CHECKPOINT_EVERY_UNITS`] units or every
+/// [`CHECKPOINT_INTERVAL`], whichever comes first.
 #[derive(Debug)]
 pub(crate) struct CheckpointCadence {
     since: u64,
@@ -45,7 +43,7 @@ impl CheckpointCadence {
         }
     }
 
-    /// Record `units` newly committed; true when a checkpoint is due now.
+    /// Adds `units` committed; true when a checkpoint is due now.
     pub(crate) fn record(&mut self, units: u64) -> bool {
         self.since += units;
         if self.since >= CHECKPOINT_EVERY_UNITS || self.last.elapsed() >= CHECKPOINT_INTERVAL {
@@ -62,24 +60,20 @@ impl CheckpointCadence {
 pub(crate) struct OpenedJournal {
     pub(crate) records: Vec<GameRecord>,
     pub(crate) resume: JournalResume,
-    /// The time earlier invocations spent on the run; zero for a fresh one.
+    /// Time spent by earlier invocations of the run.
     pub(crate) prior_elapsed: Duration,
 }
 
 impl OpenedJournal {
-    /// The run's clock for this invocation, continuing the earlier ones.
+    /// The run's clock, continued from the earlier invocations.
     pub(crate) fn clock(&self) -> RunClock {
         RunClock::resumed_after(self.prior_elapsed)
     }
 }
 
-/// Read a resumed run's journal, verified against its checkpoint, on a
-/// blocking thread. A fresh run has nothing to read.
-///
-/// A torn last line, and games whose moves never reached `games.pgn`, are cut
-/// off and said so: they were inside the last sync window, and the resumed
-/// run plays them again. A journal that does not match its checkpoint is a
-/// refusal.
+/// Reads a resumed run's journal, verified against its checkpoint. A torn last
+/// line and games whose moves never reached `games.pgn` are cut off and played
+/// again; a journal that does not match its checkpoint is refused.
 pub(crate) async fn open_journal(
     directory: &Arc<RunDirectory>,
     resumed: bool,
@@ -120,20 +114,19 @@ pub(crate) async fn open_journal(
     })
 }
 
-/// Where a resumed run stood when this invocation started, in the run's own
-/// unit: what the operator reads on resume, what `run.log` records, and what
-/// the `--json` value carries.
+/// How far a resumed run had got, in its own unit: printed, logged and put in
+/// the `--json` output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct ResumeFacts {
     pub(crate) unit: ProgressUnit,
     pub(crate) completed_units: u64,
-    /// Units still to play, where the run has a fixed horizon or a cap.
+    /// Set for a run with a fixed horizon or a cap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) remaining_units: Option<u64>,
 }
 
 impl ResumeFacts {
-    /// The facts of a resumed run; `None` for a fresh one.
+    /// `None` for a fresh run.
     pub(crate) fn of(
         resumed: bool,
         unit: ProgressUnit,
@@ -147,8 +140,6 @@ impl ResumeFacts {
         })
     }
 
-    /// The note an operator reads: "resuming: 1240 of 2000 games complete, 760
-    /// to play".
     pub(crate) fn note(&self) -> String {
         let unit = self.unit.plural();
         match self.remaining_units {
@@ -162,8 +153,8 @@ impl ResumeFacts {
     }
 }
 
-/// Say that a run resumed: the note on standard error, in every output mode,
-/// and the same facts as one `run.log` event.
+/// Prints the resume note on standard error, in every output mode, and logs it
+/// in `run.log`.
 pub(crate) fn announce_resume(writer: &RunWriter, facts: Option<ResumeFacts>) {
     if let Some(facts) = facts {
         eprintln!("{}", facts.note());
@@ -179,9 +170,8 @@ pub(crate) fn announce_resume(writer: &RunWriter, facts: Option<ResumeFacts>) {
     }
 }
 
-/// Record a clean stop in `run.log`: how far the run got and the exit code it
-/// stopped with, so the log shows where one invocation ended and the next
-/// began.
+/// Logs a clean stop in `run.log`, which shows where one invocation ended and
+/// the next began.
 pub(crate) fn log_stop(writer: &RunWriter, unit: ProgressUnit, completed: u64, exit_code: u8) {
     log_event(
         writer,
@@ -194,18 +184,14 @@ pub(crate) fn log_stop(writer: &RunWriter, unit: ProgressUnit, completed: u64, e
     );
 }
 
-/// The time a run's earlier invocations spent, as its checkpoint recorded it.
-///
-/// A run directory written before the checkpoint carried it has only its
-/// games' own spans to go on. Their union is the time some game was being
-/// played: it leaves out the gaps between invocations, as it should, and
-/// the seconds between games, which are small beside a game.
+/// The time earlier invocations spent. When no checkpoint recorded it, the time
+/// covered by the games stands in, which leaves out the gaps between
+/// invocations.
 pub(crate) fn run_elapsed(root: &Path, records: &[GameRecord]) -> Duration {
     recorded_run_elapsed(root).unwrap_or_else(|| played_time(records))
 }
 
-/// The run's elapsed time as its newest readable checkpoint recorded it, when
-/// it recorded one.
+/// The elapsed time in the newest readable checkpoint.
 pub(crate) fn recorded_run_elapsed(root: &Path) -> Option<Duration> {
     RunDirectory::read_checkpoint_snapshot::<Value>(root)
         .ok()
@@ -214,7 +200,7 @@ pub(crate) fn recorded_run_elapsed(root: &Path) -> Option<Duration> {
         .map(Duration::from_secs_f64)
 }
 
-/// The union of the games' slot spans.
+/// The union of the games' time spans: overlapping games count once.
 fn played_time(records: &[GameRecord]) -> Duration {
     let mut spans = records
         .iter()
@@ -245,9 +231,9 @@ fn played_time(records: &[GameRecord]) -> Duration {
     Duration::from_micros(total)
 }
 
-/// The journal position the newest valid checkpoint covers. `None` when no
-/// checkpoint was ever written, as in a run killed before its first: then
-/// every journal line is verified on its own.
+/// The journal position the newest valid checkpoint covers. `None` when a run
+/// was killed before its first checkpoint; every journal line is then verified
+/// on its own.
 pub(crate) fn read_anchor(root: &Path) -> Result<Option<JournalAnchor>, String> {
     if !root.join("checkpoint.json").exists() && !root.join("checkpoint.previous.json").exists() {
         return Ok(None);
@@ -262,9 +248,8 @@ pub(crate) fn read_anchor(root: &Path) -> Result<Option<JournalAnchor>, String> 
         .map_err(|error| format!("the checkpoint's journal position is unreadable: {error}"))
 }
 
-/// A faulted game as a human event: which game, who faulted and how. The game
-/// itself is in the journal; this is the line a person scanning `run.log`
-/// needs.
+/// Logs in `run.log` which game faulted, who faulted and how. The journal holds
+/// the game itself.
 pub(crate) fn log_fault(writer: &RunWriter, record: &GameRecord) {
     if let Some(fault) = &record.fault {
         log_event(
@@ -281,12 +266,9 @@ pub(crate) fn log_fault(writer: &RunWriter, record: &GameRecord) {
     }
 }
 
-/// The complete colour-reversed pairs of one sample class, in pair order.
-///
-/// A pair's two games are journalled one after the other, so a kill can leave
-/// only the first of them. That half pair is not evidence of anything: it is
-/// dropped here and played again, and because pairs are journalled in pair
-/// order nothing after it can exist.
+/// The complete colour-reversed pairs of one sample class, in pair order. A
+/// kill can leave only the first game of the last pair; that half pair is
+/// dropped and played again.
 pub(crate) fn pairs_from_journal(
     records: &[GameRecord],
     class: &str,
@@ -320,7 +302,7 @@ pub(crate) fn pairs_from_journal(
     pairs
 }
 
-/// A tune's committed games, as the complete pairs of each iteration.
+/// A tune's complete pairs, by iteration.
 pub(crate) fn iterations_from_journal(
     records: &[GameRecord],
 ) -> BTreeMap<u32, Vec<CompletePair<match_runner::MatchGame>>> {
@@ -342,19 +324,16 @@ pub(crate) fn iterations_from_journal(
         .collect()
 }
 
-/// What a durable run's observer has committed, as its checkpoint records it.
+/// A run's running totals, as its checkpoint records them.
 pub(crate) trait RunAggregate {
-    /// The checkpoint payload. It is constant in size, so its cost does not
-    /// grow with the run.
+    /// The checkpoint payload. Its size is constant, so its cost does not grow
+    /// with the run.
     fn checkpoint(&self) -> Value;
 }
 
-/// What every durable command's observer writes while it runs: each
-/// committed game as its fault (if any) in `run.log`, then its journal line
-/// and its PGN game; a checkpoint of the aggregate whenever the cadence
-/// says one is due; and at the end a checkpoint, the run's result files and
-/// its last event. The aggregate, the unit and the PGN tags are the
-/// command's.
+/// The observer behind every durable command. It writes each committed game to
+/// the journal and the PGN, its fault to `run.log`, and a checkpoint when one
+/// is due.
 pub(crate) struct DurableOutput<A> {
     pub(crate) writer: RunWriter,
     /// Names the command in the error of a poisoned lock.
@@ -382,20 +361,18 @@ impl<A: RunAggregate> DurableOutput<A> {
         self.state.lock().map_or(default, |state| read(&state.0))
     }
 
-    /// Change the aggregate without committing anything.
+    /// Changes the aggregate without writing a checkpoint.
     pub(crate) fn update<T>(&self, update: impl FnOnce(&mut A) -> T) -> Result<T, String> {
         Ok(update(&mut self.lock()?.0))
     }
 
-    /// One committed game: its fault, if any, in `run.log`, then its journal
-    /// line and PGN game.
     pub(crate) fn append(&self, record: GameRecord, moves: String) -> Result<(), String> {
         log_fault(&self.writer, &record);
         self.writer.game(record, moves)
     }
 
-    /// Fold what was just committed into the aggregate, `update` giving the
-    /// units it adds, and write a checkpoint when one is due.
+    /// Adds what was just committed to the aggregate and writes a checkpoint
+    /// when one is due. `update` returns the units it added.
     pub(crate) fn advance<T>(&self, update: impl FnOnce(&mut A) -> (u64, T)) -> Result<T, String> {
         let mut state = self.lock()?;
         let (units, value) = update(&mut state.0);
@@ -405,8 +382,7 @@ impl<A: RunAggregate> DurableOutput<A> {
         Ok(value)
     }
 
-    /// Fold what was just committed into the aggregate and write a
-    /// checkpoint at once, whatever the cadence.
+    /// Like [`Self::advance`], with a checkpoint at once.
     pub(crate) fn advance_and_checkpoint<T>(
         &self,
         update: impl FnOnce(&mut A) -> T,
@@ -417,8 +393,8 @@ impl<A: RunAggregate> DurableOutput<A> {
         Ok(value)
     }
 
-    /// The final writes: a checkpoint, then the run's result files, which
-    /// `write` replaces through the writer, then `event` in `run.log`.
+    /// The final writes, in order: a checkpoint, the result files through
+    /// `write`, then `event` in `run.log`.
     pub(crate) fn finish(
         &self,
         write: impl FnOnce(&RunWriter) -> Result<(), String>,
@@ -433,7 +409,7 @@ impl<A: RunAggregate> DurableOutput<A> {
     }
 }
 
-/// Why a durable run could not start, as the line it prints and its exit code.
+/// Why a durable run could not start: the line to print and the exit code.
 pub(crate) struct StartFailure {
     message: String,
     code: u8,
@@ -448,7 +424,6 @@ impl StartFailure {
         }
     }
 
-    /// A run directory that cannot be resumed, with the command's exit code.
     pub(crate) fn resume(error: impl std::fmt::Display, code: u8) -> Self {
         Self {
             message: format!("resume failed: {error}"),
@@ -456,22 +431,20 @@ impl StartFailure {
         }
     }
 
-    /// Print the line and give the exit code.
     pub(crate) fn exit(self) -> ExitCode {
         eprintln!("{}", self.message);
         ExitCode::from(self.code)
     }
 }
 
-/// A run directory opened for a durable command, its journal read.
+/// An opened run directory and its journal.
 pub(crate) struct OpenedRun {
     pub(crate) directory: Arc<RunDirectory>,
     pub(crate) resumed: bool,
     pub(crate) journal: OpenedJournal,
 }
 
-/// The run directory a durable command writes, its writer on the run's clock
-/// and its run record, begun or resumed.
+/// A started run, ready to commit games.
 pub(crate) struct DurableSession {
     pub(crate) directory: Arc<RunDirectory>,
     pub(crate) resumed: bool,
@@ -480,9 +453,8 @@ pub(crate) struct DurableSession {
     pub(crate) recorder: RunRecorder,
 }
 
-/// Open `--dir`, or a fresh directory named after `command`, archiving an
-/// earlier run on `--restart` and saying so, then read a resumed run's
-/// journal.
+/// Opens `--dir`, or a fresh directory named after `command`, and reads a
+/// resumed run's journal. `--restart` archives the earlier run.
 pub(crate) async fn open_run(
     command: &str,
     run_directory: Option<&Path>,
@@ -510,11 +482,8 @@ pub(crate) async fn open_run(
 }
 
 impl OpenedRun {
-    /// Start the run's writer where its journal ends, send failed-game
-    /// incidents into the directory, begin or resume the run record through
-    /// the writer, and record `workflow`. A writer that cannot start is
-    /// `<output> output failed`, a record that refuses is `run record
-    /// failed`; both exit 3.
+    /// Starts the writer where the journal ends, then begins or resumes the run
+    /// record through it. Failed-game incidents go into the run directory.
     pub(crate) async fn start(
         self,
         command: &str,
@@ -552,8 +521,8 @@ impl OpenedRun {
     }
 }
 
-/// Say which of the run's engines have more threads than their slot has
-/// logical CPUs, and keep each in the run record as an anomaly.
+/// Prints which engines have more threads than their slot has logical CPUs, and
+/// keeps each in the run record as an anomaly.
 pub(crate) fn note_thread_warnings(
     execution: &match_runner::MatchExecutionPlan,
     recorder: &mut RunRecorder,
@@ -573,10 +542,9 @@ pub(crate) fn note_thread_warnings(
     Ok(())
 }
 
-/// Read the run's game CPUs over the start window and start its host-load
-/// sampler: said in one line to a person, and kept in the run record from
-/// now on, so a start is never unrecorded. A host that cannot be read is
-/// recorded as such and the run goes on; only a record that refuses ends it.
+/// Reads the game CPUs' load over the start window and starts the run's
+/// host-load sampler. An unreadable host is recorded and the run goes on; only
+/// a failed record write ends it.
 pub(crate) async fn begin_host_load(
     args: &HostLoadArgs,
     execution: &match_runner::MatchExecutionPlan,
@@ -596,12 +564,9 @@ pub(crate) async fn begin_host_load(
     Ok(run)
 }
 
-/// Drive `run` to its end, calling `publish` whenever `schedule` says a
-/// progress block is due for the units `units` reports.
-///
-/// `run` is pinned where the caller keeps it: a command's run is a large
-/// future, and moving it into this one would hold it twice on the stack the
-/// whole command runs on.
+/// Drives `run` to its end, calling `publish` whenever a progress block is due.
+/// The caller pins `run`, because moving such a large future in would hold it
+/// on the stack twice.
 pub(crate) async fn with_progress<F: std::future::Future>(
     mut run: std::pin::Pin<&mut F>,
     schedule: &mut ProgressSchedule,
@@ -622,8 +587,7 @@ pub(crate) async fn with_progress<F: std::future::Future>(
     }
 }
 
-/// Publish the final block unless the last one already showed where the
-/// run ended.
+/// Publishes the final block unless the last one already showed that point.
 pub(crate) fn publish_final(
     schedule: &mut ProgressSchedule,
     block: &ProgressBlock,
@@ -635,29 +599,23 @@ pub(crate) fn publish_final(
     }
 }
 
-/// Wait for every write the run has made, and say so if one failed.
+/// Waits for every write the run has made and returns the error if one failed.
 pub(crate) async fn settle(writer: &RunWriter) -> Result<(), String> {
     writer.barrier().await.map(|_| ())
 }
 
-/// Why a two-engine run could not keep its end-of-run results.
+/// Why a run's end-of-run results could not be kept.
 pub(crate) enum ResultsFailure {
-    /// A write the run made failed, so its files cannot be read back.
+    /// A write failed, so the run's files cannot be read back.
     Output(String),
-    /// The run record refused them.
+    /// The run record refused the results.
     Record(String),
 }
 
-/// Read a run's results back from its directory, once every game it wrote is
-/// there, and keep them in its run record before the record turns terminal.
-/// They are read from the files `stats` replays, so the end of a run and a
-/// later replay report the same figures. `names` are a two-engine run's
-/// engines A and B; a tournament names its participants itself.
-///
-/// The same results are written as text to [`RESULTS_FILE`]. The console
-/// keeps the command's own final report and names the file: colour splits,
-/// terminations and each engine's search are for reading afterwards, and
-/// printed below a verdict they buried it.
+/// Reads the results back from the run's files, as `stats` does, so both report
+/// the same figures. Keeps them in the run record, which must still be running,
+/// and as text in [`RESULTS_FILE`]. `names` are engines A and B; a tournament
+/// passes `None`.
 pub(crate) async fn record_run_results(
     writer: &RunWriter,
     recorder: &mut RunRecorder,
@@ -734,7 +692,7 @@ mod tests {
         let run = directory.paths().root.clone();
         let records = [played(1, 100, 110)];
 
-        // Before any checkpoint recorded it, the games are all there is.
+        // No checkpoint yet, so the games' own spans count.
         assert_eq!(run_elapsed(&run, &records), Duration::from_secs(10));
 
         let earlier = Duration::from_secs(3_600);

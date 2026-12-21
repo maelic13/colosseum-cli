@@ -1,4 +1,4 @@
-//! The `spsa` command, its `plan` and `status` actions and its artifacts.
+//! The `spsa` command and its `plan`, `status`, `history` and `read` actions.
 
 mod args;
 mod arms;
@@ -66,9 +66,8 @@ mod tests {
         }
     }
 
-    /// Not part of the suite: the clamp counts a finished tune adds to its
-    /// result's audit and prints at its end, computed by the end-of-run code
-    /// from a recorded tune named by `COLOSSEUM_RECORDED_TUNE`.
+    /// Manual check: prints the clamp warnings of the tune in the run directory
+    /// named by `COLOSSEUM_RECORDED_TUNE`.
     #[test]
     #[ignore = "reads a recorded tune named by COLOSSEUM_RECORDED_TUNE"]
     fn the_end_of_run_clamp_counts_of_a_recorded_tune() {
@@ -141,8 +140,8 @@ mod tests {
         );
     }
 
-    /// The aggregate of a one-knob tune after `completed` iterations, standing
-    /// on the centres of its first.
+    /// The aggregate of a one-knob tune with its iteration count set to
+    /// `completed`.
     fn aggregate(completed: u64) -> SpsaAggregate {
         let artifact = SpsaScheduleArtifact::derive(
             5_000,
@@ -187,8 +186,7 @@ mod tests {
         }
     }
 
-    /// The observer's running fault totals are the sum of its iterations', the
-    /// invalid one's included, whatever the fault class.
+    /// The totals include the invalid iteration's faults.
     #[tokio::test]
     async fn the_observer_totals_every_fault_class_of_its_iterations() {
         use crate::match_runner::{MatchGame, MatchSide, OpeningAssignment};
@@ -317,9 +315,8 @@ mod tests {
         assert_eq!(totals, expected);
     }
 
-    /// A checkpoint is what every commit of a tune writes, so its cost must
-    /// not grow with the tune: it names the iteration it reached and the
-    /// centres it stands on, never the iterations behind it.
+    /// A checkpoint holds the iteration count and the current centres, so its
+    /// cost does not grow with the tune.
     #[test]
     fn a_checkpoint_is_as_small_at_the_last_iteration_as_at_the_first() {
         let first = serde_json::to_string(&aggregate(1).checkpoint()).unwrap();
@@ -338,8 +335,6 @@ mod tests {
         assert_eq!(last.len() - first.len(), "5000".len() - "1".len(), "{last}");
     }
 
-    /// A budget in games derives the iteration count, and one the mini-match
-    /// does not divide is refused with the nearest budgets it does.
     #[test]
     fn a_game_budget_sets_the_horizon_and_is_refused_when_it_does_not_divide() {
         assert_eq!(spsa_iterations(None, Some(168_000), 42), Ok(4_000));
@@ -357,9 +352,8 @@ mod tests {
         assert!(below_one.contains("42 (1 iteration)"), "{below_one}");
     }
 
-    /// The plan takes the same budget and reports hours from the wave model:
-    /// 4,000 iterations of three full waves of 14 games are 12,000 waves of
-    /// 8..10 seconds.
+    /// 4,000 iterations of three full waves of 14 games are 12,000 waves of 8
+    /// to 10 seconds each.
     #[test]
     fn a_plan_reports_its_wall_time_in_hours_from_the_wave_model() {
         let tune = colosseum_application::SpsaTune {

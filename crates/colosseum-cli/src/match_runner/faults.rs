@@ -1,50 +1,40 @@
-//! Faults as they are counted, and the policy that says when a run is void.
+//! Fault counts, and the policy that says when they void a run.
 
 use super::*;
 
-/// When engine faults make a run invalid.
-///
-/// A fixed-size run has fixed limits. A sequential run cannot know its length,
-/// so a limit it was not given explicitly grows with the games it has played:
-/// at every commit it is the larger of the floor and a rate of those games. A
-/// rare forfeit — an operating system holding a process for tens of
-/// milliseconds — is then scored as the loss it is and the test goes on, while
-/// an engine that keeps faulting still voids it.
+/// When engine faults void a run. A fixed-size run has fixed limits. A limit
+/// not given to a sequential run is the larger of a floor and a rate of the
+/// games played, so a rare forfeit is scored as a loss while a faulting engine
+/// still voids the run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct FaultPolicy {
-    /// Engine faults tolerated, or the floor of the growing limit.
+    /// The fixed limit, or the floor of a growing one.
     pub max_engine_faults: u32,
-    /// Time losses tolerated, or the floor of the growing limit. A time loss
-    /// is also an engine fault.
+    /// The same for time losses, which are engine faults too.
     pub max_time_losses: u32,
-    /// Which limits grow with the games played, and at what rate.
+    /// Set when a limit grows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate: Option<FaultRate>,
 }
 
-/// A fault limit that rises with the games played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FaultRate {
-    /// Faults tolerated per thousand games played.
     pub per_mille: u32,
-    /// The engine-fault limit grows.
+    /// Whether the engine-fault limit grows.
     pub engine_faults: bool,
-    /// The time-loss limit grows.
+    /// Whether the time-loss limit grows.
     pub time_losses: bool,
 }
 
-/// The fewest engine faults a sequential run tolerates by default.
 pub const SEQUENTIAL_FAULT_FLOOR: u32 = 3;
 
-/// Engine faults a sequential run tolerates per thousand games played: 0.5%.
+/// 0.5% of the games played.
 pub const SEQUENTIAL_FAULT_PER_MILLE: u32 = 5;
 
 impl FaultPolicy {
-    /// A sequential run's policy from its two flags. An omitted engine-fault
-    /// limit grows from [`SEQUENTIAL_FAULT_FLOOR`] at
-    /// [`SEQUENTIAL_FAULT_PER_MILLE`]; an omitted time-loss limit follows it,
-    /// since a time loss is an engine fault. A limit given explicitly stays
-    /// fixed, so `0` invalidates on the first fault of its kind.
+    /// The policy from a sequential run's two flags. An omitted engine-fault
+    /// limit grows and an omitted time-loss limit follows it. A given limit is
+    /// fixed, so `0` voids the run on the first fault of its kind.
     #[must_use]
     pub fn sequential(max_engine_faults: Option<u32>, max_time_losses: Option<u32>) -> Self {
         let engine_grows = max_engine_faults.is_none();
@@ -61,7 +51,6 @@ impl FaultPolicy {
         }
     }
 
-    /// Engine faults tolerated after `games` games.
     #[must_use]
     pub fn engine_limit(&self, games: u64) -> u64 {
         grown(
@@ -71,7 +60,6 @@ impl FaultPolicy {
         )
     }
 
-    /// Time losses tolerated after `games` games.
     #[must_use]
     pub fn time_limit(&self, games: u64) -> u64 {
         grown(
@@ -81,7 +69,6 @@ impl FaultPolicy {
         )
     }
 
-    /// Whether `faults` over `games` games make the run invalid.
     #[must_use]
     pub fn exceeded(&self, faults: MatchFaultCounts, games: u64) -> bool {
         u64::from(faults.engine_total()) > self.engine_limit(games)
@@ -106,7 +93,6 @@ pub struct MatchFaultCounts {
 }
 
 impl MatchFaultCounts {
-    /// Add another count to this one.
     pub(crate) fn absorb(&mut self, other: Self) {
         self.engine_a += other.engine_a;
         self.engine_b += other.engine_b;

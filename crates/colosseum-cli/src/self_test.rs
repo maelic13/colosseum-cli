@@ -1,4 +1,4 @@
-//! End-to-end checks that travel inside the shipped CLI executable.
+//! The end-to-end checks of `self-test`, part of the shipped executable.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -124,7 +124,7 @@ async fn bounded_pipes(executable: &Path) -> Result<String, String> {
         long_line.kill().await.map_err(|error| error.to_string())?;
         return Err(format!("wrong long-line classification: {error}"));
     }
-    // The bad line failed only the read that met it: the session went on
+    // An over-long line fails only the read that met it: the session keeps
     // draining the pipe and still answers.
     let still_answers = long_line.is_ready(Duration::from_secs(2)).await;
     long_line.kill().await.map_err(|error| error.to_string())?;

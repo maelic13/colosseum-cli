@@ -1,7 +1,5 @@
-//! CPU-placement policy resolution over an already discovered topology.
-//!
-//! This module decides *which available* logical processors a placement mode
-//! names. Applying affinity remains a separate platform-adapter responsibility.
+//! CPU placement policy: chooses the logical CPUs the games may use and divides
+//! them between game slots. The affinity adapter applies the result.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,56 +12,47 @@ use crate::allowed_cpus::AllowedCpuSet;
 use crate::characteristics::{CacheDomainId, CoreClass, CpuCharacteristics, NumaNodeId};
 use crate::topology::{CpuTopology, LogicalCpuId, PhysicalCore};
 
-/// The default number of whole physical cores left for the harness and host.
-///
-/// One whole core, with all of its SMT siblings, is room for the harness and
-/// the operating system. A second free core costs a game slot for no recorded
-/// benefit.
+/// Physical cores `auto` leaves free for the harness and the operating system.
+/// One, with all its SMT siblings, is enough; a second costs a game slot for no
+/// measured benefit.
 pub const DEFAULT_AUTO_HEADROOM_PHYSICAL_CORES: usize = 1;
 
-/// Which of a selected physical core's SMT siblings `auto` placement keeps.
-///
-/// A one-thread engine owns its core whichever sibling it runs on, so `auto`
-/// keeps every sibling. An engine that runs several threads in a slot holding
-/// both siblings of its cores is packed by the operating system onto fewer
-/// cores than it has threads, and a thread beside a busy sibling keeps only
-/// part of its core's work. Such a slot is given one logical CPU per physical
-/// core instead, so each of the engine's threads can have a core of its own.
+/// Which SMT siblings of a core `auto` placement keeps. With both, the
+/// operating system may put two threads of one engine on one core, so an engine
+/// with several threads gets one logical CPU per core.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SiblingPolicy {
     /// Every allowed SMT sibling of each selected core.
     #[default]
     AllSiblings,
-    /// The lowest-numbered allowed logical CPU of each selected core, and no
-    /// sibling.
+    /// The lowest-numbered allowed logical CPU of each selected core.
     OneLogicalCpuPerCore,
 }
 
 impl SiblingPolicy {
-    /// The default, which a resolved configuration leaves unwritten so a
-    /// configuration from before the policy existed keeps its hash.
+    /// Leaves the default out of a resolved configuration, so that one without
+    /// this field keeps its hash.
     #[must_use]
     pub fn is_all_siblings(&self) -> bool {
         *self == Self::AllSiblings
     }
 }
 
-/// User-selected CPU placement policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case")]
 pub enum CpuPlacementPolicy {
-    /// Select all but `headroom_physical_cores` physical cores, keeping the
-    /// logical CPUs of each that `siblings` names.
+    /// All but `headroom_physical_cores` physical cores, each with the logical
+    /// CPUs that `siblings` keeps.
     Auto {
         #[serde(default = "default_auto_headroom_physical_cores")]
         headroom_physical_cores: usize,
         #[serde(default, skip_serializing_if = "SiblingPolicy::is_all_siblings")]
         siblings: SiblingPolicy,
     },
-    /// Do not select or restrict any CPUs.
+    /// Leaves scheduling to the operating system.
     Off,
-    /// Use exactly these operating-system logical CPU identities.
+    /// Exactly these logical CPUs.
     Explicit { cpus: Vec<LogicalCpuId> },
 }
 
@@ -74,7 +63,7 @@ impl Default for CpuPlacementPolicy {
 }
 
 impl CpuPlacementPolicy {
-    /// `auto` with this headroom, keeping every sibling of its cores.
+    /// Keeps every sibling of its cores.
     #[must_use]
     pub fn auto(headroom_physical_cores: usize) -> Self {
         Self::Auto {
@@ -83,9 +72,9 @@ impl CpuPlacementPolicy {
         }
     }
 
-    /// This policy for slots whose engines run more than one thread: `auto`
-    /// keeps one logical CPU per physical core. Off and explicit CPU lists are
-    /// the user's own statement and are returned unchanged.
+    /// `auto` with one logical CPU per core, for engines that run several
+    /// threads. Off and an explicit list are the user's own choice and stay
+    /// unchanged.
     #[must_use]
     pub fn for_multi_threaded_engines(self) -> Self {
         match self {
@@ -101,20 +90,14 @@ impl CpuPlacementPolicy {
     }
 }
 
-/// The resolved CPU selection. Applying it to a process is intentionally a
-/// separate concern.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CpuPlacementPlan {
-    /// The caller deliberately requested normal operating-system scheduling.
     Unrestricted,
-    /// `auto` selected whole physical cores: each core carries every available
-    /// SMT sibling reported for it, or only its lowest-numbered one when the
-    /// policy kept one logical CPU per physical core.
+    /// From `auto`: each core holds the logical CPUs the sibling policy kept.
     WholePhysicalCores {
         cores: Vec<PhysicalCore>,
         headroom_physical_cores: usize,
     },
-    /// An explicit request selects the exact supplied logical CPU identities.
     ExplicitLogicalCpus {
         cpus: Vec<LogicalCpuId>,
         physical_cores: Vec<PhysicalCore>,
@@ -122,7 +105,8 @@ pub enum CpuPlacementPlan {
 }
 
 impl CpuPlacementPlan {
-    /// Logical CPUs selected by this plan, in stable identity order.
+    /// `None` when unrestricted. `auto` lists them core by core, an explicit
+    /// list in ascending order.
     #[must_use]
     pub fn logical_cpus(&self) -> Option<Vec<LogicalCpuId>> {
         match self {
@@ -170,8 +154,8 @@ pub enum PlacementAsymmetry {
     CacheDomainMismatch,
 }
 
-/// Disjoint CPU placements for the two engines occupying one concurrent game
-/// slot, including the topology evidence needed to audit symmetry.
+/// The CPUs of the two engines on one game slot, and how the two placements
+/// differ.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameSlotCpuAllocation {
     pub slot_index: usize,
@@ -180,25 +164,19 @@ pub struct GameSlotCpuAllocation {
     pub asymmetries: Vec<PlacementAsymmetry>,
 }
 
-/// How one game slot's cores are divided between its two engine processes.
+/// How a game slot's cores are divided between its two engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case")]
 pub enum SlotAllocation {
-    /// Both engines of a game are pinned to the same cores.
-    ///
-    /// Without pondering only one engine of a game searches at any moment and
-    /// the other waits on a pipe, so a disjoint allocation would leave half
-    /// the pool idle. Sharing is therefore the default: a 16-core host runs 15
-    /// one-thread games at once rather than 7.
+    /// Both engines use the same cores. Without pondering only one of them
+    /// searches at a time, so separate cores would leave half the pool idle.
     Shared { cores_per_game: usize },
-    /// Each engine of a game gets its own cores, disjoint from its opponent's
-    /// and from every other slot. Required whenever both engines can search at
-    /// the same time, which is what pondering makes possible.
+    /// Each engine has its own cores. Needed with pondering, when both search
+    /// at the same time.
     PerEngine { cores_per_engine: usize },
 }
 
 impl SlotAllocation {
-    /// Physical cores one slot consumes.
     #[must_use]
     pub fn cores_per_slot(self) -> usize {
         match self {
@@ -207,7 +185,6 @@ impl SlotAllocation {
         }
     }
 
-    /// Physical cores each engine process is pinned to.
     #[must_use]
     pub fn cores_per_engine(self) -> usize {
         match self {
@@ -216,7 +193,7 @@ impl SlotAllocation {
         }
     }
 
-    /// The arithmetic printed in refusals and recorded with every run.
+    /// Shown in refusals and run records.
     #[must_use]
     pub fn pool_formula(self) -> &'static str {
         match self {
@@ -240,12 +217,9 @@ struct LocatedCore {
 
 type LocationKey = (CoreClass, Option<NumaNodeId>, Option<CacheDomainId>);
 
-/// Divide a resolved placement pool between concurrent game slots.
-///
-/// A slot consumes `allocation.cores_per_slot()` physical cores: shared by both
-/// engines, or split disjointly between them. A physical core's available SMT
-/// siblings always stay together, and slots never share a logical CPU. With
-/// placement `off`, every engine remains unrestricted.
+/// Divides the selected cores between the game slots. Slots never share a core,
+/// and a core's selected siblings stay together. An unrestricted plan leaves
+/// every engine unrestricted.
 pub fn allocate_game_slots(
     plan: &CpuPlacementPlan,
     characteristics: &CpuCharacteristics,
@@ -305,8 +279,8 @@ pub fn allocate_game_slots(
     Ok(slots)
 }
 
-/// Take one shared slot, preferring cores of a single class, node and cache
-/// domain so a game stays inside one domain whenever the pool allows it.
+/// Takes a slot's cores from one core class, NUMA node and cache domain when
+/// the pool allows it.
 fn take_shared_slot(remaining: &mut Vec<LocatedCore>, cores_per_game: usize) -> Vec<LocatedCore> {
     let groups = location_groups(remaining);
     if let Some(indices) = groups
@@ -503,13 +477,8 @@ fn placement_asymmetries(
     output
 }
 
-/// Resolve a placement policy against an exact sibling map and the current
-/// process's allowed CPU set.
-///
-/// `auto` counts physical cores only after applying the allowed set, and keeps
-/// every allowed SMT sibling belonging to each chosen core. An explicit list
-/// remains an exact user request and may name a subset of a physical core, but
-/// every identity must exist in the topology and be allowed to this process.
+/// Applies the policy to the CPUs this process may use. An explicit list may
+/// name part of a core, but each of its CPUs must exist and be allowed.
 pub fn plan_cpu_placement(
     topology: &CpuTopology,
     allowed: &AllowedCpuSet,
@@ -530,19 +499,15 @@ pub fn plan_cpu_placement(
                     physical_core_count: cores.len(),
                 });
             }
-            // Headroom is taken from the lowest-numbered cores upward. CPU 0 is
-            // where Windows services most interrupts and where the harness and
-            // the operating system are most likely to run, so it is the core a
-            // game can least count on and the first one left free.
+            // Headroom is the lowest-numbered cores: Windows services most
+            // interrupts on CPU 0, and the harness and the operating system are
+            // most likely to run there.
             cores.sort_by_key(|core| core.core.logical_cpus.iter().min().copied());
             Ok(CpuPlacementPlan::WholePhysicalCores {
                 cores: cores[*headroom_physical_cores..]
                     .iter()
                     .map(|core| match siblings {
                         SiblingPolicy::AllSiblings => core.core.clone(),
-                        // The lowest-numbered sibling, as an explicit
-                        // sibling-free list names it. The headroom above stays
-                        // whole cores with all their siblings.
                         SiblingPolicy::OneLogicalCpuPerCore => PhysicalCore {
                             logical_cpus: core
                                 .core
@@ -600,13 +565,9 @@ pub fn plan_cpu_placement(
     }
 }
 
-/// Reduce an `auto` pool to the one core class worth measuring on, refusing
-/// wherever the operating system's own evidence is too thin to decide.
-///
-/// Placement never names a processor. It reads what the OS reports — core
-/// class, NUMA node and last-level cache domain — and where that evidence is
-/// mixed or missing it names the detected topology and asks for an explicit
-/// CPU list rather than guessing.
+/// Keeps the highest-performance core class. Mixed classes with one unknown, or
+/// cache domains known for only some cores, are refused: the choice would be a
+/// guess, and the user can name the CPUs instead.
 fn highest_performance_class(cores: &[LocatedCore]) -> Result<Vec<LocatedCore>, CpuPlacementError> {
     let classes = cores
         .iter()
@@ -638,11 +599,9 @@ fn highest_performance_class(cores: &[LocatedCore]) -> Result<Vec<LocatedCore>, 
         });
     }
     if domains == BTreeSet::from([None]) {
-        // No cache evidence at all. A part the operating system reports as
-        // spanning several NUMA nodes is multi-domain on that evidence alone,
-        // and a slot cannot be kept inside a domain never reported. Where the
-        // host reports no node evidence either, there is nothing that says the
-        // part is multi-domain, and both facts stay visible in the run record.
+        // Without cache reports, several NUMA nodes still mean several cache
+        // domains, and a slot could span two of them unnoticed. With no such
+        // sign placement proceeds.
         let nodes = selected
             .iter()
             .filter_map(|core| core.numa_node)
@@ -656,7 +615,6 @@ fn highest_performance_class(cores: &[LocatedCore]) -> Result<Vec<LocatedCore>, 
     Ok(selected)
 }
 
-/// Name the detected topology in a refusal, without naming a processor.
 fn describe_topology(cores: &[LocatedCore]) -> String {
     let classes = cores
         .iter()
@@ -931,7 +889,7 @@ mod tests {
         Some(CacheDomainId { level: 3, index })
     }
 
-    /// A topology of `cores` single-threaded physical cores, CPUs 0..cores.
+    /// `cores` physical cores without SMT, CPUs 0..cores.
     fn no_smt_topology(cores: u32) -> CpuTopology {
         CpuTopology {
             source: TopologySource::LinuxThreadSiblingsList,
@@ -947,8 +905,8 @@ mod tests {
         }
     }
 
-    /// A topology of `cores` SMT physical cores; core `i` owns CPUs `i` and
-    /// `i + cores`, which is deliberately not adjacent numbering.
+    /// Core `i` owns CPUs `i` and `i + cores`, so siblings are not numbered
+    /// next to each other.
     fn smt_topology_of(cores: u32) -> CpuTopology {
         CpuTopology {
             source: TopologySource::LinuxThreadSiblingsList,
@@ -967,8 +925,7 @@ mod tests {
     #[test]
     fn auto_default_keeps_one_whole_physical_core_free_with_all_its_siblings() {
         let plan = plan(&smt_topology(), &CpuPlacementPolicy::default()).unwrap();
-        // The free core is the lowest-numbered one, so CPU 0 is never a game
-        // core.
+        // The free core is the lowest-numbered one.
         assert_eq!(
             plan,
             CpuPlacementPlan::WholePhysicalCores {
@@ -986,7 +943,7 @@ mod tests {
                 headroom_physical_cores: 1,
             }
         );
-        // The one free core keeps both of its SMT siblings.
+        // Neither sibling of the free core, CPUs 0 and 4, is used.
         assert_eq!(
             plan.logical_cpus(),
             Some(vec![cpu(1), cpu(5), cpu(2), cpu(6), cpu(3), cpu(7)])
@@ -1033,7 +990,7 @@ mod tests {
         )
         .unwrap_err();
         let message = error.to_string();
-        // The refusal names the detected topology and never a processor.
+        // The refusal names the classes that were found.
         assert!(message.contains("linux-cpu-capacity 1024"), "{message}");
         assert!(message.contains("unknown"), "{message}");
         assert!(message.contains("--placement"), "{message}");
@@ -1080,8 +1037,8 @@ mod tests {
 
     #[test]
     fn auto_accepts_a_host_reporting_neither_class_nor_node_nor_cache() {
-        // Nothing here says the part is multi-domain, so placement proceeds and
-        // the run record carries class, node and cache as unreported.
+        // Nothing says this host has several cache domains, so placement
+        // proceeds.
         let topology = smt_topology_of(4);
         let plan = plan_with(
             &topology,
@@ -1095,16 +1052,15 @@ mod tests {
         );
     }
 
-    /// Slots for engines that run several threads hold one logical CPU of each
-    /// physical core, so the operating system cannot pack two of an engine's
-    /// threads onto one core's siblings.
+    /// One logical CPU per core, so that the operating system cannot put two of
+    /// an engine's threads on one core.
     #[test]
     fn auto_for_multi_threaded_engines_keeps_one_logical_cpu_per_core() {
         let topology = smt_topology_of(8);
         let policy = CpuPlacementPolicy::auto(1).for_multi_threaded_engines();
         let plan = plan(&topology, &policy).unwrap();
-        // The headroom is still core 0 with both siblings; each game core
-        // keeps its lowest-numbered sibling and loses the other.
+        // Core 0 stays free with both siblings; each game core keeps its
+        // lowest-numbered one.
         assert_eq!(
             plan.logical_cpus(),
             Some((1..8).map(cpu).collect::<Vec<_>>())
@@ -1123,7 +1079,7 @@ mod tests {
         assert_eq!(slots[0].engine_a.physical_core_count, 4);
         assert_eq!(slots[0].engine_a, slots[0].engine_b);
 
-        // The disjoint mode divides the same sibling-free cores.
+        // The same cores, divided between the two engines.
         let slots = allocate_game_slots(
             &plan,
             &characteristics(&topology),
@@ -1142,7 +1098,7 @@ mod tests {
             CpuAllocation::Enforced(vec![cpu(3), cpu(4)])
         );
 
-        // The same request for one-thread engines keeps both siblings.
+        // One-thread engines keep both siblings.
         let whole = plan_with(
             &topology,
             &characteristics(&topology),
@@ -1173,7 +1129,7 @@ mod tests {
 
     #[test]
     fn one_logical_cpu_per_core_keeps_the_allowed_sibling_and_changes_nothing_without_smt() {
-        // A process allowed only the upper sibling of core 1 keeps that one.
+        // Only the upper sibling of core 1 is allowed, so that one is kept.
         let topology = smt_topology_of(4);
         let allowed = AllowedCpuSet::Known {
             source: AllowedCpuSource::LinuxSchedulerAffinity,
@@ -1192,7 +1148,7 @@ mod tests {
             Some(vec![cpu(2), cpu(3), cpu(5)])
         );
 
-        // A host without SMT has nothing to drop.
+        // Without SMT there is no sibling to drop.
         let topology = no_smt_topology(4);
         for policy in [
             CpuPlacementPolicy::auto(1),
@@ -1220,8 +1176,8 @@ mod tests {
             CpuPlacementPolicy::Off
         );
 
-        // The default policy writes nothing new, so a configuration from
-        // before the sibling policy keeps its hash, and reads back as it was.
+        // The default sibling policy is not written, so a configuration without
+        // the field keeps its hash.
         let default = serde_json::to_value(CpuPlacementPolicy::auto(1)).unwrap();
         assert_eq!(
             default,
@@ -1302,8 +1258,7 @@ mod tests {
             },
         )
         .unwrap();
-        // Each engine still fits one domain, but the two differ, so the slot
-        // carries the mismatch rather than hiding it.
+        // Each engine fits one domain, but not the same one.
         assert_eq!(slots[0].engine_a.cache_domains.len(), 1);
         assert_eq!(slots[0].engine_b.cache_domains.len(), 1);
         assert_eq!(
@@ -1370,8 +1325,7 @@ mod tests {
 
     #[test]
     fn headroom_is_taken_from_the_bottom_whatever_order_the_host_lists_cores() {
-        // A host may enumerate its cores in any order; the free ones are
-        // still the lowest-numbered.
+        // A host may list its cores in any order.
         let topology = CpuTopology {
             source: TopologySource::LinuxThreadSiblingsList,
             physical_core_count: 4,
@@ -1567,8 +1521,8 @@ mod tests {
             &CpuPlacementPolicy::auto(1),
         )
         .unwrap();
-        // Allowed: core 1 (CPUs 1 and 5), core 2 (CPU 2 only) and core 3 (CPU
-        // 7 only). The lowest of those three is the one left free.
+        // Allowed: core 1 (CPUs 1 and 5), core 2 (CPU 2) and core 3 (CPU 7).
+        // Core 1 is left free.
         assert_eq!(plan.logical_cpus(), Some(vec![cpu(2), cpu(7)]));
     }
 
@@ -1812,14 +1766,14 @@ mod tests {
             SlotAllocation::Shared { cores_per_game: 1 },
         )
         .unwrap();
-        // Four cores run four shared games; the disjoint mode would run two.
+        // Four cores run four games; with separate cores for each engine, two.
         assert_eq!(slots.len(), 4);
         for slot in &slots {
             assert_eq!(slot.engine_a.allocation, slot.engine_b.allocation);
             assert_eq!(slot.engine_a.physical_core_count, 1);
             assert!(slot.asymmetries.is_empty(), "{slot:?}");
         }
-        // Slots are still disjoint from each other, siblings kept together.
+        // Slots do not overlap, and siblings stay together.
         assert_eq!(
             slots[0].engine_a.allocation,
             CpuAllocation::Enforced(vec![cpu(0), cpu(4)])
@@ -1868,7 +1822,8 @@ mod tests {
         assert_eq!(shared.cores_per_engine(), 1);
         assert_eq!(disjoint.cores_per_engine(), 1);
 
-        // Fifteen cores: fifteen shared games, or seven disjoint ones.
+        // Fifteen usable cores: fifteen shared games, or seven with separate
+        // cores.
         let topology = no_smt_topology(16);
         let characteristics = characteristics(&topology);
         let plan = plan_with(&topology, &characteristics, &CpuPlacementPolicy::default()).unwrap();

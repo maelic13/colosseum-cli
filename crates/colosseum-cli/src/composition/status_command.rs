@@ -1,4 +1,5 @@
-//! The `status` command: the official state of any run, unmodified.
+//! The `status` command: the recorded state of any run, read without changing
+//! it.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -19,8 +20,7 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
         }
     };
     let durable = durable_status(run_directory);
-    // A tournament's standings are rated again from its journal, so `status`
-    // lists every participant whatever the run's last block showed.
+    // Rated again from the journal, so every participant is listed.
     let standings = (record.command == "tournament")
         .then(|| crate::run_analysis::analyse_directory(run_directory, None))
         .flatten()
@@ -28,8 +28,7 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
         .and_then(|analysis| analysis.tournament)
         .filter(|tournament| tournament.standings_unavailable.is_none())
         .map(|tournament| tournament.standings);
-    // An NPS read's figures are computed from its journal, as its last
-    // session computed them.
+    // Computed from the journal, as the read's last session did.
     let nps = (record.command == "nps").then(|| crate::nps_driver::read_status(run_directory));
     if machine {
         print_json(&MachineOutput::RunStatus {
@@ -55,10 +54,8 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
         if let Some(durable) = &durable {
             durable.print();
         }
-        // The last block the run published, verbatim: a closed console loses
-        // nothing, and `status` never invents a second account of the run.
-        // An earlier version stored its blocks with non-ASCII symbols; they
-        // are printed as this version prints them.
+        // The last published block, verbatim; one stored with non-ASCII symbols
+        // is printed in ASCII.
         match (&nps, &record.progress) {
             (Some(Ok(read)), _) => {
                 for line in crate::nps_driver::summary_lines(read) {
@@ -88,10 +85,9 @@ pub(crate) fn run_status(run_directory: &Path, machine: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// What the run directory holds on disk: the newest valid checkpoint's
-/// aggregates, and the journal verified against it with its tail read line by
-/// line. Reading it repairs nothing; a journal that does not match its
-/// checkpoint is reported as the refusal a resume would meet.
+/// What the run directory holds: the newest valid checkpoint's aggregates and
+/// the journal verified against it. Nothing is repaired; a journal that does
+/// not match its checkpoint is reported as the error a resume would give.
 pub(crate) struct DurableStatus {
     checkpoint: Option<Value>,
     journal: Result<JournalStatus, String>,
@@ -142,8 +138,7 @@ impl DurableStatus {
     }
 }
 
-/// `None` for a run that plays no games: it keeps no journal, and its
-/// checkpoint, if it has one, is its own business.
+/// `None` for a run that keeps no game journal.
 fn durable_status(root: &Path) -> Option<DurableStatus> {
     if !root.join(JOURNAL_FILE).exists() {
         return None;
@@ -178,7 +173,7 @@ fn durable_status(root: &Path) -> Option<DurableStatus> {
     });
     Some(DurableStatus {
         checkpoint: checkpoint.ok().flatten().map(|mut payload| {
-            // The anchor is the journal's business, reported above in words.
+            // `JournalStatus` already reports the journal position.
             if let Some(object) = payload.as_object_mut() {
                 object.remove("journal");
             }
@@ -188,10 +183,8 @@ fn durable_status(root: &Path) -> Option<DurableStatus> {
     })
 }
 
-/// When a run that has printed no block yet will print its first: after the
-/// number of units its `--progress-every` names, and never sooner than its
-/// `--progress-min-secs` floor. A run that recorded no schedule says only that
-/// nothing has been published.
+/// When a run without a progress block prints its first, from the schedule it
+/// recorded.
 pub(crate) fn first_block_due(record: &RunRecord) -> String {
     let progress = &record.workflow["progress"];
     let (Some(every), Some(unit), Some(min_secs)) = (
@@ -240,8 +233,6 @@ mod tests {
         }
     }
 
-    /// A run that has printed no block yet says when its first is due, from
-    /// the schedule it recorded, rather than only that none was published.
     #[test]
     fn status_before_the_first_block_says_when_it_is_due() {
         let scheduled = record(
@@ -252,7 +243,7 @@ mod tests {
             first_block_due(&scheduled),
             "none published yet; the first block is due once 20 games have been committed in this invocation (3 committed in total so far), and no sooner than 5 s after it started"
         );
-        // A run that recorded no schedule claims nothing about one.
+        // No recorded schedule, so no due time.
         let unscheduled = record(json!({"applicability": "not-yet-populated"}), 0);
         assert_eq!(first_block_due(&unscheduled), "none published yet");
     }

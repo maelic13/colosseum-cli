@@ -128,16 +128,14 @@ pub fn validate(root: &Path, tag: &str) -> Result<ReleaseMetadata, MetadataError
             version,
         });
     };
-    // A release's section is dated in the commit that is tagged, so the
-    // notes a release publishes say when it was cut.
+    // The date is part of the tagged commit, so the notes say when it was cut.
     if !is_dated(&line[heading.len()..]) {
         return Err(MetadataError::UndatedNotes {
             changelog: product.changelog,
             version,
         });
     }
-    // The release page shows the section's summary and highlights, so a
-    // release needs both; the rest of the section stays in the changelog.
+    // The release page shows only the summary and the highlights.
     let section = section(&notes, &version);
     if summary(&section).is_empty() {
         return Err(MetadataError::MissingSummary {
@@ -155,12 +153,11 @@ pub fn validate(root: &Path, tag: &str) -> Result<ReleaseMetadata, MetadataError
     Ok(metadata(product, version, tag.to_owned(), "release"))
 }
 
-/// The heading of the list the release page shows after the summary.
 const HIGHLIGHTS: &str = "### Highlights";
 const REPOSITORY_URL: &str = "https://github.com/maelic13/colosseum-cli";
 
-/// The lines of the changelog section for `version`, without its heading,
-/// trailing blank lines or the rule that may separate it from the next.
+/// The changelog section for `version`, without its heading, trailing blank
+/// lines and separating rule.
 fn section<'a>(text: &'a str, version: &Version) -> Vec<&'a str> {
     let heading = format!("## [{version}]");
     let mut collecting = false;
@@ -186,7 +183,7 @@ fn section<'a>(text: &'a str, version: &Version) -> Vec<&'a str> {
     lines
 }
 
-/// The section's text before its first `###` heading.
+/// The text before the first `###` heading.
 fn summary(section: &[&str]) -> String {
     let end = section
         .iter()
@@ -208,8 +205,8 @@ fn highlights(section: &[&str]) -> String {
     rest[..end].join("\n").trim().to_owned()
 }
 
-/// Join each paragraph's and list item's wrapped lines into one line: GitHub
-/// renders every newline in a release's notes as a line break.
+/// Join the wrapped lines of each paragraph and list item: GitHub renders a
+/// newline in release notes as a line break.
 fn unwrap(text: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -239,8 +236,8 @@ fn is_list_item(line: &str) -> bool {
         })
 }
 
-/// Point a link relative to the repository (`](docs/cli/nps.md)`) at the
-/// tagged file, since a release page has no repository to resolve it against.
+/// Turn repository links (`](docs/cli/nps.md)`) into links to the tagged file;
+/// a release page cannot resolve relative ones.
 fn absolute_links(text: &str, tag: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -259,8 +256,7 @@ fn absolute_links(text: &str, tag: &str) -> String {
     out
 }
 
-/// Whether what follows a release heading's `## [X.Y.Z]` is ` — YYYY-MM-DD`
-/// (an em dash or a hyphen).
+/// Whether a heading's rest is ` — YYYY-MM-DD`, with an em dash or a hyphen.
 fn is_dated(rest: &str) -> bool {
     let rest = rest.trim_start();
     let Some(date) = rest
@@ -278,12 +274,8 @@ fn is_dated(rest: &str) -> bool {
         })
 }
 
-/// Validate the package-owned version for an immutable, unpublished candidate.
-///
-/// Candidates deliberately do not require final changelog headings or tags.
-/// They are workflow artifacts tied to a commit SHA, never GitHub Releases.
-/// A development version between releases (`X.Y.Z-dev`) is a candidate like
-/// any other, for either product; only a tag refuses a CLI prerelease.
+/// Metadata of an unpublished build, tied to a commit. It needs no changelog
+/// section or tag, and its version may be a prerelease such as `X.Y.Z-dev`.
 pub fn candidate(root: &Path, name: &str) -> Result<ReleaseMetadata, MetadataError> {
     let product = product(name)?;
     let version = Version::parse(&package_version(root, product)?)?;
@@ -294,9 +286,8 @@ pub fn candidate(root: &Path, name: &str) -> Result<ReleaseMetadata, MetadataErr
     Ok(metadata(product, version, proposed_tag, "candidate"))
 }
 
-/// The release page's text: the version's summary and highlights from the
-/// changelog, then links to the whole changelog and the guide at the tag. The
-/// rest of the section, with every change, stays in the changelog.
+/// The release page: the version's summary and highlights, then links to the
+/// changelog and the guide at the tag.
 pub fn release_notes(root: &Path, tag: &str) -> Result<String, MetadataError> {
     let metadata = validate(root, tag)?;
     let text = read(root, metadata.changelog)?;
@@ -312,12 +303,8 @@ pub fn release_notes(root: &Path, tag: &str) -> Result<String, MetadataError> {
     ))
 }
 
-/// Map a Rust target triple to the artifact's platform and architecture
-/// tokens.
-///
-/// One mapping for both products and every caller — the build entry point, the
-/// release workflows and the archive smoke — so an artifact's name can never
-/// disagree with the triple it was built for.
+/// The platform and architecture tokens of an artifact's name, from a Rust
+/// target triple.
 pub fn target_platform(target: &str) -> Result<(&'static str, &'static str), MetadataError> {
     let platform = if target.contains("windows") {
         "windows"
@@ -338,7 +325,7 @@ pub fn target_platform(target: &str) -> Result<(&'static str, &'static str), Met
     Ok((platform, arch))
 }
 
-/// Build the exact allowlisted directory later archived by the platform job.
+/// Assemble the directory that becomes the archive, from an allowlist of files.
 pub fn stage_cli(
     root: &Path,
     raw_version: &str,
@@ -347,8 +334,7 @@ pub fn stage_cli(
     binary: &Path,
     output: &Path,
 ) -> Result<PathBuf, MetadataError> {
-    // The released matrix, in the one naming scheme both products use:
-    // <product>-<version>-<windows|linux|macos>-<x64|arm64>.
+    // Names are `<product>-<version>-<windows|linux|macos>-<x64|arm64>`.
     if !matches!(
         (platform, arch),
         ("windows" | "linux" | "macos", "x64" | "arm64")
@@ -510,9 +496,8 @@ mod tests {
         assert_eq!(cli.validation, "release");
     }
 
-    /// One naming scheme. The tokens are the artifact's,
-    /// not the triple's: a download called `…-windows-x64.zip` says what it
-    /// runs on, where `…-x86_64-pc-windows-msvc` says how it was compiled.
+    /// An artifact's name says what it runs on (`windows-x64`); the triple says
+    /// how it was compiled.
     #[test]
     fn every_released_triple_maps_to_the_one_naming_scheme() {
         for (target, expected) in [
@@ -533,8 +518,7 @@ mod tests {
         }
     }
 
-    /// The scheme is the contract, so the tokens it replaced are refused
-    /// rather than quietly staged under a name nothing else expects.
+    /// Triple tokens such as `x86_64` are refused in an artifact's name.
     #[test]
     fn staging_refuses_a_pair_outside_the_released_matrix() {
         let root = fixture();
@@ -599,8 +583,6 @@ mod tests {
         }
     }
 
-    /// Between releases the CLI carries `X.Y.Z-dev`: a candidate builds it,
-    /// and no tag can publish it.
     #[test]
     fn a_development_version_is_a_candidate_and_never_a_release() {
         let root = fixture();
@@ -635,8 +617,7 @@ mod tests {
          and the guide is [docs/cli](https://github.com/maelic13/colosseum-cli/blob/v1.2.3/docs/cli/README.md); \
          every download includes both.\n";
 
-    /// The release page shows the tagged version's summary and highlights,
-    /// each paragraph and list item on one line, and links the rest.
+    /// Each paragraph and list item is on one line, and links lead to the tag.
     #[test]
     fn notes_are_the_tagged_summary_and_highlights_with_links() {
         let root = fixture();
@@ -732,7 +713,6 @@ mod tests {
         ));
     }
 
-    /// Every operating system ships for both architectures.
     #[test]
     fn staging_takes_every_pair_of_the_released_matrix() {
         let root = fixture();

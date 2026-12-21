@@ -346,8 +346,8 @@ async fn prepare_and_run(
         .map_err(configuration)?;
     write_result(&directory.paths().root.join("result.json"), &report)
         .map_err(|error| infrastructure_error("write suite result", error))?;
-    // A suite that stopped short of its own position set was interrupted;
-    // the positions it did search are committed and resume finishes the rest.
+    // Fewer results than positions means an interrupted suite; a resume
+    // searches the rest.
     let cancelled = report.results.len() < report.total_entries as usize;
     let final_status = if report.malformed > 0 {
         RunStatus::Invalid
@@ -396,8 +396,7 @@ async fn prepare_and_run(
             );
         }
     }
-    // A run that recorded itself cancelled exits like every other driver does,
-    // so a script sees the same code whichever command it interrupted.
+    // An interrupted suite exits with the same code as every other command.
     Ok(if final_status == RunStatus::Cancelled {
         ExitCode::from(crate::composition::CANCELLED_EXIT_CODE)
     } else if report.failed > 0 || report.malformed > 0 {

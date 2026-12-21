@@ -1,32 +1,30 @@
-//! Adjudication configuration and decision logic. Every rule is optional so any can
-//! be disabled. Decisions operate on per-ply evaluations expressed from **White's
-//! point of view** in centipawns (mate encoded as a large magnitude). `move_count`
-//! fields count *full moves*; the window examined is therefore `2 * move_count` plies.
+//! Adjudication: ending a game early on its engines' scores or its length.
+//! Scores are centipawns from White's point of view, one per ply, with a mate
+//! as a large magnitude. `move_count` is in full moves, two plies each.
 
 use serde::{Deserialize, Serialize};
 
 use crate::game::{GameResult, Termination};
 
-/// Adjudicate a draw once both engines report a near-zero score for long enough.
+/// Draw rule: both engines' scores stay near zero for `move_count` moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DrawAdjudication {
-    /// Minimum ply count reached before draw adjudication may trigger.
+    /// Plies played before the rule may apply.
     pub min_ply: u32,
-    /// Number of consecutive moves both scores must stay within the threshold.
+    /// Consecutive full moves within `score_cp`.
     pub move_count: u32,
-    /// Absolute score threshold in centipawns (e.g. 8 => |score| <= 8cp).
+    /// Largest absolute score in centipawns, inclusive.
     pub score_cp: i32,
 }
 
-/// Adjudicate a win/loss once the losing side's score is hopeless for long enough.
+/// Resign rule: the losing side's score stays hopeless for `move_count` moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResignAdjudication {
-    /// Number of consecutive moves the score must stay beyond the threshold.
+    /// Consecutive full moves at or beyond `score_cp`.
     pub move_count: u32,
-    /// Score magnitude in centipawns past which a side is considered lost.
+    /// Score magnitude in centipawns, inclusive.
     pub score_cp: i32,
-    /// Require both engines to report the decisive score, rather than only the
-    /// engine that would lose the game.
+    /// Both engines must report the score; otherwise the losing one is enough.
     #[serde(default = "default_resign_two_sided")]
     pub two_sided: bool,
 }
@@ -35,36 +33,29 @@ const fn default_resign_two_sided() -> bool {
     true
 }
 
-/// Full adjudication configuration for a tournament. `None` fields are disabled.
-/// Natural game endings (mate/stalemate/50-move/threefold/insufficient material)
-/// are always detected regardless of this config.
+/// The adjudication rules in force; `None` turns one off. Mate, stalemate and
+/// the other draws by rule end a game whatever is set here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AdjudicationConfig {
-    /// Hard cap on the number of full moves before the game is declared a draw.
+    /// Full moves after which the game is a draw.
     pub max_moves: Option<u32>,
-    /// Optional draw adjudication.
     pub draw: Option<DrawAdjudication>,
-    /// Optional win/loss (resign) adjudication.
     pub resign: Option<ResignAdjudication>,
 }
 
-/// The result of adjudicating a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Adjudication {
     pub result: GameResult,
     pub termination: Termination,
 }
 
-/// Decide whether a game should be adjudicated given the per-ply evaluations from
-/// **White's point of view** (centipawns; mate as a large magnitude). `white_pov_cp`
-/// has one entry per ply played so far. Returns `None` if no rule fires.
-///
-/// Precedence: a decisive resign verdict first, then draw, then the max-move cap.
+/// The verdict on a game so far, or `None` if no rule applies. `white_pov_cp`
+/// holds one score per ply. The resign rule is tried first, then the draw rule,
+/// then the move cap.
 #[must_use]
 pub fn adjudicate(white_pov_cp: &[i32], config: &AdjudicationConfig) -> Option<Adjudication> {
     let plies = white_pov_cp.len();
 
-    // Resign / win adjudication (decisive) takes precedence.
     if let Some(resign) = config.resign
         && resign.move_count > 0
     {
@@ -73,14 +64,12 @@ pub fn adjudicate(white_pov_cp: &[i32], config: &AdjudicationConfig) -> Option<A
             let tail = &white_pov_cp[plies - window..];
             let threshold = resign.score_cp.abs();
             if tail.iter().all(|&v| v <= -threshold) {
-                // White is hopeless for the whole window.
                 return Some(Adjudication {
                     result: GameResult::BlackWin,
                     termination: Termination::AdjudicatedResign,
                 });
             }
             if tail.iter().all(|&v| v >= threshold) {
-                // Black is hopeless for the whole window.
                 return Some(Adjudication {
                     result: GameResult::WhiteWin,
                     termination: Termination::AdjudicatedResign,
@@ -107,7 +96,6 @@ pub fn adjudicate(white_pov_cp: &[i32], config: &AdjudicationConfig) -> Option<A
         }
     }
 
-    // Draw adjudication.
     if let Some(draw) = config.draw
         && draw.move_count > 0
     {
@@ -124,7 +112,6 @@ pub fn adjudicate(white_pov_cp: &[i32], config: &AdjudicationConfig) -> Option<A
         }
     }
 
-    // Maximum move count -> draw.
     if let Some(max_moves) = config.max_moves
         && max_moves > 0
         && plies >= (max_moves as usize) * 2
@@ -180,7 +167,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        // Last 4 plies all <= -800 -> White hopeless -> Black wins.
+        // The last four plies are all at or below -800.
         let scores = [10, -50, -900, -1000, -1200, -1500];
         assert_eq!(
             adjudicate(&scores, &cfg),
@@ -221,7 +208,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        // One value inside the window is not past the threshold -> no resign.
+        // One ply of the window is inside the threshold.
         let scores = [-900, -50, -900, -1000];
         assert_eq!(adjudicate(&scores, &cfg), None);
         // Too few plies for the window.
@@ -240,8 +227,8 @@ mod tests {
             ..Default::default()
         };
 
-        // White's reports (indices 0 and 2) cross the threshold while Black
-        // disagrees. A two-sided rule would keep playing; one-sided resigns.
+        // White's own reports, plies 0 and 2, cross the threshold; Black's does
+        // not.
         let scores = [-900, -50, -1000];
         assert_eq!(
             adjudicate(&scores, &cfg),
@@ -289,7 +276,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        // Window is drawish but we have not reached min_ply yet.
+        // A drawn window, but before `min_ply`.
         let scores = [0, 0, 0, 0];
         assert_eq!(adjudicate(&scores, &cfg), None);
     }
@@ -312,7 +299,7 @@ mod tests {
 
     #[test]
     fn resign_beats_draw_when_both_could_apply() {
-        // Resign window decisive; draw never matches because scores are large.
+        // The scores are too large for the draw rule.
         let cfg = AdjudicationConfig {
             draw: Some(DrawAdjudication {
                 min_ply: 0,

@@ -1,4 +1,4 @@
-//! Pair-atomic SPRT execution adapter.
+//! Runs an SPRT: pairs are played concurrently and committed in pair order.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ pub struct PairScheduleRequest {
     pub execution: MatchExecutionPlan,
     pub design: SprtDesign,
     pub fault_policy: FaultPolicy,
-    /// Durable pairs must be the contiguous official prefix `1..=N`.
+    /// Must be the contiguous prefix `1..=N`.
     pub completed_pairs: Vec<CompletePair<MatchGame>>,
     pub cancellation: Cancellation,
     pub observer: Option<Arc<dyn PairObserver>>,
@@ -39,8 +39,8 @@ pub struct PairScheduleRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PairScheduleReport {
-    /// The schedule stopped cleanly on request rather than at a boundary or
-    /// its cap, so the verdict is inconclusive by construction.
+    /// A stop left pairs unplayed. A boundary crossed before it still gives the
+    /// verdict.
     pub cancelled: bool,
     pub max_pairs: u32,
     pub official_pairs: Vec<CompletePair<MatchGame>>,
@@ -58,8 +58,8 @@ pub enum SprtStatus {
     H1,
     H0,
     Inconclusive,
-    /// Stopped cleanly on request before a boundary or the cap. This is not a
-    /// statistical conclusion; the pairs already committed are kept.
+    /// Stopped on request before a boundary or the cap. The committed pairs are
+    /// kept.
     Cancelled,
     Invalid,
 }
@@ -81,8 +81,8 @@ pub struct SprtReport {
     pub schedule: PairScheduleReport,
 }
 
-/// Provenance of an SPSA-result gate. A hash override is intentionally part of
-/// every machine and human report rather than a transient console warning.
+/// Where an SPSA-tuned vector under test came from. Kept in every report, so a
+/// hash override stays visible.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SprtApplyRecord {
     pub source_result: PathBuf,
@@ -100,8 +100,7 @@ impl PairScheduleReport {
         match self.statistics.map(|statistics| statistics.decision) {
             Some(SprtDecision::AcceptH1) => SprtStatus::H1,
             Some(SprtDecision::AcceptH0) => SprtStatus::H0,
-            // A boundary already crossed is still the verdict; only a run that
-            // reached no boundary reports the stop instead of a conclusion.
+            // A boundary crossed before the stop is still the verdict.
             Some(SprtDecision::Continue) | None if self.cancelled => SprtStatus::Cancelled,
             Some(SprtDecision::Continue) | None => SprtStatus::Inconclusive,
         }
@@ -123,7 +122,6 @@ pub async fn run_pair_schedule(
     let mut official_pairs = request.completed_pairs;
     let mut post_terminal_pairs = Vec::new();
     let mut next_to_schedule = next_pair_id;
-    // A pair holds one slot for both of its games.
     let slots = Slots {
         pool: request.execution.slot_pool()?,
         concurrency: request.execution.concurrency,
@@ -159,7 +157,7 @@ pub async fn run_pair_schedule(
                     }
                     .map_err(PairScheduleError::Output)?;
                 }
-                // The observer committed the moves; the schedule keeps
+                // The observer has written the moves; the schedule keeps
                 // summaries.
                 released.first.strip_moves();
                 released.second.strip_moves();
@@ -194,10 +192,8 @@ pub async fn run_pair_schedule(
     })
 }
 
-/// Whether a stop cancels the schedule. A stop only cancels a schedule that
-/// still had pairs to play. Reaching the cap is an inconclusive result in its
-/// own right, and an interrupt arriving while the final pair is being joined
-/// does not take that away.
+/// A stop cancels only while pairs are left to play. One that arrives while the
+/// last pair is being joined leaves an inconclusive result at the cap.
 fn stop_cancels(stopped: bool, official_pairs: usize, max_pairs: u32) -> bool {
     stopped && official_pairs < max_pairs as usize
 }
@@ -255,9 +251,8 @@ impl SprtAccumulator {
             pair.second.white,
             pair.second.fault.as_ref(),
         );
-        // A forfeit is a result like any other: the pair stays in the sample
-        // and the LLR counts it. Only a fault count above the allowance for the
-        // games played so far, this pair's included, voids the test.
+        // A forfeit is scored like any result. Only more faults than the
+        // allowance for the games so far, this pair's included, void the test.
         let games = (u64::from(self.sample.pairs()) + 1) * 2;
         if self.fault_policy.exceeded(self.faults, games) {
             self.invalid_pair = Some(pair.pair_id);
@@ -311,7 +306,6 @@ mod tests {
     use colosseum_core::EloModel;
     use colosseum_core::GameResult;
 
-    /// A normalized design of nElo 0 against 5 at 5% error rates.
     fn gainer() -> SprtParameters {
         SprtParameters {
             model: EloModel::Normalized,
@@ -468,9 +462,6 @@ mod tests {
         }
     }
 
-    /// A schedule that reached its cap without crossing a boundary is
-    /// inconclusive. An interrupt during its final pair does not take that
-    /// away.
     #[test]
     fn an_sprt_that_reached_its_cap_keeps_the_inconclusive_verdict() {
         let report = schedule_report(true, 2, 2, None);
@@ -478,8 +469,6 @@ mod tests {
         assert_eq!(report.status(), SprtStatus::Inconclusive);
     }
 
-    /// Stopping with pairs still to play is a cancellation, and only a stop
-    /// makes one.
     #[test]
     fn an_sprt_with_pairs_left_to_play_is_cancelled_only_by_a_stop() {
         let stopped = schedule_report(true, 1, 2, None);
@@ -490,8 +479,6 @@ mod tests {
         assert_eq!(running.status(), SprtStatus::Inconclusive);
     }
 
-    /// A boundary already crossed is the verdict, whatever stopped the
-    /// schedule afterwards.
     #[test]
     fn a_stopped_sprt_that_crossed_a_boundary_keeps_its_verdict() {
         let mut vector = PentanomialVector::default();

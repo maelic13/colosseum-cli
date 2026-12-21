@@ -1,10 +1,6 @@
-//! The two portable archive formats, written from the staged directory.
-//!
-//! Both are produced here rather than by a shelled-out tool, so a zip built on
-//! a Linux host and one built on Windows have the same entries, and so
-//! `package` needs nothing installed to make the archive a user downloads.
-//! Each archive holds exactly one top-level directory, named after the
-//! archive, which is what the smoke scripts check first.
+//! Writes the zip and tar.gz archives. Done here and not with an external tool,
+//! so every host gives the same entries. An archive has one top-level
+//! directory, named after the archive, which the smoke scripts check first.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -12,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::util::Result;
 
-/// Every file under `stage`, as (path on disk, path inside the archive).
+/// Every file under `stage`, as (path on disk, path in the archive).
 fn entries(stage: &Path, root_name: &str) -> Result<Vec<(PathBuf, String)>> {
     let mut found = Vec::new();
     let mut pending = vec![(stage.to_path_buf(), root_name.to_owned())];
@@ -31,13 +27,12 @@ fn entries(stage: &Path, root_name: &str) -> Result<Vec<(PathBuf, String)>> {
             }
         }
     }
-    // Deterministic order, so two archives of the same tree are comparable.
+    // Sorted, so two archives of one tree can be compared.
     found.sort_by(|left, right| left.1.cmp(&right.1));
     Ok(found)
 }
 
-/// Whether a staged file is the product's executable, which must stay
-/// executable inside a tar built on any host.
+/// Whether the file needs the executable bit in a tar.
 fn is_executable(inside: &str) -> bool {
     let name = inside.rsplit('/').next().unwrap_or(inside);
     matches!(
@@ -81,9 +76,7 @@ pub fn tar_gz(stage: &Path, root_name: &str, destination: &Path) -> Result<()> {
             .map_err(|error| format!("could not read {}: {error}", path.display()))?;
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes.len() as u64);
-        // Modes are set explicitly rather than copied from disk: the host that
-        // builds a tarball may be Windows, which has no executable bit, and a
-        // downloaded `colosseum` that cannot be run is not a release.
+        // Set explicitly, because a Windows host has no executable bit to copy.
         header.set_mode(if is_executable(&inside) { 0o755 } else { 0o644 });
         header.set_mtime(0);
         header.set_cksum();

@@ -1,10 +1,6 @@
-//! The per-side record of where each search's time went.
-//!
-//! The session stamps every step of a search ([`SearchTiming`]); this module
-//! keeps what a game needs of them: per side, the largest value each phase
-//! reached (stored with the game) and the stamps of the last few searches
-//! (printed when the game ends in a forfeit). Both are fixed in size, so a long
-//! game costs no more to record than a short one.
+//! Where each search's time went, per side: the largest value of each phase,
+//! stored with the game, and the last few searches in full, for an incident
+//! report. Both are of a fixed size however long the game is.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -13,21 +9,20 @@ use std::time::Duration;
 use colosseum_uci::{RoundTripPhase, SearchTiming};
 use serde::{Deserialize, Serialize};
 
-/// How many of a side's most recent searches a forfeit forensic prints.
+/// How many of a side's most recent searches an incident report shows.
 pub const FORENSIC_SEARCHES: usize = 5;
 
-/// How to read [`RoundTripRecorder::forensic`] tables.
+/// Explains the columns of [`RoundTripRecorder::forensic`].
 pub const FORENSIC_LEGEND: &str = "(times are ms after `go` was stamped; `!` marks a bestmove \
 that arrived after the deadline and was read only to time it; overhead = bestmove - engine t; \
 deadline = the side's clock plus its margin; movestogo = its moves left in the period, on a \
 clock with periods; held = charged time the engine's process spent not running; kernel = its kernel-mode CPU in the \
 search, tick-granular; faults = its page faults in the search)\n";
 
-/// The largest value each phase of one side's searches reached in a game, in
-/// nanoseconds. A phase whose ends were never both observed is absent.
+/// The largest value each phase reached over one side's searches in a game, in
+/// nanoseconds. `None` when no search had both ends of the phase.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundTripMaxima {
-    /// Searches timed.
     pub searches: u32,
     /// `go` stamped → its write returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -50,21 +45,21 @@ pub struct RoundTripMaxima {
     /// Charged time minus the engine's reported time: the harness overhead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overhead_ns: Option<i64>,
-    /// Charged time minus the CPU time the engine's process consumed: how
-    /// long it was not running while its clock ran.
+    /// Charged time minus the engine's CPU time: how long it was not running
+    /// while its clock ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_ns: Option<i64>,
-    /// Searches held more than 10 ms, and more than 25 ms: a stall is rare,
-    /// and the largest value alone would hide how many a game had.
+    /// Searches held more than 10 ms, and more than 25 ms; the largest value
+    /// alone hides how many there were.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held_over_10ms: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held_over_25ms: u32,
-    /// The most kernel-mode CPU time one search cost the engine's process,
-    /// tick-granular.
+    /// The most kernel-mode CPU time in one search; the system counts it in
+    /// steps of its clock tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_ns: Option<u64>,
-    /// The most page faults the engine's process took in one search.
+    /// The most page faults in one search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_faults: Option<u64>,
 }
@@ -117,7 +112,6 @@ fn nanos(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
 
-/// One side's searches in a game: their maxima and the last few in full.
 #[derive(Debug, Default)]
 pub struct RoundTripRecorder {
     maxima: RoundTripMaxima,
@@ -125,10 +119,9 @@ pub struct RoundTripRecorder {
 }
 
 impl RoundTripRecorder {
-    /// Record the search for half-move `ply` (counting from one). A search
-    /// that missed its deadline is recorded with whatever was learned of its
-    /// `bestmove` afterwards: it is the search a forfeit is about. `movestogo`
-    /// is what its `go` said, when it said one.
+    /// `ply` counts half-moves from one, and `movestogo` is what the `go` said.
+    /// A search past its deadline is recorded too, with its late `bestmove` if
+    /// one came.
     pub fn record(&mut self, ply: usize, timing: SearchTiming, movestogo: Option<u32>) {
         self.maxima.add(&timing);
         if self.recent.len() == FORENSIC_SEARCHES {
@@ -137,14 +130,14 @@ impl RoundTripRecorder {
         self.recent.push_back((ply, timing, movestogo));
     }
 
-    /// The maxima, or `None` when this side never searched.
+    /// `None` when this side never searched.
     #[must_use]
     pub fn maxima(&self) -> Option<RoundTripMaxima> {
         (self.maxima.searches > 0).then(|| self.maxima.clone())
     }
 
-    /// The last searches as a table, milliseconds from each `go` stamp. Read
-    /// it with [`FORENSIC_LEGEND`].
+    /// The last searches as a table, in milliseconds from each `go`;
+    /// [`FORENSIC_LEGEND`] explains it.
     #[must_use]
     pub fn forensic(&self, side: &str) -> String {
         let mut text = String::new();
@@ -157,7 +150,7 @@ impl RoundTripRecorder {
             "\n-- {side} round trip, last {} searches --",
             self.recent.len()
         );
-        // Only a clock with periods has a count to show.
+        // Only a clock with periods has moves to go.
         let periods = self.recent.iter().any(|(_, _, to_go)| to_go.is_some());
         let to_go_column = |value: String| {
             if periods {

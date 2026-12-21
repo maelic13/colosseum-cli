@@ -1,9 +1,6 @@
-//! Exact, runtime-independent SPSA iteration mathematics.
-//!
-//! This module owns no UCI schema, engine process, game scheduling or
-//! persistence concerns. It turns a floating-point centre vector and the
-//! versioned named RNG stream into one pair of integer vectors, then applies a
-//! complete mini-match score difference to the centre.
+//! SPSA arithmetic: the gain schedule, the perturbation signs, the two integer
+//! arms of an iteration and the update of the centres from its score. It knows
+//! nothing of UCI schemas, games or files.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -16,9 +13,7 @@ use crate::rng::{
 pub const SPSA_ALPHA: f64 = 0.601;
 pub const SPSA_GAMMA: f64 = 0.102;
 pub const SPSA_STABILITY_FRACTION: f64 = 0.1;
-/// Version 2 names the random-stream version in `rng_version`. Version 1
-/// called the same value `stats_version`, which claimed the statistics
-/// definition had changed whenever only the draws had.
+/// Version 1 stored `rng_version` under the name `stats_version`.
 pub const SPSA_SCHEDULE_SCHEMA_VERSION: u32 = 2;
 pub const SPSA_PERTURBATION_SAMPLER_ID: &str = "rademacher-minus-one-plus-one-v1";
 pub const SPSA_PERTURBATION_DRAW_ORDER: &str = "iteration-major-knob-order";
@@ -26,9 +21,8 @@ pub const SPSA_PERTURBATION_BYTES_PER_DRAW: u32 = 8;
 pub const SPSA_END_STATE_RELATIVE_TOLERANCE: f64 = 1e-12;
 const MAX_EXACT_F64_INTEGER: i64 = 9_007_199_254_740_991;
 
-/// Runtime-independent inputs needed to derive one knob's complete gain schedule.
-/// The name fixes tune-file knob order in the persisted reproducibility record;
-/// live UCI-schema validation remains an application concern.
+/// A knob's range and the perturbation `c_end` wanted at the last iteration,
+/// from which its gains are derived.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaEndSpec {
@@ -38,7 +32,7 @@ pub struct SpsaEndSpec {
     pub c_end: f64,
 }
 
-/// Immutable per-knob schedule written before a tune may launch a game.
+/// A knob's derived gain constants, stored before the first game.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaDerivedKnob {
@@ -56,8 +50,8 @@ impl SpsaDerivedKnob {
     }
 }
 
-/// Complete versioned perturbation contract. These fields are intentionally
-/// explicit rather than inferred from a library dependency or implementation.
+/// What fixes the perturbation signs. The identifiers are stored, so a schedule
+/// drawn by another generator or sampler is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaPerturbationContract {
@@ -90,15 +84,12 @@ impl SpsaPerturbationContract {
     }
 }
 
-/// Self-describing schedule artifact. It contains everything required to
-/// reproduce gain coefficients and perturbation draws without hidden state.
+/// The stored schedule: all that is needed to recompute every gain and sign.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaScheduleArtifact {
     pub schema_version: u32,
-    /// The random-stream version the perturbation draws came from. It is not
-    /// the statistics version: this artifact records how the numbers were
-    /// drawn, not how any reported figure is defined.
+    /// Version of the random streams the signs are drawn from.
     pub rng_version: u32,
     pub schedule: SpsaSchedule,
     pub r_end: f64,
@@ -134,9 +125,8 @@ impl SpsaScheduleArtifact {
                     }
                 })?;
                 let c0 = spec.c_end * c_scale;
-                // `x * x`, not `powi(2)`, whose precision Rust leaves open: an
-                // optimised build folds it to `x * x` and an unoptimised one
-                // can differ in the last bit.
+                // `x * x`: the precision of `powi` is unspecified, and its last
+                // bit can differ between optimised and unoptimised builds.
                 let a_end = r_end * (spec.c_end * spec.c_end);
                 let a0 = a_end * a_scale;
                 let knob = SpsaKnob::new(spec.min, spec.max, c0, a0)?;
@@ -164,8 +154,8 @@ impl SpsaScheduleArtifact {
         })
     }
 
-    /// Re-derive every redundant field and reject unsupported reproducibility
-    /// metadata. Persistence adapters call this after reading the written file.
+    /// Derive the schedule again from its own end values and compare, so an
+    /// edited or unsupported file is refused.
     pub fn validate(&self) -> Result<(), SpsaError> {
         if self.schema_version != SPSA_SCHEDULE_SCHEMA_VERSION {
             return Err(SpsaError::UnsupportedArtifactSchema {
@@ -205,8 +195,8 @@ impl SpsaScheduleArtifact {
     }
 }
 
-/// Fixed run-wide schedule. Gain decays from the completed iteration index,
-/// never from a game or pair count.
+/// SPSA gain sequences for a whole run. They decay by iteration, whatever the
+/// number of games in one.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpsaSchedule {
     iterations: u32,
@@ -276,9 +266,8 @@ impl SpsaSchedule {
         let step = f64::from(iteration) + 1.0;
         let c = knob.c0 / step.powf(self.gamma);
         let a = knob.a0 / (self.stability_constant + step).powf(self.alpha);
-        // `c * c`, as an optimised build computes `c.powi(2)`: an unoptimised
-        // one rounds it differently in the last bit, and its moves then
-        // differ from the runs a release runner wrote.
+        // `c * c`: an unoptimised `c.powi(2)` can differ in the last bit, which
+        // would move the centres away from those of a release build.
         let r = a / (c * c);
         let coefficients = SpsaCoefficients { c, a, r };
         coefficients.validate()?;
@@ -286,7 +275,7 @@ impl SpsaSchedule {
     }
 }
 
-/// One tune knob's immutable numeric bounds and initial schedule constants.
+/// A knob's range and its initial gains `c_0` and `a_0`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpsaKnob {
     pub min: i64,
@@ -324,7 +313,8 @@ impl SpsaKnob {
     }
 }
 
-/// Per-knob coefficients at one iteration.
+/// A knob's gains at iteration `k`: the perturbation `c_k`, the step `a_k` and
+/// `r_k = a_k / c_k²`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpsaCoefficients {
     pub c: f64,
@@ -343,14 +333,14 @@ impl SpsaCoefficients {
     }
 }
 
-/// One arm value before and after the binding UCI integer rounding rule.
+/// An arm's value before and after rounding to the integer sent over UCI.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SpsaArmValue {
     pub floating: f64,
     pub sent: i64,
 }
 
-/// Complete deterministic inputs for one mini-match.
+/// One iteration: its signs, its gains and the two arms of its mini-match.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaIteration {
     pub iteration: u32,
@@ -360,8 +350,8 @@ pub struct SpsaIteration {
     pub minus: Vec<SpsaArmValue>,
 }
 
-/// Reconstruct the exact perturbation draw range for one iteration. Draw order
-/// is iteration-major, then tune-file knob order.
+/// The signs of one iteration. Draws run iteration by iteration, and within one
+/// in tune-file knob order.
 pub fn perturbations_for_iteration(
     master_seed: u64,
     iteration: u32,
@@ -378,14 +368,13 @@ pub fn perturbations_for_iteration(
         .ok_or(SpsaError::DrawIndexOverflow)?;
     let mut rng = NamedRng::new(master_seed, stream_names::SPSA_PERTURBATIONS)
         .expect("the built-in SPSA stream name is valid");
-    // A bound of two has a zero rejection threshold, so every Rademacher draw
-    // consumes exactly one little-endian u64 from the named stream.
+    // A bound of two never rejects, so each sign takes exactly one `u64`.
     rng.seek_bytes(byte_offset);
     Ok((0..knob_count).map(|_| rng.rademacher()).collect())
 }
 
-/// Construct the clamped floating arms and the exact integer values sent to
-/// UCI. The stored centre is not rounded.
+/// The arms `centre ± c_k δ`, clamped to the range and then rounded for UCI.
+/// The centre itself stays unrounded.
 pub fn prepare_iteration(
     schedule: SpsaSchedule,
     master_seed: u64,
@@ -420,8 +409,8 @@ pub fn prepare_iteration(
     })
 }
 
-/// Apply one complete mini-match result, where `score_difference` is plus-arm
-/// wins minus plus-arm losses. Draws contribute zero before this function.
+/// SPSA update `centre + c_k r_k D δ`, clamped to the range. `D`, the score
+/// difference, is the plus arm's wins minus its losses.
 pub fn update_centers(
     centers: &[f64],
     knobs: &[SpsaKnob],
@@ -462,7 +451,7 @@ pub fn update_centers(
         .collect()
 }
 
-/// Binding, cross-platform tie rule for UCI values.
+/// Round to nearest with ties away from zero, the same on every platform.
 pub fn round_half_away_from_zero(value: f64) -> Result<i64, SpsaError> {
     if !value.is_finite() {
         return Err(SpsaError::NonFiniteArm { value });
@@ -479,15 +468,10 @@ pub fn round_half_away_from_zero(value: f64) -> Result<i64, SpsaError> {
     Ok(rounded as i64)
 }
 
-/// Whether one knob's two arms at one iteration, `centre - c` and
-/// `centre + c`, left the knob's range and were clamped to its ends before
-/// rounding.
-///
-/// The perturbation sign only decides which engine plays which arm, so the
-/// pair of arms, and whether either reached a range end, does not depend on
-/// it. An arm that leaves the range by less than half a unit is still sent as
-/// the end it would have rounded to, but it is clamped all the same: the
-/// floating arm the update assumes was never played.
+/// Which ends of a knob's range the arms `centre ± c` crossed. Such an arm is
+/// played at the end, so the update assumes a value that was not played, even
+/// when both round to the same integer. The sign does not matter: it only
+/// decides which engine plays which arm.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaArmClamp {
     /// `centre - c` was below `min`, so the arm was played at `min`.
@@ -496,7 +480,6 @@ pub struct SpsaArmClamp {
     pub at_max: bool,
 }
 
-/// Which range ends the arms `centre ± c` reach for `knob`.
 #[must_use]
 pub fn arm_clamp(center: f64, c: f64, knob: SpsaKnob) -> SpsaArmClamp {
     SpsaArmClamp {
@@ -505,8 +488,8 @@ pub fn arm_clamp(center: f64, c: f64, knob: SpsaKnob) -> SpsaArmClamp {
     }
 }
 
-/// Every knob's [`SpsaArmClamp`] at zero-based `iteration`, from the centres
-/// the iteration started from.
+/// Every knob's clamps at a zero-based iteration, from the centres it started
+/// from.
 pub fn iteration_arm_clamps(
     schedule: SpsaSchedule,
     iteration: u32,
@@ -670,13 +653,9 @@ mod tests {
         assert!((actual - expected).abs() <= 1e-14, "{actual} != {expected}");
     }
 
-    /// An arm is clamped when its unrounded value leaves the range, even by
-    /// less than half a unit: the arm the update assumes was not the one
-    /// played. Each end is counted on its own.
     #[test]
     fn an_arm_is_clamped_when_its_unrounded_value_leaves_the_range() {
         let knob = SpsaKnob::new(0, 2048, 256.0, 1.0).unwrap();
-        // A seed of 80 with c_0 256 in 0..2048.
         assert_eq!(
             arm_clamp(80.0, 256.0, knob),
             SpsaArmClamp {
@@ -684,7 +663,7 @@ mod tests {
                 at_max: false
             }
         );
-        // 0.3 below the minimum is still sent as 0, but it was clamped.
+        // 0.3 below the minimum: sent as 0 all the same, and clamped.
         assert!(arm_clamp(0.7, 1.0, knob).at_min);
         // Exactly on the minimum is inside the range.
         assert!(!arm_clamp(1.0, 1.0, knob).at_min);
@@ -699,8 +678,8 @@ mod tests {
         );
     }
 
-    /// The clamps of an iteration use that iteration's gain, which shrinks
-    /// as the tune goes on: a centre clamped early can be clear later.
+    /// The perturbation shrinks over the run, so a centre clamped early can be
+    /// clear later.
     #[test]
     fn iteration_clamps_follow_the_shrinking_gain() {
         let schedule = SpsaSchedule::new(1_000).unwrap();

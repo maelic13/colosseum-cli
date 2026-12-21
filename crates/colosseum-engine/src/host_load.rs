@@ -1,20 +1,11 @@
-//! Host load: how busy each logical CPU is, and how much of a game slot's
-//! time went to work outside the run.
+//! Host load: how busy each logical CPU is, and the share of a game slot's time
+//! that went to work outside the run.
 //!
-//! No operating system splits a process's CPU time per CPU without
-//! privileged tracing, and the scheduler moves an engine's threads between
-//! the CPUs its slot allows, so a share outside the run exists only for a
-//! set of CPUs the run's processes are confined to: a slot under enforced
-//! placement, or every allowed CPU when engines are not confined. Over an
-//! interval it is that set's busy time less the time of the run's processes
-//! confined to it, over the set's time. A slot's set covers its own CPUs and
-//! every SMT sibling of them that belongs to no slot: such a sibling carries
-//! no engine of the run, so its whole busy time is outside the run, and
-//! what runs there shares a core with an engine. The definitions and the
-//! evidence are in `docs/architecture/host-load-measurement.md`.
-//!
-//! The figures are numbers only. Nothing here changes a run's pace or
-//! decides whether a game counts; that is a client's to judge.
+//! No operating system gives a process's time per CPU without privileged
+//! tracing. The share is therefore of a set of CPUs that the run's processes
+//! are confined to: the set's busy time less theirs, over its total time. A
+//! slot's set includes free SMT siblings, whose work shares a core with an
+//! engine.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Condvar, Mutex};
@@ -28,22 +19,20 @@ mod os;
 
 pub use os::{OsCounters, pin_current_thread};
 
-/// How often the sampler reads: every figure is over intervals of this
-/// length. Shorter intervals add only noise to a highest-interval figure;
-/// longer ones blur short games (the measurement note, finding 8).
+/// A shorter interval adds noise to the highest-interval figure; a longer one
+/// blurs short games.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// A share of CPU time, from 0 to 1, held in hundredths of a per cent so
-/// that it is exact and comparable; it reads and writes as a fraction with
-/// four decimals.
+/// Share of CPU time from 0 to 1, held in hundredths of a per cent so that it
+/// compares exactly, and serialized as a fraction with four decimals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct LoadShare(u16);
 
 impl LoadShare {
     const SCALE: f64 = 10_000.0;
 
-    /// The share nearest `fraction`, clamped to 0..=1; a share below zero
-    /// (readings are not simultaneous) is zero.
+    /// Below zero is zero: the counters are not read at one moment, so the
+    /// run's time can exceed the busy time.
     #[must_use]
     pub fn from_fraction(fraction: f64) -> Self {
         if !fraction.is_finite() || fraction <= 0.0 {
@@ -57,7 +46,6 @@ impl LoadShare {
         f64::from(self.0) / Self::SCALE
     }
 
-    /// The share in hundredths of a per cent, 0 to 10,000.
     #[must_use]
     pub fn basis_points(self) -> u16 {
         self.0
@@ -89,14 +77,13 @@ pub enum HostLoadError {
     Unreadable(String),
 }
 
-/// An engine process of the run, registered when it is spawned, with the
-/// CPUs it may use (`None`: any allowed CPU). The process and every process
-/// it starts count as the run.
+/// An engine process of the run, registered when it is spawned. `cpus` is
+/// `None` when it may use any allowed CPU.
 pub struct RegisteredProcess {
     pub(crate) pid: u32,
     pub(crate) cpus: Option<Vec<LogicalCpuId>>,
     pub(crate) handle: os::ProcessIdentity,
-    /// Whether the processes it starts count with it.
+    /// Whether the processes it starts count as the run too.
     pub(crate) descendants: bool,
 }
 
@@ -111,10 +98,8 @@ impl std::fmt::Debug for RegisteredProcess {
 }
 
 impl RegisteredProcess {
-    /// Identify a live process for measurement. `job` is the Windows job
-    /// object that holds it and its descendants, when there is one; it is
-    /// duplicated, not taken. `None` when the process can no longer be
-    /// identified (it has already exited).
+    /// `job` is the Windows job object holding the process and its descendants;
+    /// it is duplicated. `None` when the process has already exited.
     #[must_use]
     pub fn open(
         pid: u32,
@@ -138,8 +123,8 @@ impl RegisteredProcess {
         })
     }
 
-    /// This process alone, without the processes it starts: a harness that
-    /// counts as the run, whose engines are registered on their own.
+    /// This process without its children: the engines are registered on their
+    /// own.
     #[must_use]
     pub fn own() -> Option<Self> {
         let pid = std::process::id();
@@ -156,7 +141,7 @@ impl RegisteredProcess {
         })
     }
 
-    /// A process a test's counter source will account for itself.
+    /// For tests: the counter source supplies this process's time.
     #[must_use]
     pub fn scripted(pid: u32, cpus: Option<Vec<LogicalCpuId>>) -> Self {
         Self {
@@ -173,8 +158,8 @@ impl RegisteredProcess {
     }
 }
 
-/// Where the runner registers the engine processes it spawns, for the
-/// sampler to pick up at its next reading. Cloning shares the registry.
+/// The engine processes the runner has spawned, until the sampler's next
+/// reading takes them. Clones share the list.
 #[derive(Debug, Clone, Default)]
 pub struct EngineRegistry {
     pending: Arc<Mutex<Vec<RegisteredProcess>>>,
@@ -195,60 +180,58 @@ impl EngineRegistry {
     }
 }
 
-/// One set of CPUs measured as a whole: the CPUs it covers and the game
-/// slots whose engines are confined to it.
+/// CPUs measured as one set, and the game slots whose engines are confined to
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadGroup {
     pub covered_cpus: Vec<LogicalCpuId>,
     pub slots: Vec<usize>,
 }
 
-/// A CPU's cumulative busy and total counters, in the unit of the reading
-/// that holds it.
+/// Cumulative counters, in the unit of the reading that holds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CpuCounter {
     pub busy: u64,
     pub total: u64,
 }
 
-/// A registered process tree's cumulative CPU time, in the reading's unit:
-/// every time the source has counted for it, from its start.
+/// Cumulative CPU time of a registered process and its descendants, in the
+/// reading's unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TreeTime {
     pub id: u64,
     pub time: u64,
-    /// The tree has exited and been read for the last time.
+    /// The tree has exited and this is its last reading.
     pub ended: bool,
 }
 
-/// One reading: the requested CPUs' counters, in order, and every tracked
-/// tree's time, all in one unit.
+/// The requested CPUs' counters, in order, and every tracked tree's time, in
+/// one unit.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reading {
     pub cpus: Vec<CpuCounter>,
     pub trees: Vec<TreeTime>,
 }
 
-/// What the sampler reads counters from: the operating system, or a test's
-/// script.
+/// Where the sampler reads counters: the operating system, or a test's script.
 pub trait CounterSource: Send + 'static {
-    /// Start accounting for a registered process tree under `id`.
+    /// `id` names the process and its descendants in later readings.
     fn track(&mut self, id: u64, process: RegisteredProcess);
-    /// Read the counters of `cpus`, in order, and of every tracked tree.
+    /// The counters of `cpus`, in order, and of every tracked tree.
     fn read(&mut self, cpus: &[LogicalCpuId]) -> Result<Reading, HostLoadError>;
 }
 
-/// The share of `covered` CPUs' time between two readings that was busy
-/// outside `run_time`.
+/// The share of the `covered` CPUs' time between two readings that was busy and
+/// not `run_time`.
 fn outside_share(
     before: &[CpuCounter],
     after: &[CpuCounter],
     covered: &[usize],
     run_time: u64,
 ) -> Option<LoadShare> {
-    // Cumulative counters, differenced as signed amounts: right across a
-    // wrap, and a busy count that steps back a little (an idle CPU's idle
-    // cycles are brought up to date late) is a small negative, not a wrap.
+    // Signed differences are right across a counter's wrap, and let an idle
+    // CPU's busy count step back a little: its idle cycles are brought up to
+    // date late.
     let (mut busy, mut total) = (0_i128, 0_i128);
     for &index in covered {
         let (a, b) = (before.get(index)?, after.get(index)?);
@@ -263,19 +246,17 @@ fn outside_share(
     ))
 }
 
-/// A set of CPUs' figures over the intervals counted: how many, how long,
-/// the time-weighted mean, the highest and the distribution, in steps of a
-/// tenth of a per cent, from which the 95th percentile is read. It merges
-/// with an earlier invocation's figures, so a resumed run's are the whole
-/// run's.
+/// Load over the intervals counted: the mean by time, the highest, and a
+/// histogram for the 95th percentile. A resumed run merges it with the figures
+/// from before.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct LoadFigures {
     pub intervals: u64,
     pub seconds: f64,
-    /// The sum over intervals of share × seconds.
+    /// The sum of share × seconds, for the mean.
     pub weighted_share_seconds: f64,
     pub max: LoadShare,
-    /// Intervals per tenth of a per cent: `[step, count]`, ascending.
+    /// `[step, count]` in ascending order; a step is a tenth of a per cent.
     pub histogram: Vec<[u64; 2]>,
 }
 
@@ -292,7 +273,6 @@ impl LoadFigures {
         }
     }
 
-    /// These figures and `other`'s, as one set of intervals.
     pub fn merge(&mut self, other: &Self) {
         self.intervals += other.intervals;
         self.seconds += other.seconds;
@@ -312,16 +292,15 @@ impl LoadFigures {
             .collect();
     }
 
-    /// The time-weighted mean share; `None` before any interval.
+    /// Weighted by time; `None` before any interval.
     #[must_use]
     pub fn mean(&self) -> Option<LoadShare> {
         (self.seconds > 0.0)
             .then(|| LoadShare::from_fraction(self.weighted_share_seconds / self.seconds))
     }
 
-    /// The share at or below which 95% of the intervals lie (the
-    /// nearest-rank percentile), to a tenth of a per cent: the top of its
-    /// step, never above the highest interval; `None` before any interval.
+    /// Nearest-rank 95th percentile: the top of its histogram step, at most the
+    /// highest interval. `None` before any interval.
     #[must_use]
     pub fn p95(&self) -> Option<LoadShare> {
         if self.intervals == 0 {
@@ -339,24 +318,23 @@ impl LoadFigures {
         Some(self.max)
     }
 
-    /// The highest interval; `None` before any interval.
+    /// `None` before any interval.
     #[must_use]
     pub fn highest(&self) -> Option<LoadShare> {
         (self.intervals > 0).then_some(self.max)
     }
 }
 
-/// Each CPU's and each group's figures over a window with nothing of a run
-/// running: a CPU's busy share is then its share outside the run.
+/// Figures over a window with nothing of the run running, so that all busy time
+/// is outside it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WindowReading {
     pub cpus: Vec<(LogicalCpuId, LoadFigures)>,
     pub groups: Vec<LoadFigures>,
 }
 
-/// The logical CPUs a run may use: the allowed set where the operating
-/// system names it, and otherwise every logical CPU by number (macOS names
-/// none).
+/// The allowed CPUs, or every logical CPU by number where the operating system
+/// names none (macOS).
 #[must_use]
 pub fn measurable_cpus(
     topology: &crate::CpuTopology,
@@ -371,10 +349,9 @@ pub fn measurable_cpus(
     }
 }
 
-/// Read `cpus` over `window`, in intervals of `interval`, and the busy share
-/// of each of `groups` (whose covered CPUs are among `cpus`). A window
-/// shorter than one interval is one interval of the window's length; a zero
-/// window reads nothing. Blocks for the window.
+/// Reads every `interval` and blocks for `window`. A shorter window is one
+/// interval, and a zero window reads nothing. The groups' CPUs must be among
+/// `cpus`.
 pub fn measure_window(
     source: &mut dyn CounterSource,
     cpus: &[LogicalCpuId],
@@ -424,7 +401,7 @@ fn sleep_until(deadline: Instant) {
     }
 }
 
-/// Each group's covered CPUs as positions in `cpus`.
+/// The positions in `cpus` of each group's covered CPUs.
 fn group_positions(cpus: &[LogicalCpuId], groups: &[LoadGroup]) -> Vec<Vec<usize>> {
     let index = cpus
         .iter()
@@ -443,7 +420,6 @@ fn group_positions(cpus: &[LogicalCpuId], groups: &[LoadGroup]) -> Vec<Vec<usize
         .collect()
 }
 
-/// What the sampler knows of one slot.
 #[derive(Debug, Default)]
 struct SlotState {
     group: usize,
@@ -451,7 +427,7 @@ struct SlotState {
     live: bool,
     /// A game held the slot at some moment of the interval in progress.
     live_this_interval: bool,
-    /// The highest closed interval since the slot's game began.
+    /// The highest interval closed since the slot's game began.
     game_max: Option<LoadShare>,
 }
 
@@ -469,11 +445,8 @@ struct Shared {
     wake: Condvar,
 }
 
-/// The run's sampler: a thread of its own that reads the host every
-/// [`SAMPLE_INTERVAL`] and keeps each group's figures and each slot's game's
-/// highest interval. Nothing on a game's path waits for it: a game's start
-/// and end take its lock for a moment, never for a reading. Dropping it
-/// stops the thread.
+/// The run's sampler, on its own thread so that no game waits for a reading:
+/// starting or ending a game only takes its lock. Dropping it stops the thread.
 pub struct HostLoadMonitor {
     shared: Arc<Shared>,
     registry: EngineRegistry,
@@ -491,9 +464,8 @@ impl std::fmt::Debug for HostLoadMonitor {
 }
 
 impl HostLoadMonitor {
-    /// Start sampling `groups` from `source`. `pin`, when given, is where
-    /// the sampler's thread runs: CPUs that no group covers, so that it
-    /// never takes a game CPU's time.
+    /// `pin` is where the sampler's thread runs: CPUs in no group, so that it
+    /// takes no time from a game.
     pub fn start(
         groups: Vec<LoadGroup>,
         source: Box<dyn CounterSource>,
@@ -549,7 +521,6 @@ impl HostLoadMonitor {
         })
     }
 
-    /// Where the runner registers the engine processes it spawns.
     #[must_use]
     pub fn registry(&self) -> EngineRegistry {
         self.registry.clone()
@@ -560,7 +531,6 @@ impl HostLoadMonitor {
         &self.groups
     }
 
-    /// A game begins on `slot`.
     pub fn begin_game(&self, slot: usize) {
         if let Ok(mut state) = self.shared.state.lock()
             && let Some(slot) = state.slots.get_mut(slot)
@@ -571,10 +541,8 @@ impl HostLoadMonitor {
         }
     }
 
-    /// The game on `slot` has ended: the highest share outside the run its
-    /// slot reached in the intervals that overlapped it and had closed.
-    /// `None` when none had (a game shorter than what remained of one
-    /// interval).
+    /// The highest share outside the run over the intervals that closed during
+    /// the slot's game; `None` when none did.
     pub fn end_game(&self, slot: usize) -> Option<LoadShare> {
         let mut state = self.shared.state.lock().ok()?;
         let slot = state.slots.get_mut(slot)?;
@@ -582,8 +550,8 @@ impl HostLoadMonitor {
         slot.game_max.take()
     }
 
-    /// Each group's figures so far, in group order, over the intervals in
-    /// which one of its slots held a game; and how many readings failed.
+    /// Each group's figures over the intervals in which one of its slots held a
+    /// game, the number of failed readings, and the last error.
     #[must_use]
     pub fn figures(&self) -> (Vec<LoadFigures>, u64, Option<String>) {
         self.shared.state.lock().map_or_else(
@@ -611,8 +579,6 @@ impl Drop for HostLoadMonitor {
     }
 }
 
-/// The sampler's loop: read, then fold the interval into the figures, until
-/// told to stop.
 fn sample(
     shared: &Shared,
     registry: &EngineRegistry,
@@ -627,7 +593,7 @@ fn sample(
     cpus.sort_unstable();
     cpus.dedup();
     let positions = group_positions(&cpus, groups);
-    // Each tracked tree's groups and last time.
+    // By tree: the groups it counts in, and its last time.
     let mut trees: HashMap<u64, (Vec<usize>, u64)> = HashMap::new();
     let mut next_id = 0_u64;
     let mut previous: Option<(Instant, Vec<CpuCounter>)> = None;
@@ -672,8 +638,8 @@ fn sample(
                     state.unreadable += 1;
                     state.last_error = Some(error.to_string());
                 }
-                // The interval cannot be attributed; the next one starts
-                // from the next good reading.
+                // The interval around a failed reading cannot be attributed, so
+                // the next one starts from the next good reading.
                 previous = None;
             }
         }
@@ -696,11 +662,9 @@ fn sample(
     }
 }
 
-/// The groups whose covered CPUs hold every CPU a process may use; a
-/// process that may use any CPU belongs only to a group that covers every
-/// measured CPU (engines not confined). Game slots' groups are disjoint, so
-/// a process is in one at most; a read that measures the whole host and its
-/// engines' CPUs as well counts a pinned engine in both.
+/// The groups that cover every CPU a process may use; `None` means any measured
+/// CPU. Slots' groups are disjoint, but a group for the whole host also counts
+/// a pinned engine.
 fn groups_of(
     groups: &[LoadGroup],
     measured: &[LogicalCpuId],

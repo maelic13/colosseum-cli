@@ -157,8 +157,8 @@ impl From<NpsHashPolicyArg> for NpsHashPolicy {
     }
 }
 
-/// A positions file as the read's identity keeps it: its bytes' SHA-256,
-/// its format and how many positions it holds. Its path is not part of it.
+/// A positions file as part of the read's identity: its content counts, its
+/// path does not.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PositionsFile {
     pub(crate) format: String,
@@ -166,8 +166,8 @@ pub(crate) struct PositionsFile {
     pub(crate) count: usize,
 }
 
-/// The FENs of a positions file, by its extension: `.epd`, `.fen`, or
-/// `.jsonl` with a `fen` field in each object. Every position must parse.
+/// The FENs of a positions file, in the format its extension names. Every
+/// position must parse.
 pub(crate) fn read_positions_file(path: &Path) -> Result<(Vec<String>, PositionsFile), String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("cannot read positions file {}: {error}", path.display()))?;
@@ -330,8 +330,9 @@ pub(crate) async fn run_nps(
             return configuration_error(format!("cannot read current directory: {error}"));
         }
     };
-    // The read's identity: what is searched and how. The cycle count, the
-    // bootstrap count and the self-pair tolerance are not part of it.
+    // The read's identity: what is searched and how. The cycle count is left
+    // out, so a resume may extend it. The bootstrap count and the self-pair
+    // tolerance only affect the report.
     let resolved = match resolve_config(
         built_in_defaults(),
         None,
@@ -453,8 +454,8 @@ pub(crate) async fn run_nps(
     }
 }
 
-/// The notes a read prints about its self pair: none was recorded, or its
-/// difference passed the tolerance a project gave.
+/// Notes on the self pair, which measures harness noise: none was recorded, or
+/// its difference passed the given tolerance.
 pub(crate) fn self_pair_notes(report: &NpsExperimentReport, tolerance: Option<f64>) {
     let Some(contrast) = report.contrasts.first() else {
         return;
@@ -490,7 +491,6 @@ fn signed_thousands(value: f64) -> String {
     }
 }
 
-/// A read's figures as a person reads them.
 pub(crate) fn report_lines(report: &NpsExperimentReport) -> Vec<String> {
     let mut lines = Vec::new();
     for arm in &report.arms {
@@ -899,20 +899,16 @@ pub(crate) async fn run_nps_scaling(
     ExitCode::SUCCESS
 }
 
-/// The placement a scaling sweep divides between its points: the allowed
-/// physical cores but `headroom` whole ones, one logical CPU of each and no
-/// SMT sibling. An engine's threads beside each other's siblings do only part
-/// of a core's work each, so a point holding both siblings of its cores would
-/// measure where the operating system put the threads, not how the engine
-/// scales. The headroom is the lowest-numbered cores, as for game slots, so
-/// CPU 0, where the operating system services most interrupts, is never a
-/// measured CPU by default.
+/// CPU pool of a scaling sweep: one logical CPU per physical core, because SMT
+/// siblings share one core's work and would hide the engine's own scaling.
+/// `headroom` keeps the lowest-numbered cores free, and with them CPU 0, which
+/// services most interrupts.
 pub(crate) fn scaling_placement_policy(headroom: usize) -> CpuPlacementPolicy {
     CpuPlacementPolicy::auto(headroom).for_multi_threaded_engines()
 }
 
-/// The logical CPUs of one point: the first `threads` cores of the sweep's
-/// pool, one logical CPU each, so larger points extend smaller ones.
+/// The CPUs of one point: the first `threads` cores of the pool, so larger
+/// points extend smaller ones.
 pub(crate) fn scaling_point_cpus(
     cores: &[colosseum_engine::PhysicalCore],
     threads: u32,
@@ -998,9 +994,9 @@ pub(crate) fn print_nps_result(
 }
 
 /// Each arm's builds: the primary executable and `--a-build`s in arm A,
-/// `--against` (or the primary, for a self pair) and `--b-build`s in arm B,
-/// each with its SHA-256 and its arm's options. Two builds of one arm with
-/// the same bytes are refused: they would fake the spread between builds.
+/// `--against` (the primary again for a self pair) and `--b-build`s in arm B.
+/// Two identical builds in one arm are refused, because they would fake the
+/// spread between builds.
 pub(crate) fn nps_participants(
     base: &EngineLaunchSpec,
     command: &NpsCommand,
@@ -1050,7 +1046,6 @@ pub(crate) fn nps_participants(
     Ok(participants)
 }
 
-/// An arm's `NAME=VALUE` options.
 fn arm_options(values: &[String], flag: &str) -> Result<Vec<(String, String)>, String> {
     values
         .iter()
@@ -1078,9 +1073,6 @@ mod tests {
         SiblingMapping, TopologySource,
     };
 
-    /// Each point of a sweep on an SMT host holds one logical CPU per
-    /// physical core, as many as its threads, off the headroom core, and
-    /// larger points extend the smaller ones.
     #[test]
     fn a_scaling_point_holds_one_logical_cpu_per_core_off_the_headroom() {
         // Core `i` owns CPUs `i` and `i + 8`.
@@ -1116,13 +1108,13 @@ mod tests {
                 .map(|cpu| cpu.number)
                 .collect::<Vec<_>>()
         };
-        // Core 0, CPUs 0 and 8, is the headroom and is never measured.
+        // Core 0 (CPUs 0 and 8) is the headroom.
         assert_eq!(cores.len(), 7);
         assert_eq!(numbers(1), vec![1]);
         assert_eq!(numbers(4), vec![1, 2, 3, 4]);
         assert_eq!(numbers(7), (1..8).collect::<Vec<_>>());
 
-        // No headroom gives the sweep every core again, CPU 0 first.
+        // Without headroom the sweep also measures core 0.
         let CpuPlacementPlan::WholePhysicalCores { cores, .. } = plan_cpu_placement(
             &topology,
             &allowed,

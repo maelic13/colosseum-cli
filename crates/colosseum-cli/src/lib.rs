@@ -1,4 +1,4 @@
-//! Reusable CLI driving-adapter types.
+//! The command-line program: commands, game drivers and run directories.
 
 mod capabilities;
 mod composition;

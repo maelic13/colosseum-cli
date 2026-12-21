@@ -1,13 +1,6 @@
-//! The commit path's cost does not grow with the run.
-//!
-//! Three checkpoint cadences of games are committed through the observer a
-//! fixed match uses, into a real run directory, with a stub game of realistic
-//! size. What a run directory costs per game is the writer's work behind the
-//! observer and the checkpoint it rewrites; neither may depend on how many
-//! games came before. Before the journal, the last commit of a 30,000-game run
-//! rewrote a 167 MB checkpoint and a 167 MB PGN. That is checked structurally
-//! rather than by timing: the checkpoint stays the same size at every cadence,
-//! and the journal and the PGN are only ever appended to.
+//! Committing a game costs the same however long the run is: the checkpoint
+//! keeps its size, and the journal and the PGN are only appended to. Checked on
+//! the files over three checkpoint cadences, not by timing.
 
 use std::fs;
 use std::path::Path;
@@ -32,7 +25,7 @@ fn stub_game(number: u32) -> MatchGame {
     } else {
         MatchSide::B
     };
-    // About the size of a short engine game with clock comments.
+    // Sized like a short engine game with clock comments.
     let mut pgn = format!(
         "[Event \"Colosseum CLI fixed match\"]\n[Round \"{number}\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n"
     );
@@ -105,12 +98,10 @@ async fn a_growing_run_keeps_its_checkpoint_constant_and_only_appends_its_journa
     for number in 1..=GAMES {
         observer.game_completed(&stub_game(number)).unwrap();
         if number % WINDOW == 0 {
-            // Every byte of the window on disk and synced, and the cadence's
-            // checkpoint written.
+            // Every game of the window is on disk, with its checkpoint.
             writer.barrier().await.unwrap();
             checkpoints.push(checkpoint_size(&run));
-            // What was on disk before is untouched: a commit appends, it
-            // never rewrites what earlier games wrote.
+            // A commit appends: the earlier bytes are still the prefix.
             let journal = fs::read(run.join("games.jsonl")).unwrap();
             let pgn = fs::read(run.join("games.pgn")).unwrap();
             assert!(
@@ -126,9 +117,8 @@ async fn a_growing_run_keeps_its_checkpoint_constant_and_only_appends_its_journa
         }
     }
 
-    // The checkpoint holds aggregates: its size is the same whether it
-    // summarises one cadence of games or three, give or take the digits of
-    // the counts in it.
+    // The checkpoint holds aggregates, so it grows only by the digits of its
+    // counts.
     let first = checkpoints[0];
     for (cadence, size) in checkpoints.iter().enumerate() {
         assert!(
@@ -139,7 +129,7 @@ async fn a_growing_run_keeps_its_checkpoint_constant_and_only_appends_its_journa
     }
     let (sample, _) = observer.sample();
     assert_eq!(sample.scored_games, GAMES);
-    // And every game is there, once, in the journal and in the PGN.
+    // Every game is in the journal and in the PGN once.
     let journal = crate::journal::read_journal_bytes(&journal_before);
     let numbers: Vec<u32> = journal.iter().map(|record| record.number).collect();
     assert_eq!(numbers, (1..=GAMES).collect::<Vec<_>>());

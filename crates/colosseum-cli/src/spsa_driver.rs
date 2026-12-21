@@ -1,11 +1,7 @@
-//! Long-lived, pair-atomic SPSA execution adapter.
-//!
-//! The CLI process and parsed opening set remain alive across the complete
-//! tune, and each slot keeps its engines between games unless the run asks
-//! for fresh processes (`--engine-processes per-game`). Only a complete,
-//! fault-free mini-match advances the floating centre vector and becomes a
-//! durable iteration. With an overlap `L`, games of up to `L + 1` iterations
-//! run at once; iterations still commit whole and in order.
+//! Runs an SPSA tune in one process. Only a complete mini-match within the
+//! fault allowance updates the centres and becomes a durable iteration. With an
+//! overlap `L`, games of up to `L + 1` iterations run at once, but iterations
+//! commit whole and in order.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,19 +26,17 @@ use crate::match_runner::{
 #[serde(rename_all = "kebab-case")]
 pub enum SpsaStatus {
     Completed,
-    /// Stopped on request, at the last committed iteration: a mini-match the
-    /// stop abandoned counts for nothing. The stored horizon is untouched, so
-    /// the same run directory resumes where it left off.
+    /// Stopped on request after the last committed iteration. The horizon is
+    /// unchanged, so the run directory can be resumed.
     Cancelled,
     Invalid,
 }
 
-/// A committed iteration as the observer receives it, once: the centres before
-/// and after, the two arm vectors with their gains, the pair score and its
-/// faults. Only its [`SpsaIterationSummary`] outlives the call.
+/// A committed iteration as handed to the observer, once. The driver keeps only
+/// its [`SpsaIterationSummary`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaCommittedIteration {
-    /// Zero-based schedule iteration.
+    /// Zero-based.
     pub iteration: u32,
     pub centers_before: Vec<f64>,
     pub prepared: SpsaIteration,
@@ -65,14 +59,12 @@ impl SpsaCommittedIteration {
     }
 }
 
-/// What a tune keeps of a committed iteration: the centres it moved to, its
-/// pair score and faults, and where its games are in the journal. The arm
-/// vectors, perturbation signs, gains and the centres before are not kept:
-/// the verified schedule and the previous centres give them again, and
-/// storing them cost about 16 KB per iteration at 82 knobs.
+/// What is kept of a committed iteration. The arms, signs, gains and previous
+/// centres are recomputed from the verified schedule; storing them took about
+/// 16 KB per iteration at 82 parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaIterationSummary {
-    /// Zero-based schedule iteration.
+    /// Zero-based.
     pub iteration: u32,
     pub centers_after: Vec<f64>,
     pub score: SpsaMiniMatchScore,
@@ -80,11 +72,10 @@ pub struct SpsaIterationSummary {
     pub games: SpsaJournalGames,
 }
 
-/// An iteration that completed but may not update SPSA, as the observer
-/// receives it.
+/// The iteration whose faults voided the tune, as handed to the observer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaInvalidIteration {
-    /// Zero-based schedule iteration that completed but may not update SPSA.
+    /// Zero-based.
     pub iteration: u32,
     pub centers_before: Vec<f64>,
     pub prepared: SpsaIteration,
@@ -105,8 +96,8 @@ impl SpsaInvalidIteration {
     }
 }
 
-/// What a tune keeps of the iteration that invalidated it, which stood on the
-/// last committed centres.
+/// What is kept of the iteration that voided the tune. Its centres are the last
+/// committed ones.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaInvalidSummary {
     pub iteration: u32,
@@ -115,8 +106,7 @@ pub struct SpsaInvalidSummary {
     pub games: SpsaJournalGames,
 }
 
-/// Where an iteration's games are: the lines of the run's `games.jsonl` whose
-/// game numbers run from `first` to `last`.
+/// An iteration's lines in `games.jsonl`: game numbers `first` to `last`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaJournalGames {
     pub first: u32,
@@ -124,7 +114,7 @@ pub struct SpsaJournalGames {
 }
 
 impl SpsaJournalGames {
-    /// The game numbers of zero-based `iteration`.
+    /// The games of zero-based `iteration`.
     fn of(iteration: u32, settings: SpsaRunSettings) -> Result<Self, SpsaDriverError> {
         let games = settings
             .pairs_per_iteration()
@@ -148,7 +138,7 @@ pub struct SpsaCheckpoint {
     pub invalid_iteration: Option<SpsaInvalidSummary>,
 }
 
-/// Every engine fault a tune has committed, the invalid iteration's included.
+/// Faults of every committed iteration and of the invalid one.
 #[must_use]
 pub fn tune_faults(
     completed: &[SpsaIterationSummary],
@@ -164,8 +154,8 @@ pub fn tune_faults(
     faults
 }
 
-/// A tune rebuilt from its journal: a summary per committed iteration, and the
-/// last one in full for the reports that show its gains.
+/// A tune rebuilt from its journal. The last iteration is kept in full, since
+/// reports show its gains.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SpsaReplay {
     pub completed_iterations: Vec<SpsaIterationSummary>,
@@ -182,9 +172,9 @@ pub struct SpsaDriverReport {
     pub final_centers: Vec<f64>,
 }
 
-/// Receives each finished iteration with its games, once. The driver keeps only
-/// the summary afterwards, so what it holds is bounded by the iteration in
-/// flight, not by the length of the tune.
+/// Receives each finished iteration with its games, once. The driver then keeps
+/// only a summary, so the games in memory are those of the iterations in
+/// flight.
 pub trait SpsaObserver: Send + Sync {
     fn iteration_committed(
         &self,
@@ -206,13 +196,13 @@ pub struct SpsaDriverRequest {
     pub base_engine: colosseum_application::EngineLaunchSpec,
     pub game_settings: PairGameSettings,
     pub execution: MatchExecutionPlan,
-    /// When engine faults void the tune. A forfeit within it is scored as the
-    /// loss it is and moves the gradient like any other result.
+    /// When engine faults void the tune. Within the allowance a forfeit is
+    /// scored as a loss and moves the gradient.
     pub fault_policy: FaultPolicy,
     pub checkpoint: SpsaCheckpoint,
     pub progress: SpsaProgress,
-    /// Stop cleanly once this many iterations are committed. This is a request
-    /// about this invocation, never a change to the stored horizon.
+    /// Stop this invocation once so many iterations are committed. The stored
+    /// horizon stays as it is.
     pub stop_after_iteration: Option<u32>,
     pub cancellation: Cancellation,
     pub observer: Option<Arc<dyn SpsaObserver>>,
@@ -269,32 +259,29 @@ pub async fn run_spsa(request: SpsaDriverRequest) -> Result<SpsaDriverReport, Sp
     .await
 }
 
-/// An iteration some of whose games have been launched and which is not
-/// committed yet: the arms its games play, and its pairs as they complete.
+/// An iteration with launched games that is not committed yet.
 struct BegunIteration {
     prepared: SpsaIteration,
     game_settings: Arc<PairGameSettings>,
     pairs: BTreeMap<u32, CompletePair<MatchGame>>,
 }
 
-/// What the tune's one slot loop keeps between games. Its games are held
-/// only until their iteration commits, so what it holds is bounded by the
-/// iterations in flight, at most `L + 1` of them.
+/// The slot loop's state. It holds the games of at most `L + 1` iterations,
+/// each until its iteration commits.
 struct TuneLoop {
     state: SpsaTuningState,
-    /// The next game to launch, by number, counting from one.
+    /// Counted from one.
     next_game: u32,
-    /// Iterations begun and not committed, by iteration.
+    /// Begun and uncommitted, by iteration.
     begun: BTreeMap<u32, BegunIteration>,
-    /// The first game of each pair to finish, until its other game does.
+    /// By pair: the first game to finish, until the other one does.
     halves: BTreeMap<u32, MatchGame>,
     completed_iterations: Vec<SpsaIterationSummary>,
-    /// Faults over every committed game, a resumed run's included: the
-    /// allowance is judged over the whole tune.
+    /// Over the whole tune, a resumed run's earlier games included: the
+    /// allowance covers all of them.
     run_faults: MatchFaultCounts,
 }
 
-/// What the loop reads and never changes.
 struct TuneContext<'a> {
     settings: SpsaRunSettings,
     games_per_iteration: u32,
@@ -309,9 +296,7 @@ struct TuneContext<'a> {
     observer: Option<&'a Arc<dyn SpsaObserver>>,
 }
 
-/// Why the loop ended before it drained.
 enum TuneEnd {
-    /// The fault allowance voided the tune at this iteration's commit.
     Invalid(SpsaInvalidSummary),
     Failed(SpsaDriverError),
 }
@@ -329,14 +314,11 @@ impl From<colosseum_application::SpsaDriverPolicyError> for TuneEnd {
 }
 
 impl TuneLoop {
-    /// The next game to launch, or `None` when none may be now.
-    ///
-    /// Games are launched in number order. A game of iteration `k` waits
-    /// until iteration `k − L − 1` is committed, the centre its arms stand
-    /// on. A staged stop launches no game of its iteration or later; an
-    /// interrupt, or a spent unit budget, launches no game of an iteration
-    /// that has not begun, while one that has begun is launched to its last
-    /// game, since only a whole mini-match counts.
+    /// The next game in number order, or `None` when none may start now.
+    /// Iteration `k` waits for the commit of `k − L − 1`. A staged stop holds
+    /// back its iteration and all later ones. An interrupt or a spent unit
+    /// budget lets begun iterations finish, since only a whole mini-match
+    /// counts.
     fn next_game(
         &mut self,
         context: &TuneContext<'_>,
@@ -385,9 +367,8 @@ impl TuneLoop {
         Ok(Some((number, game_settings)))
     }
 
-    /// Take a finished game. The two games of a pair may run at once on
-    /// different slots, so a pair is reassembled by identity; each iteration
-    /// whose pairs are all in commits once every iteration before it has.
+    /// Pair the finished game with its other half, which may have run on
+    /// another slot, then commit complete iterations in order.
     fn game_finished(&mut self, game: MatchGame, context: &TuneContext<'_>) -> Result<(), TuneEnd> {
         let pair_id = game.number.div_ceil(2);
         let Some(other) = self.halves.remove(&pair_id) else {
@@ -431,9 +412,8 @@ impl TuneLoop {
         Ok(())
     }
 
-    /// Commit the oldest uncommitted iteration from its whole mini-match, as
-    /// the synchronous tune always has: the fault allowance judged over the
-    /// committed games, the score, the update, then its games to the
+    /// Commit the oldest iteration from its whole mini-match: judge the fault
+    /// allowance, score, update the centres, then pass the games to the
     /// observer.
     fn commit(
         &mut self,
@@ -474,8 +454,7 @@ impl TuneLoop {
             }
             return Err(TuneEnd::Invalid(invalid.summary()));
         }
-        // Within the allowance a forfeit is a result: the game it ended is
-        // scored as the loss it is and the gradient uses it.
+        // A forfeit within the allowance is scored as a loss.
         let score = score_mini_match(&pairs)?;
         let SpsaIterationTransition::Committed(update) =
             self.state
@@ -497,8 +476,7 @@ impl TuneLoop {
                 .iteration_committed(&committed, &pairs)
                 .map_err(SpsaDriverError::Output)?;
         }
-        // The observer committed the games to the journal; the driver keeps
-        // the summary and lets the games go.
+        // The observer has journalled the games.
         drop(pairs);
         self.completed_iterations.push(committed.summary());
         context.cancellation.record_committed_unit();
@@ -510,13 +488,9 @@ impl TuneLoop {
     }
 }
 
-/// [`run_spsa`] with the game played by `play`, so a test can choose how
-/// long each game takes and so in which order they finish.
-///
-/// The tune is one loop over its games, not one per iteration: a game takes
-/// the lowest free slot as soon as the overlap allows it to start, whichever
-/// iteration it belongs to. At overlap 0 a game of iteration `k + 1` may
-/// start only once iteration `k` is committed, which is the synchronous tune.
+/// [`run_spsa`] with an injected game player, so a test controls the order in
+/// which games finish. One loop runs the games of all iterations: a game takes
+/// the lowest free slot as soon as the overlap lets its iteration begin.
 async fn run_spsa_with<P, F>(
     request: SpsaDriverRequest,
     play: P,
@@ -608,8 +582,8 @@ where
     .await;
     let status = match ended {
         Ok(SlotsEnded::Drained) => {
-            // Every iteration that began was launched whole, so a drained
-            // loop has committed all of them.
+            // Begun iterations are always launched whole, so a drained loop has
+            // committed them all.
             if let Some((&iteration, begun)) = tune.begun.first_key_value() {
                 return Err(SpsaDriverError::IncompleteMiniMatch {
                     iteration,
@@ -630,8 +604,8 @@ where
                 });
             }
         }
-        // A mini-match the stop abandoned counts for nothing; a resume plays
-        // it again from its start.
+        // The abandoned mini-matches are not counted; a resume plays them
+        // again.
         Ok(SlotsEnded::Abandoned) => SpsaStatus::Cancelled,
         Err(TuneEnd::Invalid(invalid)) => {
             return Ok(SpsaDriverReport {
@@ -653,17 +627,10 @@ where
     })
 }
 
-/// Rebuild the committed iterations of a tune from their journalled games.
-///
-/// Nothing about an iteration is stored except its games. Its perturbation,
-/// its gains and the centres it moved to are recomputed from the verified
-/// schedule exactly as the driver computed them the first time, so a resumed
-/// tune and a status report stand on the same arithmetic as the run that
-/// wrote the games. An iteration whose games are not all present was cut by a
-/// kill: it and anything after it are dropped, to be played again. What is
-/// returned is the summaries and the last iteration in full; the games stay
-/// in the journal. They are taken by value and let go as each iteration is
-/// rebuilt, so a resumed tune does not carry the games it replayed.
+/// Rebuild the committed iterations from their journalled games, with the
+/// schedule arithmetic of the original run. An iteration with games missing was
+/// cut by a kill, so it and all later ones are dropped and played again. Games
+/// are freed as their iteration is rebuilt.
 pub fn replay_iterations(
     schedule: VerifiedSpsaSchedule,
     settings: SpsaRunSettings,
@@ -755,9 +722,8 @@ fn arm_launches(
     Ok((plus, minus))
 }
 
-/// The tuning state after the summarised iterations, recomputed from their
-/// scores: each iteration is prepared from the schedule again and must move
-/// the centres exactly where its summary says they went.
+/// Replay the summarised scores through the schedule. Each iteration must reach
+/// exactly the centres its summary holds.
 fn resume_state(
     schedule: VerifiedSpsaSchedule,
     settings: SpsaRunSettings,
@@ -849,15 +815,14 @@ fn fault_counts(pairs: &[CompletePair<MatchGame>]) -> MatchFaultCounts {
     counts
 }
 
-/// The first game of a rebuilt iteration that no committed iteration can hold,
-/// and why.
+/// The first game that no committed iteration can hold, and why.
 fn unusable_game(pairs: &[CompletePair<MatchGame>]) -> Option<(u32, &'static str)> {
     pairs
         .iter()
         .flat_map(|pair| [&pair.first, &pair.second])
         .find_map(|game| {
-            // An engine fault is a scored result and belongs in the iteration;
-            // a game nobody could score does not.
+            // An engine fault is a scored result; a game that could not be
+            // scored is not.
             (!game.scorable || matches!(game.fault, Some(GameFault::Infrastructure { .. })))
                 .then_some((game.number, "could not be scored"))
         })
@@ -870,7 +835,7 @@ fn pair_is_unscorable(pair: &CompletePair<MatchGame>) -> bool {
         || matches!(pair.second.fault, Some(GameFault::Infrastructure { .. }))
 }
 
-/// A recorded `center_updates`, as an error message names it.
+/// `center_updates` as error messages print it.
 fn updates_text(updates: Option<u32>) -> String {
     updates.map_or_else(|| "absent".to_owned(), |updates| updates.to_string())
 }
@@ -1006,7 +971,7 @@ mod tests {
         }
     }
 
-    /// Summaries of three iterations as the driver would commit them.
+    /// Three iterations, summarised as the driver commits them.
     fn committed_summaries() -> Vec<SpsaIterationSummary> {
         let (schedule, settings) = one_knob_schedule();
         let mut state = SpsaTuningState::resume(schedule, settings, vec![10.0], &[]).unwrap();
@@ -1038,8 +1003,6 @@ mod tests {
         assert_eq!(state.completed_iterations(), 3);
         assert_eq!(state.centers(), summaries[2].centers_after.as_slice());
 
-        // A centre that the scores do not lead to is refused where it first
-        // diverges, and so is a score changed under it.
         let mut moved = summaries.clone();
         moved[1].centers_after[0] += 0.5;
         assert!(matches!(
@@ -1111,7 +1074,6 @@ mod tests {
         assert!(unusable_game(&pairs[..1]).is_none());
     }
 
-    /// Every committed iteration an observer received, with its games.
     #[derive(Default)]
     struct Recorder {
         committed: std::sync::Mutex<Vec<(SpsaCommittedIteration, Vec<CompletePair<MatchGame>>)>>,
@@ -1147,8 +1109,7 @@ mod tests {
 
     const GAMES_PER_ITERATION: u32 = 4;
 
-    /// A one-knob tune of `iterations` whose games are played in-process as
-    /// instant results, on two slots.
+    /// A one-parameter tune with instant in-process games on two slots.
     fn synthetic_tune(
         iterations: u32,
         checkpoint: SpsaCheckpoint,
@@ -1212,8 +1173,6 @@ mod tests {
             .collect()
     }
 
-    /// The games of an iteration go to the observer, which journals them, once;
-    /// the driver keeps a summary of each iteration and no game.
     #[tokio::test]
     async fn a_tune_hands_each_iterations_games_to_its_observer_once_and_keeps_only_summaries() {
         const ITERATIONS: u32 = 16;
@@ -1252,7 +1211,6 @@ mod tests {
             "a game was handed over twice or not at all"
         );
 
-        // The result carries each iteration as a summary of fixed shape.
         let value = serde_json::to_value(&report).unwrap();
         for iteration in value["completed_iterations"].as_array().unwrap() {
             let keys = iteration
@@ -1270,9 +1228,6 @@ mod tests {
         }
     }
 
-    /// A tune stopped part way and resumed replays the stopped run's games
-    /// to rebuild its iterations, and then finishes the same tune as one
-    /// that never stopped.
     #[tokio::test]
     async fn a_resumed_tune_finishes_the_same_tune_as_one_that_never_stopped() {
         const ITERATIONS: u32 = 10;
@@ -1299,7 +1254,6 @@ mod tests {
         assert_eq!(stopped.status, SpsaStatus::Cancelled);
         assert_eq!(stopped.completed_iterations.len(), STOP_AT as usize);
 
-        // The journal holds the stopped run's games, and only those.
         let journal = recorder
             .take()
             .into_iter()
@@ -1332,7 +1286,6 @@ mod tests {
         assert_eq!(resumed.status, SpsaStatus::Completed);
         assert_eq!(resumed.completed_iterations, whole.completed_iterations);
         assert_eq!(resumed.final_centers, whole.final_centers);
-        // The resumed run played only the iterations the stopped one had not.
         let played = recorder
             .take()
             .into_iter()

@@ -1,4 +1,5 @@
-//! What a running tune writes: its iterations' games, checkpoints, run record and tuned options.
+//! The observer of a running tune: games, checkpoints, run record and tuned
+//! options.
 
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::durable::{DurableOutput, RunAggregate, log_stop};
@@ -16,10 +17,9 @@ use colosseum_application::{CompletePair, SpsaRunSettings};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// What a tune writes while it runs: each finished iteration's games as
-/// journal lines and appended PGN games, and a checkpoint of the iteration it
-/// reached and the centres it stands on. It keeps only the last iteration,
-/// for the progress block, and the fault count.
+/// Commits each iteration's games, and a checkpoint of the iteration and the
+/// centres it reached. Keeps only the last iteration, for the progress block,
+/// and the fault counts.
 pub(crate) struct DurableSpsaOutput {
     output: DurableOutput<SpsaAggregate>,
     pub(crate) recorder: Mutex<Option<RunRecorder>>,
@@ -56,7 +56,7 @@ pub(crate) struct SpsaRunFileEngine {
 }
 
 impl DurableSpsaOutput {
-    /// Start from the iterations a resume rebuilt from the journal.
+    /// `completed` and `last` are what a resume rebuilt from the journal.
     pub(crate) fn new(
         writer: RunWriter,
         completed: &[spsa_driver::SpsaIterationSummary],
@@ -80,12 +80,11 @@ impl DurableSpsaOutput {
         })
     }
 
-    /// Committed iterations this run holds.
     pub(crate) fn committed_iterations(&self) -> u64 {
         self.output.read(0, |state| state.completed)
     }
 
-    /// The centre vector the tune currently stands on.
+    /// The current centres; empty before the first committed iteration.
     pub(crate) fn current_centers(&self) -> Vec<f64> {
         self.output.read(Vec::new(), |state| {
             state
@@ -96,7 +95,7 @@ impl DurableSpsaOutput {
         })
     }
 
-    /// Iterations, the last one, and the faults, for a progress block.
+    /// Committed iterations, the last one and the fault counts.
     pub(crate) fn snapshot(
         &self,
     ) -> (
@@ -110,7 +109,7 @@ impl DurableSpsaOutput {
             })
     }
 
-    /// Iterations whose games are in the fault count: the committed ones and
+    /// Iterations whose games are in the fault counts: the committed ones and
     /// an invalid one.
     pub(crate) fn iterations_played(&self) -> u64 {
         self.output.read(0, |state| {
@@ -140,8 +139,8 @@ impl DurableSpsaOutput {
     ) -> Result<MatchFaultCounts, String> {
         let mut faults = MatchFaultCounts::default();
         let number = iteration.to_string();
-        // A game of an overlapped tune names the centre its arms stood on,
-        // `b(k)`; a synchronous tune's games are written as they always were.
+        // In an overlapped tune each game records how many updates its centre
+        // had.
         let center_updates =
             (self.settings.overlap > 0).then(|| self.settings.center_updates(iteration));
         let center_updates_tag = center_updates.map(|updates| updates.to_string());
@@ -245,8 +244,8 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         let completed = self.output.advance(|state| {
             state.completed += 1;
             state.faults.absorb(faults);
-            // The last iteration's summary: the block needs its score and
-            // coefficients, not its games.
+            // The progress block needs the score and the coefficients, not the
+            // games.
             state.last = Some(iteration.clone());
             (1, state.completed)
         })?;
@@ -259,7 +258,7 @@ impl spsa_driver::SpsaObserver for DurableSpsaOutput {
         pairs: &[CompletePair<match_runner::MatchGame>],
     ) -> Result<(), String> {
         let faults = self.commit_games(iteration.iteration, pairs, INVALID_SAMPLE)?;
-        // An invalidated iteration ends the tune: record it at once.
+        // An invalid iteration ends the tune, so checkpoint at once.
         let completed = self.output.advance_and_checkpoint(|state| {
             state.faults.absorb(faults);
             state.invalid = Some(iteration.iteration);

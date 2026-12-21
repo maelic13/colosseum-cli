@@ -1,19 +1,16 @@
-//! UCI position and search-limit commands. v1 supports `startpos`/`fen` positions
-//! and `go movetime`; the enums are the seam for adding clock/nodes/depth later.
+//! Builders for the UCI `position` and `go` commands.
 
 use std::time::Duration;
 
-/// A position to set with the UCI `position` command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UciPosition {
-    /// Standard start position, optionally followed by moves (UCI long algebraic).
+    /// The standard start position, then `moves` in UCI long algebraic.
     StartPos { moves: Vec<String> },
-    /// An arbitrary FEN, optionally followed by moves.
+    /// A FEN, then `moves`.
     Fen { fen: String, moves: Vec<String> },
 }
 
 impl UciPosition {
-    /// Render the `position ...` command line.
     #[must_use]
     pub fn to_command(&self) -> String {
         match self {
@@ -25,15 +22,12 @@ impl UciPosition {
     }
 }
 
-/// Search limits for the UCI `go` command: fixed time per move, a game clock
-/// (with optional increment), fixed nodes, or fixed depth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoLimits {
     /// `go movetime <ms>`.
     MoveTime(Duration),
-    /// `go wtime <ms> btime <ms> winc <ms> binc <ms>` — remaining clocks plus
-    /// per-move increments for both sides — and `movestogo <n>` when the
-    /// mover's clock runs in periods: its own moves left in this one.
+    /// `go wtime <ms> btime <ms> winc <ms> binc <ms>`, with `movestogo <n>`
+    /// when the mover's clock runs in periods: its moves left in this one.
     Clock {
         wtime: Duration,
         btime: Duration,
@@ -48,7 +42,6 @@ pub enum GoLimits {
 }
 
 impl GoLimits {
-    /// Render the `go ...` command line.
     #[must_use]
     pub fn to_command(&self) -> String {
         match self {
@@ -60,8 +53,8 @@ impl GoLimits {
                 binc,
                 movestogo,
             } => {
-                // Always include winc/binc (0 for sudden death) — engines tolerate it
-                // and it keeps the command unambiguous.
+                // Zero increments are sent too: engines accept them, and the
+                // command stays unambiguous.
                 let mut command = format!(
                     "go wtime {} btime {} winc {} binc {}",
                     wtime.as_millis(),

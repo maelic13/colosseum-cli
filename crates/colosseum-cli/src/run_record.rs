@@ -1,4 +1,4 @@
-//! Versioned official state read by the common `status` command.
+//! The run record: a run's versioned state, as `status` reads it.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -18,18 +18,11 @@ use crate::host_load::{HostLoadReport, HostLoadRun};
 use crate::progress::ProgressBlock;
 use crate::run_writer::RunWriter;
 
-/// Bumped when the record's shape changes, including the command-specific
-/// `workflow` payload. Version 3 added the last-level cache domain to every
-/// engine CPU placement; version 4 replaced the execution plan's
-/// `cores_per_engine` count with the slot allocation mode that produced it;
-/// version 5 retains the run's most recent progress block so `status` reports
-/// what the console last showed; version 6 adds a two-engine run's end-of-run
-/// `results`, its games by colour and its search telemetry; version 7 adds the
-/// run's `host_load`.
+/// Bump when the record's shape changes, including that of the command-specific
+/// `workflow` payload.
 pub const RUN_RECORD_SCHEMA_VERSION: u64 = 7;
-/// The oldest record this version reads. Versions 5 and 6 differ only in
-/// lacking `results` and `host_load`, so `status` still reads a run an
-/// earlier release left.
+/// The oldest version still read. Versions 5 and 6 only lack `results` or
+/// `host_load`.
 const OLDEST_READABLE_SCHEMA_VERSION: u64 = 5;
 static RECORD_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -100,16 +93,14 @@ pub struct Anomaly {
     pub message: String,
 }
 
-// The retained progress block carries measured rates, so the record is
-// comparable but not `Eq`.
+// Not `Eq`: the progress block holds measured rates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     pub schema_version: u64,
     pub stats_version: u32,
     pub product_version: String,
-    /// The commit the build that started the run came from, and whether its
-    /// sources differed from it; absent for a build that could not read
-    /// them, and in runs an earlier release started.
+    /// The commit of the build that started the run, and whether its sources
+    /// differed from it; absent when not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,18 +111,15 @@ pub struct RunRecord {
     pub started_unix_ms: u64,
     pub updated_unix_ms: u64,
     pub official_sample: OfficialSample,
-    /// The last progress block this run published, absent until it publishes
-    /// one. `status` prints exactly this, so a closed console loses nothing.
+    /// The last progress block the run published, which `status` prints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<ProgressBlock>,
-    /// What a two-engine run reported at its end beyond its statistics: each
-    /// engine's official games by colour and its search telemetry. Absent
-    /// until the run ends, and for other commands.
+    /// What the run reported at its end beyond its statistics, such as games by
+    /// colour and search telemetry; absent until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Value>,
     /// The game CPUs' load outside the run: the reading before each
-    /// invocation's first game, and each group's figures over the run.
-    /// Absent in a run an earlier release started until it is resumed.
+    /// invocation's first game and each group's figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_load: Option<Value>,
     pub host: HostSummary,
@@ -187,15 +175,14 @@ impl RunRecord {
     }
 }
 
-/// Lifecycle owner. Dropping a still-running recorder persists an aborted state.
+/// Owner of a run's record; dropping it mid-run records the run as aborted.
 pub struct RunRecorder {
     path: PathBuf,
     record: RunRecord,
-    /// Once a run is going, the record is written by the run's writer on its
-    /// blocking thread, in order with everything else the run writes.
+    /// Once set, the record is written by the run's writer, in order with
+    /// everything else the run writes.
     writer: Option<RunWriter>,
-    /// The run's host-load sampler, whose figures every write of the record
-    /// carries.
+    /// The load sampler whose figures every write of the record carries.
     host_load: Option<Arc<HostLoadRun>>,
 }
 
@@ -223,14 +210,14 @@ impl RunRecorder {
         Ok(recorder)
     }
 
-    /// Resume ownership of an interrupted run without replacing its identity,
-    /// timestamps, sample or anomaly history.
+    /// Reopen an interrupted run's record, keeping its identity, timestamps,
+    /// sample and anomalies.
     pub fn resume(directory: &RunDirectory) -> Result<Self, RunRecordError> {
         Self::reopen(directory, false)
     }
 
-    /// Resume a run, or extend one that completed: a read given more cycles
-    /// than it has. A run that ended invalid stays closed.
+    /// [`Self::resume`], and also reopen a completed run that is given more
+    /// cycles. An invalid run stays closed.
     pub fn extend(directory: &RunDirectory) -> Result<Self, RunRecordError> {
         Self::reopen(directory, true)
     }
@@ -290,8 +277,7 @@ impl RunRecorder {
         Ok(recorder)
     }
 
-    /// Keep each run-file list this invocation's command line replaced, so
-    /// the record says which entries the run did not get.
+    /// Record which run-file entries the command line's lists dropped.
     fn note_replaced_run_file_lists(&mut self) {
         for list in crate::run_file::replaced_run_file_lists() {
             self.record.anomalies.push(Anomaly {
@@ -301,10 +287,8 @@ impl RunRecorder {
         }
     }
 
-    /// From now on, write the record through the run's writer instead of
-    /// blocking the caller on a synced rename. The caller waits for the writer
-    /// before it exits, so the terminal record is durable when the process
-    /// ends.
+    /// Write the record through the run's writer from now on, so an update does
+    /// not wait for a synced rename. The terminal record is still waited for.
     pub fn write_through(&mut self, writer: RunWriter) {
         self.writer = Some(writer);
     }
@@ -314,8 +298,8 @@ impl RunRecorder {
         serde_json::from_value(self.record.host_load.clone()?).ok()
     }
 
-    /// From now on, every write of the record carries `host_load`'s figures;
-    /// its start reading is written now.
+    /// Carry `host_load`'s figures in every write of the record from now on,
+    /// and write its start reading at once.
     pub(crate) fn attach_host_load(
         &mut self,
         host_load: Arc<HostLoadRun>,
@@ -333,8 +317,8 @@ impl RunRecorder {
         self.persist()
     }
 
-    /// Retain the block a run just published. The record keeps only the most
-    /// recent one; `run.log` keeps the whole trajectory.
+    /// Keep the block a run just published. Only the last one is kept here;
+    /// `run.log` has them all.
     pub fn update_progress(&mut self, block: ProgressBlock) -> Result<(), RunRecordError> {
         self.require_running()?;
         self.record.progress = Some(block);
@@ -342,7 +326,6 @@ impl RunRecorder {
         self.persist()
     }
 
-    /// Keep what a run reported at its end beyond its statistics.
     pub fn set_results(&mut self, results: Value) -> Result<(), RunRecordError> {
         self.require_running()?;
         self.record.results = Some(results);
@@ -409,11 +392,10 @@ impl RunRecorder {
                 .replace(self.path.clone(), serde_json::to_vec(&self.record)?)
                 .map_err(RunRecordError::Writer);
         }
-        // The terminal record must reach the disk whatever became of the
-        // writer: a run that ended must never be left reading `running`. The
-        // writer is asked, and waited for; one that has failed writes nothing
-        // more, so the record is then written here, directly, with the
-        // failure beside it.
+        // The terminal record must reach the disk even after a failed write, or
+        // the run would read `running` for good. A failed writer writes nothing
+        // more, so the record is then written here, with the failure as an
+        // anomaly.
         match writer.replace_and_report(self.path.clone(), serde_json::to_vec(&self.record)?) {
             Ok(()) => Ok(()),
             Err(failure) => {
@@ -525,7 +507,7 @@ fn replace_atomic(source: &Path, destination: &Path) -> std::io::Result<()> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    // SAFETY: both paths are valid, nul-terminated UTF-16 buffers for this call.
+    // SAFETY: both paths are valid, nul-terminated UTF-16 for this call.
     if unsafe {
         MoveFileExW(
             source.as_ptr(),
@@ -593,9 +575,8 @@ mod tests {
         assert_eq!(record.anomalies[0].code, "workflow-owner-dropped");
     }
 
-    /// A record an earlier release left differs only in lacking `results`:
-    /// `status` still reads it, and a resume rewrites it as this version.
-    /// Anything older is still refused.
+    /// A version 5 record lacks `results` and `host_load` but is still read,
+    /// and a resume rewrites it as this version. An older one is refused.
     #[test]
     fn a_version_five_record_still_reads_and_a_resume_rewrites_it_as_this_version() {
         let root = tempfile::tempdir().unwrap();
@@ -631,9 +612,8 @@ mod tests {
         assert_eq!(record.results, Some(json!({"by_colour": []})));
     }
 
-    /// The record names the build that started the run, and a resume by
-    /// another build says so, so a run's games can be traced to the binaries
-    /// that played them.
+    /// The record names the build that started the run and notes a resume by
+    /// another, so games can be traced to the binary that played them.
     #[test]
     fn a_record_names_its_build_and_a_resume_by_another_build_is_noted() {
         let root = tempfile::tempdir().unwrap();

@@ -1,7 +1,6 @@
-//! A run's host load: the reading of its game CPUs before the first game,
-//! the sampler while it plays, and the figures its run record and `--json`
-//! output keep. Numbers only: nothing here changes the run's pace or
-//! judges a game (`docs/architecture/host-load-measurement.md`).
+//! Host load: how busy the game CPUs are outside the run, read before the first
+//! game and sampled while games are played. These are figures only; no game's
+//! pace or validity depends on them.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,11 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::match_runner::MatchExecutionPlan;
 
-/// The environment variable that gives `--idle-window` when the command
-/// line and run file do not.
+/// Gives `--idle-window` when the command line and run file do not.
 pub(crate) const IDLE_WINDOW_ENV: &str = "COLOSSEUM_IDLE_WINDOW";
 
-/// The longest start reading a run accepts, in seconds.
 const MAX_IDLE_WINDOW_SECS: f64 = 600.0;
 
 #[derive(Debug, Clone, Args)]
@@ -73,9 +70,8 @@ pub(crate) struct GroupShare {
     pub(crate) max: Option<LoadShare>,
 }
 
-/// The reading before one invocation's first game: each covered CPU's busy
-/// share, which is its share outside the run as nothing of the run runs
-/// yet, and each group's.
+/// The reading before an invocation's first game. Nothing of the run is running
+/// yet, so a CPU's whole busy share is load outside the run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StartReading {
     pub(crate) unix_ms: u64,
@@ -84,8 +80,8 @@ pub(crate) struct StartReading {
     pub(crate) groups: Vec<GroupShare>,
 }
 
-/// One group's figures over the intervals in which one of its slots held
-/// a game, over the whole run.
+/// One group's figures over the whole run, from the intervals in which one of
+/// its slots held a game.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GroupReport {
     pub(crate) slots: Vec<usize>,
@@ -94,31 +90,27 @@ pub(crate) struct GroupReport {
     pub(crate) mean: Option<LoadShare>,
     pub(crate) p95: Option<LoadShare>,
     pub(crate) max: Option<LoadShare>,
-    /// What the figures are computed from, so that a resumed run's are the
-    /// whole run's.
+    /// What the shares are computed from, kept so a resumed run can continue
+    /// them.
     pub(crate) figures: LoadFigures,
 }
 
-/// What a run keeps of its host load: in the run record, `status` and the
-/// `--json` output.
+/// A run's host load as the run record, `status` and `--json` give it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct HostLoadReport {
     pub(crate) interval_ms: u64,
-    /// One reading per invocation, the first at the run's start and one at
-    /// every resume.
+    /// One reading per invocation: the start and every resume.
     pub(crate) starts: Vec<StartReading>,
     pub(crate) groups: Vec<GroupReport>,
-    /// Readings the operating system refused; their intervals are not in
-    /// the figures.
+    /// Readings the operating system refused; no figure includes them.
     #[serde(default)]
     pub(crate) unreadable_intervals: u64,
-    /// Why nothing is measured, where nothing is.
+    /// Why nothing was measured, if nothing was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) unavailable: Option<String>,
 }
 
-/// The sampler of one invocation of a run, with what earlier invocations
-/// recorded.
+/// The load sampler of one invocation, with what earlier ones recorded.
 pub(crate) struct HostLoadRun {
     monitor: Option<HostLoadMonitor>,
     groups: Vec<LoadGroup>,
@@ -138,9 +130,9 @@ impl std::fmt::Debug for HostLoadRun {
 }
 
 impl HostLoadRun {
-    /// Read the run's covered CPUs over `window`, then start the sampler.
-    /// `earlier` is what a resumed run's record holds. A host that cannot be
-    /// read gives a run that records why; the run itself goes on.
+    /// Read the run's CPUs over `window`, then start the sampler. `earlier`
+    /// comes from a resumed run's record. On a host that cannot be read the run
+    /// goes on, and the report says why there are no figures.
     pub(crate) async fn begin(
         execution: &MatchExecutionPlan,
         window: Duration,
@@ -156,10 +148,9 @@ impl HostLoadRun {
         .await
     }
 
-    /// Read the CPUs of the groups `groups` makes from the host's topology
-    /// and measurable CPUs over `window`, then start the sampler. With
-    /// `harness_is_run`, this process's own time counts as the run's, not as
-    /// load outside it: a read whose groups cover the CPUs it runs on.
+    /// [`Self::begin`] for the groups that `groups` makes from the topology and
+    /// the measurable CPUs. With `harness_is_run`, this process's own time
+    /// counts as the run's, for groups that cover the CPUs it runs on.
     pub(crate) async fn begin_groups(
         groups: impl FnOnce(&CpuTopology, &[LogicalCpuId]) -> Vec<LoadGroup> + Send + 'static,
         window: Duration,
@@ -225,7 +216,7 @@ impl HostLoadRun {
         })
     }
 
-    /// A run that measures nothing: nothing of it runs.
+    /// For a command that runs nothing.
     pub(crate) fn not_measured() -> Self {
         Self::unavailable("nothing ran".into(), None)
     }
@@ -251,14 +242,14 @@ impl HostLoadRun {
         }
     }
 
-    /// The highest share outside the run the game's slot reached in an
-    /// interval that overlapped the game and had closed by its end.
+    /// The highest share outside the run in any interval that overlapped the
+    /// slot's game and closed before its end.
     pub(crate) fn end_game(&self, slot: usize) -> Option<LoadShare> {
         self.monitor.as_ref()?.end_game(slot)
     }
 
-    /// This invocation's figures of each group so far: what a span's mean is
-    /// read from, as the difference of two of them.
+    /// Each group's figures of this invocation so far. The difference of two of
+    /// them gives the mean over the span between.
     pub(crate) fn current_figures(&self) -> Vec<LoadFigures> {
         self.monitor
             .as_ref()
@@ -297,7 +288,7 @@ impl HostLoadRun {
             groups,
             unreadable_intervals: unreadable,
             unavailable: self.unavailable.clone().or_else(|| {
-                // Every reading refused: say why.
+                // Every reading was refused: say why.
                 (unreadable > 0 && figures.iter().all(|figures| figures.intervals == 0))
                     .then_some(error)
                     .flatten()
@@ -305,8 +296,8 @@ impl HostLoadRun {
         }
     }
 
-    /// The line a person reads before the first game: the covered CPUs'
-    /// busy share over the start reading and the busiest of them.
+    /// The console line before the first game: the game CPUs' mean busy share
+    /// and the busiest of them.
     pub(crate) fn start_line(&self) -> Option<String> {
         if let Some(reason) = &self.unavailable {
             return Some(format!("host load: not measured ({reason})"));
@@ -417,7 +408,7 @@ pub(crate) fn ranges(numbers: impl IntoIterator<Item = u64>) -> String {
     parts.join(",")
 }
 
-/// Logical CPUs as ranges, a group other than 0 named before its own.
+/// Logical CPUs as ranges; a processor group other than 0 is named first.
 pub(crate) fn cpu_list(cpus: &[LogicalCpuId]) -> String {
     let mut groups = std::collections::BTreeMap::<u16, Vec<u64>>::new();
     for cpu in cpus {
@@ -453,16 +444,14 @@ fn slot_cpus(slot: &colosseum_engine::GameSlotCpuAllocation) -> Option<Vec<Logic
     Some(cpus)
 }
 
-/// The host read before a run: its groups, the start reading and the CPUs
-/// the sampler may run on (`None`: no CPU outside the groups).
+/// The host as read before a run. `pin` holds the CPUs the sampler may run on,
+/// `None` when every CPU is in a group.
 struct MeasuredStart {
     groups: Vec<LoadGroup>,
     reading: WindowReading,
     pin: Option<Vec<LogicalCpuId>>,
 }
 
-/// Read the host and the start window: the groups, the start reading and
-/// the CPUs the sampler may run on.
 fn measure_start(
     groups: impl FnOnce(&CpuTopology, &[LogicalCpuId]) -> Vec<LoadGroup>,
     window: Duration,
@@ -492,10 +481,9 @@ fn measure_start(
     })
 }
 
-/// The sets of CPUs measured as one. When every slot's engines are
-/// confined, each slot is one, covering its CPUs and every SMT sibling of
-/// them that is in no slot; otherwise the one group is every allowed CPU,
-/// with every slot.
+/// The sets of CPUs measured as one. If every slot is confined, each slot is a
+/// set: its CPUs and those of their SMT siblings that are in no slot. Otherwise
+/// all allowed CPUs are one set for every slot.
 pub(crate) fn load_groups(
     slots: &[Option<Vec<LogicalCpuId>>],
     topology: &CpuTopology,
@@ -532,8 +520,8 @@ pub(crate) fn load_groups(
         .collect()
 }
 
-/// An earlier invocation's figures, group by group, where it measured the
-/// same groups; a run whose groups changed starts its figures afresh.
+/// The figures of earlier invocations, or none if they measured other groups:
+/// those cannot be added to.
 fn earlier_figures(earlier: Option<&HostLoadReport>, groups: &[LoadGroup]) -> Vec<LoadFigures> {
     let Some(earlier) = earlier else {
         return Vec::new();
@@ -590,7 +578,7 @@ mod tests {
     fn a_slot_covers_its_cpus_and_their_free_siblings_and_nothing_in_another_slot() {
         let host = (0..12).map(cpu).collect::<Vec<_>>();
         let topology = topology(&[&[0, 1], &[2, 3], &[4, 5], &[6, 7], &[8, 9], &[10, 11]]);
-        // Two sibling-free slots of two cores, and one slot of both siblings.
+        // Two slots with a CPU on each of two cores, one with both siblings.
         let slots = [
             Some(vec![cpu(2), cpu(4)]),
             Some(vec![cpu(6), cpu(8)]),
@@ -616,7 +604,7 @@ mod tests {
         assert_eq!(groups[0].covered_cpus, [cpu(2)]);
         assert_eq!(groups[1].covered_cpus, [cpu(3)]);
 
-        // A sibling outside the allowed CPUs is not the run's to measure.
+        // A sibling outside the allowed CPUs is not measured.
         let groups = load_groups(&[Some(vec![cpu(2)])], &topology, &[cpu(2)]);
         assert_eq!(groups[0].covered_cpus, [cpu(2)]);
     }

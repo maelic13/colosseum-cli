@@ -1,4 +1,4 @@
-//! Hidden deterministic UCI engine used by the shipped executable self-test.
+//! Deterministic UCI engine behind a hidden command, used by `self-test`.
 
 use std::path::PathBuf;
 use std::process::Stdio;

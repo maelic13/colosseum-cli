@@ -44,7 +44,7 @@ fn an_interval_share_is_the_busy_time_less_the_runs_over_the_covered_time() {
             total: 1_000,
         },
     ];
-    // Covering all three: 1,500 busy of 3,000, 1,000 of it the run's.
+    // All three CPUs: 1,500 busy of 3,000, of which the run used 1,000.
     assert_eq!(
         outside_share(&before, &after, &[0, 1, 2], 1_000),
         Some(share(500.0 / 3_000.0))
@@ -53,11 +53,11 @@ fn an_interval_share_is_the_busy_time_less_the_runs_over_the_covered_time() {
         outside_share(&before, &after, &[0], 1_000),
         Some(share(0.0))
     );
-    // More run time than busy time (readings are not simultaneous) is zero.
+    // More run time than busy time is zero.
     assert_eq!(outside_share(&before, &after, &[2], 300), Some(share(0.0)));
-    // No time passed: no share.
+    // No time passed, so there is no share.
     assert_eq!(outside_share(&before, &before, &[0], 0), None);
-    // A counter that wrapped between the readings.
+    // Both counters wrap between the readings.
     let wrapped_before = [CpuCounter {
         busy: u64::MAX - 99,
         total: u64::MAX - 199,
@@ -70,8 +70,8 @@ fn an_interval_share_is_the_busy_time_less_the_runs_over_the_covered_time() {
         outside_share(&wrapped_before, &wrapped_after, &[0], 0),
         Some(share(250.0 / 1_000.0))
     );
-    // An idle CPU's busy count that steps back a little is idle, not busy:
-    // the reading that found this read it as wholly busy.
+    // An idle CPU's busy count steps back a little; taken as a wrap it would
+    // read as wholly busy.
     let idle_before = [CpuCounter {
         busy: 5_000_000,
         total: 10_000_000,
@@ -128,9 +128,8 @@ fn figures_keep_a_time_weighted_mean_the_highest_and_a_percentile_and_merge() {
     assert_eq!(round_trip, merged);
 }
 
-/// Counters a test writes: per reading, each CPU adds `TICKS` to its total
-/// and its busy rate times `TICKS` to its busy time, and each process tree
-/// adds its rate times `TICKS`.
+/// Scripted counters: each reading adds `TICKS` to a CPU's total, and `TICKS`
+/// times the set rate to its busy time and to each process's time.
 #[derive(Default)]
 struct Script {
     busy: HashMap<u32, f64>,
@@ -150,7 +149,6 @@ impl ScriptHandle {
         change(&mut self.0.0.lock().unwrap());
     }
 
-    /// Wait until the sampler has read `count` more times.
     fn wait_reads(&self, count: u64) {
         let (lock, read) = &*self.0;
         let mut script = lock.lock().unwrap();
@@ -198,10 +196,9 @@ impl CounterSource for ScriptHandle {
     }
 }
 
-/// Play one game on `slot` while the script holds still, and give its
-/// highest interval.
+/// The highest interval of one game on `slot`, with the script unchanged.
 fn game(monitor: &HostLoadMonitor, script: &ScriptHandle, slot: usize) -> Option<LoadShare> {
-    // Let an interval that began before the script's last change close.
+    // Let the interval begun before the script's last change close.
     script.wait_reads(2);
     monitor.begin_game(slot);
     script.wait_reads(4);
@@ -210,8 +207,8 @@ fn game(monitor: &HostLoadMonitor, script: &ScriptHandle, slot: usize) -> Option
 
 #[test]
 fn a_slots_figures_show_work_on_its_cpus_and_free_siblings_and_not_the_runs_own() {
-    // Slot 0 holds CPUs 0 and 2 (sibling-free), whose free siblings are 1
-    // and 3; slot 1 holds CPUs 4 and 5, both siblings of one core.
+    // Slot 0 has one CPU of each of two cores, so its group covers their free
+    // siblings 1 and 3. Slot 1 has both CPUs of one core.
     let groups = vec![
         LoadGroup {
             covered_cpus: vec![cpu(0), cpu(1), cpu(2), cpu(3)],
@@ -243,16 +240,15 @@ fn a_slots_figures_show_work_on_its_cpus_and_free_siblings_and_not_the_runs_own(
     assert_eq!(game(&monitor, &script, 0), Some(share(0.0)));
     assert_eq!(game(&monitor, &script, 1), Some(share(0.0)));
 
-    // A process takes half of slot 0's CPU 2 from its engine: half a CPU
-    // of four covered.
+    // A process takes half of CPU 2 from slot 0's engine: half a CPU of the
+    // four covered.
     script.set(|script| {
         script.process_rates.insert(10, 1.5);
     });
     assert_eq!(game(&monitor, &script, 0), Some(share(0.125)));
     assert_eq!(game(&monitor, &script, 1), Some(share(0.0)));
 
-    // A process on slot 0's free sibling CPU 1 shows in slot 0's figures
-    // only.
+    // Work on the free sibling CPU 1 shows in slot 0 only.
     script.set(|script| {
         script.process_rates.insert(10, 2.0);
         script.busy.insert(1, 1.0);
@@ -260,15 +256,15 @@ fn a_slots_figures_show_work_on_its_cpus_and_free_siblings_and_not_the_runs_own(
     assert_eq!(game(&monitor, &script, 0), Some(share(0.25)));
     assert_eq!(game(&monitor, &script, 1), Some(share(0.0)));
 
-    // A process on CPU 6, in no slot, shows in neither.
+    // CPU 6 is in no group.
     script.set(|script| {
         script.busy.insert(1, 0.0);
         script.busy.insert(6, 1.0);
     });
     assert_eq!(game(&monitor, &script, 0), Some(share(0.0)));
 
-    // The run's figures count the intervals in which a game held the slot,
-    // whatever happened while it was idle.
+    // The run's figures count only intervals in which a game held the slot, so
+    // slot 1's busy CPUs are left out while it is idle.
     script.set(|script| {
         script.busy.insert(5, 1.0);
         script.busy.insert(4, 1.0);
@@ -281,8 +277,7 @@ fn a_slots_figures_show_work_on_its_cpus_and_free_siblings_and_not_the_runs_own(
     assert_eq!(figures[1].highest(), Some(share(0.0)));
     assert!(figures[0].intervals >= 12, "{:?}", figures[0]);
 
-    // A game shorter than what remained of one interval has no closed
-    // interval to report.
+    // No interval closes during this game.
     monitor.begin_game(1);
     assert_eq!(monitor.end_game(1), None);
 }
@@ -311,13 +306,12 @@ fn with_engines_not_confined_one_group_takes_every_engine_and_every_cpu() {
         script.busy.extend([(0, 1.0), (1, 1.0)]);
         script.process_rates.extend([(10, 1.0), (11, 0.5)]);
     });
-    // Two CPUs busy, one and a half of them the run's: a quarter outside.
+    // Two CPUs busy, one and a half of them with the run: a quarter is outside.
     assert_eq!(game(&monitor, &script, 1), Some(share(0.25)));
 }
 
-/// A read measures the whole host and its pinned engine's CPUs as two
-/// groups that overlap: the pinned engine counts as the run in both, the
-/// harness, which may run anywhere, in the whole host's only.
+/// The pinned engine counts as the run in both overlapping groups; the harness,
+/// which may run anywhere, only in the whole host's.
 #[test]
 fn overlapping_groups_count_a_pinned_engine_in_each_and_the_harness_in_the_whole() {
     let groups = vec![
@@ -338,7 +332,7 @@ fn overlapping_groups_count_a_pinned_engine_in_each_and_the_harness_in_the_whole
         None,
     )
     .unwrap();
-    // The engine, pinned to CPU 2, and the harness on CPU 0.
+    // Process 10 is the engine on CPU 2, and 20 the harness on CPU 0.
     monitor
         .registry()
         .register(RegisteredProcess::scripted(10, Some(vec![cpu(2)])));
@@ -356,7 +350,7 @@ fn overlapping_groups_count_a_pinned_engine_in_each_and_the_harness_in_the_whole
     assert_eq!(monitor.end_game(0), Some(share(0.0)));
     assert_eq!(monitor.end_game(1), Some(share(0.0)));
 
-    // Another process takes CPU 3: a quarter of the host, none of CPU 2.
+    // Other work on CPU 3: a quarter of the host, none of CPU 2.
     script.set(|script| {
         script.busy.insert(3, 1.0);
     });
@@ -419,9 +413,7 @@ fn a_window_reads_each_cpus_busy_share_and_each_groups() {
     assert_eq!(short.cpus[0].1.intervals, 1);
 }
 
-/// The real host: a process spinning on one CPU reads as that CPU busy,
-/// and as outside a group that does not count it but not outside one that
-/// does. Run by the next test as a child of the test binary.
+/// Spins on one CPU for a set time, as a child process of the next test.
 #[test]
 #[ignore = "a helper the planted-load test starts in a child process"]
 fn spin_helper() {
@@ -469,8 +461,8 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
             .unwrap()
     };
 
-    // The spinner's CPU reads busy over a window (macOS cannot pin it, so
-    // there the whole host's busy time must hold one CPU's worth).
+    // macOS cannot pin the spinner, so there the whole host must show one CPU's
+    // worth of busy time.
     let mut spinner = spin(2_500);
     std::thread::sleep(Duration::from_millis(400));
     let mut source = OsCounters::new().unwrap();
@@ -504,13 +496,9 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
     }
     spinner.wait().unwrap();
 
-    // Registered as the run, its time is not outside its group, up to its
-    // exit and reaping. Two samplers watch the same CPUs over the same time,
-    // only one of them told the spinner is the run's: whatever else the host
-    // does reads alike in both (a shared CI host is busy, and on macOS the one
-    // group is the whole host), so the difference is the spinner's CPU time,
-    // 1.3 s of one CPU. A unit wrong between the CPUs' and the process's
-    // counters makes it far from that.
+    // Two samplers watch the same CPUs and only one counts the spinner as the
+    // run. Other load reads alike in both, so they differ by the spinner's 1.3
+    // CPU-seconds.
     let group = if cfg!(target_os = "macos") {
         cpus.clone()
     } else {
@@ -549,7 +537,7 @@ fn a_planted_spinner_reads_busy_on_its_cpu_and_counts_as_the_run_once_registered
     std::thread::sleep(Duration::from_millis(700));
     told.end_game(0);
     untold.end_game(0);
-    // Outside the run, in CPU-seconds, over each sampler's intervals.
+    // CPU-seconds outside the run, over the sampler's intervals.
     let outside = |monitor: &HostLoadMonitor| {
         let (figures, unreadable, error) = monitor.figures();
         assert_eq!(unreadable, 0, "{error:?}");

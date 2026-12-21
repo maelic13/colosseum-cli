@@ -1,5 +1,4 @@
-//! Pure parsers for the UCI lines we care about: `option`, `info`, and `bestmove`.
-//! Kept free of I/O so they can be unit-tested exhaustively against canned strings.
+//! Parsers for the UCI lines `option`, `info` and `bestmove`.
 
 use colosseum_core::UciOption;
 
@@ -7,8 +6,7 @@ use crate::score::Score;
 
 const VALUE_KEYWORDS: [&str; 4] = ["default", "min", "max", "var"];
 
-/// Parse an `option name ... type ...` line into a [`UciOption`]. Returns `None` if
-/// the line is not a well-formed option declaration.
+/// Parse `option name ... type ...`; `None` if it is malformed.
 #[must_use]
 pub fn parse_option_line(line: &str) -> Option<UciOption> {
     let tokens: Vec<&str> = line.split_whitespace().collect();
@@ -22,7 +20,7 @@ pub fn parse_option_line(line: &str) -> Option<UciOption> {
     }
     i += 1;
 
-    // Name runs until the `type` keyword (names may contain spaces).
+    // The name runs to the `type` keyword and may contain spaces.
     let name_start = i;
     while i < tokens.len() && tokens[i] != "type" {
         i += 1;
@@ -85,15 +83,15 @@ pub fn parse_option_line(line: &str) -> Option<UciOption> {
         "button" => Some(UciOption::Button { name }),
         "string" => Some(UciOption::Str {
             name,
-            // Engines use the literal `<empty>` to mean an empty string.
+            // UCI writes an empty string as `<empty>`.
             default: default.filter(|d| d != "<empty>").unwrap_or_default(),
         }),
         _ => None,
     }
 }
 
-/// Collect a (possibly multi-word) value starting at `start`, stopping at the next
-/// value keyword or end of line. Returns the joined value and the next index.
+/// A value of one or more words, up to the next keyword, and the index after
+/// it.
 fn read_value(tokens: &[&str], start: usize) -> (String, usize) {
     let mut i = start;
     while i < tokens.len() && !VALUE_KEYWORDS.contains(&tokens[i]) {
@@ -102,7 +100,6 @@ fn read_value(tokens: &[&str], start: usize) -> (String, usize) {
     (tokens[start..i].join(" "), i)
 }
 
-/// The fields of an `info` line we track.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InfoLine {
     pub depth: Option<u32>,
@@ -112,13 +109,12 @@ pub struct InfoLine {
     pub nodes: Option<u64>,
     /// Search time so far in milliseconds.
     pub time_ms: Option<u64>,
-    /// Principal variation as UCI moves (empty when the line carries none).
+    /// Principal variation in UCI moves, empty without one.
     pub pv: Vec<String>,
 }
 
-/// Parse an `info ...` line, extracting depth/seldepth/score/nodes/nps/time/pv.
-/// Returns `None` for non-info lines; an `info string ...` engine message yields
-/// an all-`None` [`InfoLine`].
+/// Parse an `info` line; `None` for any other. An `info string` gives an empty
+/// [`InfoLine`].
 #[must_use]
 pub fn parse_info_line(line: &str) -> Option<InfoLine> {
     let tokens: Vec<&str> = line.split_whitespace().collect();
@@ -170,8 +166,7 @@ pub fn parse_info_line(line: &str) -> Option<InfoLine> {
                 }
                 _ => i += 1,
             },
-            // The principal variation is the rest of the line (moves only —
-            // no keyword can follow `pv` per the UCI spec).
+            // The principal variation takes the rest of the line.
             "pv" => {
                 info.pv = tokens[i + 1..].iter().map(|t| (*t).to_string()).collect();
                 break;
@@ -182,15 +177,14 @@ pub fn parse_info_line(line: &str) -> Option<InfoLine> {
     Some(info)
 }
 
-/// Parse a `bestmove <move> [ponder <move>]` line, returning the best move token
-/// (e.g. `e2e4`, `0000`, or `(none)`).
+/// The move of a `bestmove` line, which may be `0000` or `(none)`.
 #[must_use]
 pub fn parse_bestmove(line: &str) -> Option<String> {
     parse_bestmove_ponder(line).map(|(best, _)| best)
 }
 
-/// Parse a `bestmove <move> [ponder <move>]` line into the best move and the
-/// engine's predicted reply (its ponder hint), if any.
+/// The move of a `bestmove <move> [ponder <move>]` line and the reply the
+/// engine predicts.
 #[must_use]
 pub fn parse_bestmove_ponder(line: &str) -> Option<(String, Option<String>)> {
     let mut tokens = line.split_whitespace();

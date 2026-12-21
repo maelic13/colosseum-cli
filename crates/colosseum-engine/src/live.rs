@@ -1,11 +1,5 @@
-//! Shared live-game state for the GUI's live view.
-//!
-//! Each running game owns one [`LiveGameState`] behind an `Arc<Mutex<_>>`. The
-//! runner writes to it as the game unfolds — every parsed `info` line while an
-//! engine thinks, every move played, every clock update — and the GUI reads the
-//! selected game's state each frame. Writes are a handful of small field
-//! updates, so the per-game mutex is uncontended in practice even with many
-//! parallel games.
+//! Live state of a running game, shared behind a mutex: the runner writes each
+//! `info` line, move and clock as the game goes on, for a client to read.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -13,56 +7,49 @@ use std::time::Instant;
 use colosseum_core::{EngineId, GameId, GameResult, Termination, TimeControl};
 use colosseum_uci::Score;
 
-/// A game's live state behind a shared handle.
 pub type LiveGameHandle = Arc<Mutex<LiveGameState>>;
 
-/// The latest search information reported by one side. While the side is
-/// thinking these update live; once it moves they freeze at the final values
-/// of that search ("last search" in the GUI).
+/// A side's latest search info. It stays after the move, until the side's next
+/// search overwrites it.
 #[derive(Debug, Clone, Default)]
 pub struct LiveSearch {
-    /// Last reported score, normalized to White's point of view.
+    /// From White's point of view.
     pub score: Option<Score>,
     pub depth: Option<u32>,
     pub seldepth: Option<u32>,
     pub nodes: Option<u64>,
     pub nps: Option<u64>,
-    /// Principal variation as UCI moves.
+    /// Principal variation in UCI notation.
     pub pv: Vec<String>,
 }
 
-/// One completed depth iteration in an engine's search log (the Fritz-style
-/// output pane): pushed when the engine reports a deeper PV, kept across
-/// moves as a rolling per-engine log.
+/// One line of a side's search log, added at each new depth.
 #[derive(Debug, Clone)]
 pub struct SearchLine {
-    /// White-POV score (same convention as [`LiveSearch::score`]).
+    /// From White's point of view.
     pub score: Option<Score>,
     pub depth: u32,
     pub seldepth: Option<u32>,
     pub nodes: Option<u64>,
-    /// Time into the search when this line was reported, in ms.
+    /// Time into the search, in milliseconds.
     pub elapsed_ms: u64,
-    /// Principal variation as UCI moves (capped — it's a one-line display).
+    /// Principal variation in UCI notation, cut to 16 moves.
     pub pv: Vec<String>,
 }
 
-/// Rolling cap for each side's search log.
+/// The oldest lines of a side's search log are dropped beyond this.
 pub const SEARCH_LOG_CAP: usize = 80;
 
-/// One eval-history point for the live graph: the final white-POV score of the
-/// search that produced a move.
+/// Score of a completed search, for an evaluation graph.
 #[derive(Debug, Clone, Copy)]
 pub struct EvalPoint {
-    /// Number of plies played when the move completed (opening pre-moves included).
+    /// Plies played when the move completed, opening moves included.
     pub ply: u32,
-    /// Whether the white engine produced this point.
     pub by_white: bool,
-    /// White-POV score of the completed search.
+    /// From White's point of view.
     pub score: Score,
 }
 
-/// Everything the live view renders for one game.
 #[derive(Debug)]
 pub struct LiveGameState {
     pub game_id: GameId,
@@ -71,42 +58,35 @@ pub struct LiveGameState {
     pub black: EngineId,
     pub white_name: String,
     pub black_name: String,
-    /// `None` => standard start position.
+    /// `None` is the standard start position.
     pub start_fen: Option<String>,
     pub time_control: TimeControl,
     pub san_moves: Vec<String>,
     pub uci_moves: Vec<String>,
-    /// Plies pre-played from the opening book (no engine eval for these).
+    /// Plies played from the opening, which have no evaluation.
     pub opening_plies: u32,
-    /// Each side's library Elo captured when the game launched (stable for
-    /// the whole game — later write-backs from parallel games don't move it).
+    /// Ratings when the game was launched; later updates do not change them.
     pub white_elo: Option<i32>,
     pub black_elo: Option<i32>,
-    /// Remaining clock per side (`None` for non-clock time controls).
+    /// Remaining time; `None` when the time control has no clock.
     pub white_clock_ms: Option<u64>,
     pub black_clock_ms: Option<u64>,
-    /// Which side is to move (and thinking, while `finished` is `None`).
     pub white_to_move: bool,
-    /// Set while a side has an active `go ponder` search (thinking on the
-    /// opponent's time); cleared when the ponder resolves.
+    /// Set during a `go ponder` search, on the opponent's time.
     pub white_pondering: bool,
     pub black_pondering: bool,
-    /// When the current search started (drives the "time on move" display).
     pub search_started: Option<Instant>,
     pub white_search: LiveSearch,
     pub black_search: LiveSearch,
-    /// Per-side search logs (one line per completed depth), newest last,
-    /// capped at [`SEARCH_LOG_CAP`].
+    /// One line per completed depth, newest last, at most [`SEARCH_LOG_CAP`].
     pub white_log: Vec<SearchLine>,
     pub black_log: Vec<SearchLine>,
-    /// Eval history for the graph, in move order.
     pub evals: Vec<EvalPoint>,
-    /// Set once when the game ends; the state then stops changing.
+    /// Set once, at the end; nothing changes after it.
     pub finished: Option<(GameResult, Termination)>,
 }
 
 impl LiveGameState {
-    /// Fresh pre-game state; the runner fills everything else in as it plays.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -146,7 +126,6 @@ impl LiveGameState {
         }
     }
 
-    /// A fresh state wrapped in its shared handle.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn new_handle(
@@ -167,7 +146,6 @@ impl LiveGameState {
         )))
     }
 
-    /// The engine name for one side.
     #[must_use]
     pub fn name(&self, white: bool) -> &str {
         if white {
@@ -178,7 +156,7 @@ impl LiveGameState {
     }
 }
 
-/// Flip a side-to-move score to White's point of view.
+/// UCI scores are from the side to move's point of view.
 #[must_use]
 pub fn to_white_pov(score: Score, mover_is_white: bool) -> Score {
     if mover_is_white {

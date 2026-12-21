@@ -1,6 +1,5 @@
-//! `spsa read`: the figures that say whether a tune still has gradient,
-//! read from the run directory without changing it
-//! (`docs/architecture/spsa-read-definitions.md`). It states no verdict.
+//! `spsa read`: figures that show whether a tune still has gradient, read
+//! without changing its run directory.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,31 +41,28 @@ pub(crate) struct SpsaReadCommand {
     pub(crate) gain_segment: u32,
 }
 
-/// A read as `spsa read` reports it: the core's read, and the run's own
-/// status, faults and integrity.
+/// The core's read, with the run's own status, faults and integrity.
 #[derive(Debug, Serialize)]
 pub(crate) struct SpsaReadReport {
     pub(crate) run_status: RunStatus,
     #[serde(flatten)]
     pub(crate) read: SpsaRead,
-    /// The run's own fault counters, from its checkpoint; they decide
-    /// nothing.
+    /// From the run's checkpoint; they do not affect the read.
     pub(crate) faults: MatchFaultCounts,
     pub(crate) integrity: SpsaReadIntegrity,
 }
 
-/// The replay against every record of centres the run keeps.
+/// How far the replayed centres are from the ones the run recorded.
 #[derive(Debug, Serialize)]
 pub(crate) struct SpsaReadIntegrity {
-    /// What the replay was compared with.
+    /// The records the replay was compared with.
     pub(crate) compared: Vec<String>,
-    /// The worst deviation, in unit moves `c_k r_k`.
+    /// In unit moves `c_k r_k`.
     pub(crate) worst_deviation: f64,
     pub(crate) tolerance: f64,
 }
 
-/// Exit status of an inconsistent run: the replay is not the run's
-/// recorded centres.
+/// Exit code when the replay does not reproduce the recorded centres.
 const INCONSISTENT: u8 = 3;
 
 pub(crate) fn run_spsa_read(command: &SpsaReadCommand, machine: bool) -> ExitCode {
@@ -188,8 +184,8 @@ pub(crate) fn run_spsa_read(command: &SpsaReadCommand, machine: bool) -> ExitCod
     ExitCode::SUCCESS
 }
 
-/// The replay against the checkpoint's centres at its completed count, and
-/// a finished run's per-iteration centres in `result.json`.
+/// Compares the replayed centres with the checkpoint's and, for a finished run,
+/// with every iteration's in `result.json`.
 fn integrity(
     root: &Path,
     snapshot: Option<&Value>,
@@ -266,7 +262,7 @@ fn integrity(
     })
 }
 
-/// A summary block, then one row per coordinate by `|z|`.
+/// A summary block, then one row per coordinate, largest `|z|` first.
 pub(crate) fn spsa_read_text(report: &SpsaReadReport, run_directory: &Path) -> String {
     let read = &report.read;
     let mut lines = vec![
@@ -338,8 +334,6 @@ pub(crate) fn spsa_read_text(report: &SpsaReadReport, run_directory: &Path) -> S
     lines.join("\n") + "\n"
 }
 
-/// What an overlap means, as the reads state it: the unit stays the
-/// iteration, and only where its arms stood moves.
 pub(crate) fn overlap_line(overlap: u32) -> String {
     format!(
         "  overlap {overlap}: iteration k's arms stood on the centres after k - {overlap} updates; each update is still one whole iteration, applied in order"

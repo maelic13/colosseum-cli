@@ -1,4 +1,4 @@
-//! Durable SPSA schedule adapter.
+//! The SPSA schedule file: written once, then read back and verified.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -16,9 +16,8 @@ use crate::versioned_artifact::require_schema_version;
 pub const SPSA_SCHEDULE_FILE: &str = "spsa-schedule.json";
 static SCHEDULE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// Persist a new schedule without replacing resume authority, read the bytes
-/// back, validate every derived/reproducibility field, and return the only
-/// token an SPSA game driver may accept.
+/// Write the schedule unless one is stored, then read it back and verify it
+/// against `expected`. Returns the token an SPSA driver needs to play.
 pub fn persist_and_verify_spsa_schedule(
     directory: &RunDirectory,
     expected: &SpsaScheduleArtifact,
@@ -76,8 +75,8 @@ pub fn persist_and_verify_spsa_schedule(
     VerifiedSpsaSchedule::verify_written(expected, written).map_err(Into::into)
 }
 
-/// Read a stored schedule, naming an unreadable schema version before any
-/// field of that version can be reported instead.
+/// Parse a stored schedule. The schema version is checked first, so another
+/// version is named instead of one of its fields.
 fn parse_schedule(
     bytes: &[u8],
     path: &Path,
@@ -100,9 +99,8 @@ fn parse_schedule(
     })
 }
 
-/// Read and verify an existing schedule without creating or replacing files.
-/// Command-specific status uses this path so observation cannot take ownership
-/// of, repair or otherwise mutate a live run.
+/// Read and verify a stored schedule without writing, so `status` can use it on
+/// a live run.
 pub fn read_and_verify_spsa_schedule(
     root: &Path,
     expected: &SpsaScheduleArtifact,
@@ -194,8 +192,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value["schema_version"], 2);
-        // The artifact records how the draws were made, not how a statistic is
-        // defined, so the field names the random-stream version it holds.
+        // This is the version of the random stream, not of a statistic.
         assert_eq!(value["rng_version"], 1);
         assert!(value.get("stats_version").is_none());
         assert_eq!(value["schedule"]["iterations"], 5_000);

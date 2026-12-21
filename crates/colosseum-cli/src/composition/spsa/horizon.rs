@@ -1,4 +1,4 @@
-//! A tune's horizon and estimator: from the command line, or stored with a run to resume.
+//! A tune's horizon and estimator, from the command line or a stored run.
 
 use std::fs;
 use std::path::Path;
@@ -55,7 +55,7 @@ pub(crate) fn read_stored_spsa_inputs(
                 .ok_or_else(|| "stored SPSA final-window percent is invalid".to_owned())?,
         ),
     };
-    // An absent overlap is the synchronous tune: overlap 0 is never written.
+    // Overlap 0 is never written, so an absent one is the synchronous tune.
     let overlap = match value.pointer("/settings/overlap") {
         None => 0,
         Some(stored) => stored
@@ -80,13 +80,9 @@ pub(crate) fn spsa_official_sample(iterations: u64, settings: SpsaRunSettings) -
     }
 }
 
-/// The iteration count of a tune: given directly, derived from a budget in
-/// games, or the default horizon.
-///
-/// A budget in games survives a change of mini-match size: `--total-games
-/// 168000` is 5,250 iterations of 32 games or 4,000 of 42. A budget the
-/// mini-match does not divide is refused rather than rounded, naming the
-/// nearest budgets that it does divide.
+/// The iteration count: given directly, derived from a budget in games, or the
+/// default. A budget that the games per iteration do not divide is refused,
+/// naming the nearest ones they do.
 pub(crate) fn spsa_iterations(
     iterations: Option<u32>,
     total_games: Option<u64>,
@@ -116,7 +112,6 @@ pub(crate) fn spsa_iterations(
         .map_err(|_| format!("--total-games {total} gives more iterations than a tune can hold"))
 }
 
-/// An absent percent means the default: the final completed centre vector.
 pub(crate) fn spsa_estimator_policy(final_window_percent: Option<u32>) -> SpsaEstimatorPolicy {
     match final_window_percent {
         Some(percent) => SpsaEstimatorPolicy::TailWindowMean { percent },

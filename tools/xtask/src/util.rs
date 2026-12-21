@@ -1,12 +1,12 @@
-//! Shared helpers: the repository root, running a tool, and hashing a file.
+//! The repository root, running a tool, and hashing a file.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub type Result<T> = std::result::Result<T, String>;
 
-/// The repository root, resolved from this package's own manifest directory so
-/// every command behaves the same whatever the current directory is.
+/// From this package's manifest directory, so it does not depend on the current
+/// directory.
 #[must_use]
 pub fn repository_root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -17,8 +17,7 @@ pub fn repository_root() -> PathBuf {
         .unwrap_or(manifest)
 }
 
-/// The triple this host compiles for by default, read from the toolchain
-/// rather than guessed, so `--target` is always explicit further down.
+/// The host triple, as `rustc` reports it.
 pub fn host_target() -> Result<String> {
     let output = Command::new("rustc")
         .arg("-vV")
@@ -35,10 +34,8 @@ pub fn host_target() -> Result<String> {
         .ok_or_else(|| "rustc -vV printed no host triple".into())
 }
 
-/// Run a tool to completion, inheriting its output, and fail loudly.
-///
-/// A missing tool is an error naming it, never a skip: a package that quietly
-/// produces fewer files than asked for is how a release loses an installer.
+/// Run a tool, inheriting its output. A missing tool is an error, so that no
+/// artifact is left out silently.
 pub fn run(program: &str, arguments: &[&str], working_directory: &Path) -> Result<()> {
     println!("  $ {program} {}", arguments.join(" "));
     let status = Command::new(program)
@@ -61,8 +58,7 @@ pub fn run(program: &str, arguments: &[&str], working_directory: &Path) -> Resul
     Ok(())
 }
 
-/// The SHA-256 of a finished artifact, printed beside it so a local archive
-/// can be compared with a published one without a second tool.
+/// For comparing a local archive with a published one.
 pub fn sha256(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path)
@@ -70,7 +66,7 @@ pub fn sha256(path: &Path) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(&bytes)))
 }
 
-/// PowerShell, which the archive smoke scripts are written in.
+/// The shell the smoke scripts are written for: `pwsh`, or else `powershell`.
 pub fn powershell() -> Result<&'static str> {
     for candidate in ["pwsh", "powershell"] {
         if Command::new(candidate)

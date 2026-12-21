@@ -1,16 +1,8 @@
-//! A stopped tune abandons its mini-match when asked.
-//!
-//! Each case runs the whole `spsa` command on a real run directory with the
-//! cancellation a console interrupt triggers. Iterations that commit play
-//! instant synthetic games, whose results move the centres; the mini-match to
-//! abandon plays the fixture engine, which thinks for ten minutes a move, so
-//! it ends only by being abandoned. Which games are synthetic is not part of
-//! a run's identity, so one run directory takes both.
-//!
-//! What is timed is only what the tests claim: that an abandoned run ends long
-//! before the move it abandoned would have, measured from the interrupt. How
-//! long a busy host takes to start the first game is not timed; a run that
-//! ends before any search, or never starts one, fails with its logs.
+//! A stopped `spsa` tune abandons its mini-match when asked. Each case runs the
+//! whole command on a real run directory. Committed iterations play instant
+//! synthetic games; the mini-match to abandon plays a fixture engine that
+//! thinks for ten minutes a move, so it ends only by being abandoned. Only the
+//! time from the interrupt to the end of the run is checked.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -27,18 +19,15 @@ use super::run_spsa_command;
 const ITERATIONS: u32 = 6;
 const GAMES_PER_ITERATION: u32 = 4;
 const THINKING: Duration = Duration::from_secs(600);
-/// An abandoned run must end before this, measured from the interrupt: a
-/// quarter of the fixture's move, so a run that waited for the move instead of
-/// abandoning it cannot pass, and minutes of margin for a slow host's process
-/// teardown and final writes.
+/// Limit from the interrupt to the end of the run: a quarter of the fixture's
+/// move, so a run that waited for the move fails, with minutes to spare for a
+/// slow host.
 const ABANDONED_WITHIN: Duration = Duration::from_secs(150);
-/// Not a measurement: how long a run may take to reach its first search before
-/// the test gives up and reports it as hung, with its logs.
+/// How long a run may take to reach its first search before it counts as hung.
 const HANG_GUARD: Duration = Duration::from_secs(600);
 
-/// The fixture engine, in the profile directory this test executable is
-/// somewhere under. Cargo names it to integration tests only, and builds it
-/// with them.
+/// The fixture engine. Cargo gives its path to integration tests only, so it is
+/// looked for in the directories above this test executable.
 fn fixture() -> PathBuf {
     let name = format!("colosseum-uci-fixture{}", std::env::consts::EXE_SUFFIX);
     let test = std::env::current_exe().unwrap();
@@ -72,7 +61,7 @@ impl Tune {
         self.root.path().join(name)
     }
 
-    /// What every fixture process was sent.
+    /// Every command the fixture processes were sent.
     fn command_log(&self) -> PathBuf {
         self.root.path().join("commands.log")
     }
@@ -93,9 +82,8 @@ impl Tune {
             "--concurrency=2".into(),
             "--depth=1".into(),
             "--seed=7".into(),
-            // The synchronous tune: one mini-match in flight, and a stop
-            // that commits nothing more. The overlapped tune's stops are the
-            // driver's `overlap_tests`.
+            // Synchronous: one mini-match in flight, and a stop commits nothing
+            // more.
             "--overlap=0".into(),
             "--dir".into(),
             path(run),
@@ -109,7 +97,7 @@ impl Tune {
         Box::pin(run_spsa_command(*command, true, false, cancellation)).await
     }
 
-    /// Wait until an engine is searching: a game is in flight.
+    /// Waits until an engine is searching, so a game is in flight.
     async fn searching(&self) {
         let searched = |log: String| {
             log.lines().any(|line| {
@@ -122,8 +110,7 @@ impl Tune {
         }
     }
 
-    /// What a failure needs to explain itself: the run's own log and every
-    /// command the engines were sent.
+    /// The run's log and the engines' commands, for a failure message.
     fn logs(&self, run: &Path) -> String {
         let read = |path: PathBuf| {
             std::fs::read_to_string(&path)
@@ -145,7 +132,7 @@ fn driver_report(run: &Path) -> Value {
     read_json(run.join("result.json"))["driver"].clone()
 }
 
-/// The game numbers in the journal, in the order they were committed.
+/// The game numbers in the journal, in commit order.
 fn journalled(run: &Path) -> Vec<u32> {
     std::fs::read(run.join("games.jsonl"))
         .map(|bytes| {
@@ -157,9 +144,9 @@ fn journalled(run: &Path) -> Vec<u32> {
         .unwrap_or_default()
 }
 
-/// Commit `committed` iterations, abandon the next one's mini-match with
-/// `interrupt` while its games are in flight, and resume to the end. Returns
-/// how long the run took to end once interrupted.
+/// Commits `committed` iterations, abandons the next mini-match with
+/// `interrupt` while its games are in flight, then resumes to the end. Returns
+/// the time from the interrupt to the end of the abandoned run.
 async fn abandon_after(
     committed: u32,
     cancellation: Cancellation,
@@ -189,8 +176,7 @@ async fn abandon_after(
     let kept = (1..=committed * GAMES_PER_ITERATION).collect::<Vec<_>>();
     assert_eq!(journalled(&run), kept);
 
-    // The run plays while the test watches for its first search; it is not
-    // timed until the interrupt.
+    // The run is not timed until the interrupt.
     let mut play = Box::pin(tune.play(&run, false, cancellation.clone()));
     tokio::select! {
         code = &mut play => panic!(
@@ -264,8 +250,8 @@ async fn a_second_interrupt_abandons_the_mini_match_at_once() {
         cancellation.request_stop();
         cancellation.request_abandon();
     };
-    // A grace period longer than the fixture's move: ending within
-    // `ABANDONED_WITHIN` shows the second interrupt waited for neither.
+    // The grace period is longer than the fixture's move, so only the second
+    // interrupt can end the run this soon.
     let took = abandon_after(2, Cancellation::new(2 * THINKING), interrupt_twice).await;
     assert!(
         took < ABANDONED_WITHIN,
@@ -273,8 +259,8 @@ async fn a_second_interrupt_abandons_the_mini_match_at_once() {
     );
 }
 
-/// With no iteration committed there are no tuned values to report, and the
-/// run is cancelled and resumable all the same.
+/// With no iteration committed there are no tuned values, and the run is still
+/// cancelled and resumable.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_first_mini_match_is_abandoned_like_any_other() {
     let cancellation = Cancellation::new(2 * THINKING);

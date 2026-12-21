@@ -1,4 +1,4 @@
-//! Runtime-neutral design contract for capped sequential experiments.
+//! The design of a capped SPRT.
 
 use colosseum_core::{EloModel, StatisticsError, sprt_wald_bounds};
 use serde::{Deserialize, Serialize};
@@ -19,16 +19,13 @@ pub struct SprtDesign {
     pub max_pairs: u32,
     pub lower_bound: f64,
     pub upper_bound: f64,
-    /// Always `null` now. Earlier versions named a preset here, and the
-    /// design is part of a run's resolved configuration, so the field stays:
-    /// a design without a preset hashes as it always has, and its
-    /// interrupted run still resumes.
+    /// `null` in every new run. The field is part of the hashed run
+    /// configuration, so dropping it would stop interrupted runs from resuming.
     #[serde(default, rename = "bundle")]
     pub retired_preset: Option<RetiredPreset>,
 }
 
-/// The presets earlier versions offered, read back from their run records
-/// and never set again.
+/// Preset names found in old run records; new runs set none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RetiredPreset {

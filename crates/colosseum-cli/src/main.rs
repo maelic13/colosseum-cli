@@ -1,4 +1,4 @@
-//! Independent headless executable for Colosseum CLI.
+//! Entry point of the `colosseum-cli` executable.
 
 use std::process::ExitCode;
 

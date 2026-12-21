@@ -41,19 +41,15 @@ pub struct MatchGame {
     pub fault: Option<GameFault>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The game's moves, held only from the moment the game ends until it is
-    /// committed to `games.pgn`, and never stored, reported or kept by a
-    /// driver after that. Thirty thousand games of moves in memory, and again
-    /// in every report, was most of what a long run carried.
+    /// The moves, held only until they are written to `games.pgn` and never
+    /// serialized: they would be most of a long run's memory and reports.
     #[serde(skip)]
     pub pgn: String,
-    /// The CPU slot the game ran on and when it held it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<SlotOccupancy>,
 }
 
 impl MatchGame {
-    /// This game's result from engine A's perspective.
     #[must_use]
     pub(crate) fn result_for_a(&self) -> colosseum_core::PairGameResult {
         let for_white = colosseum_core::PairGameResult::for_white(self.result);
@@ -63,7 +59,6 @@ impl MatchGame {
         }
     }
 
-    /// The journal record of this game.
     #[must_use]
     pub fn journal_record(&self, sample: &str, iteration: Option<u32>) -> GameRecord {
         let side = |side: MatchSide| match side {
@@ -91,8 +86,8 @@ impl MatchGame {
         }
     }
 
-    /// The game a journal record describes, without its moves. `None` when the
-    /// record is not a two-engine game.
+    /// The game without its moves. `None` when the record does not name sides
+    /// `a` and `b`.
     #[must_use]
     pub fn from_journal(record: &GameRecord) -> Option<Self> {
         let white = match record.white.as_str() {
@@ -115,7 +110,6 @@ impl MatchGame {
         })
     }
 
-    /// Release the moves once they are committed.
     pub fn strip_moves(&mut self) {
         self.pgn = String::new();
     }
@@ -130,21 +124,16 @@ pub struct PairGameSettings {
     pub adjudication: AdjudicationConfig,
     pub ponder: bool,
     pub openings: MatchOpenings,
-    /// Internal, for scale tests: play each game in-process as an instant
-    /// result instead of launching engines, so a tune of thousands of
-    /// iterations can exercise everything around the games.
+    /// For scale tests: games are instant results without engine processes, so
+    /// a tune of thousands of iterations runs quickly.
     pub synthetic_games: bool,
-    /// The engines kept per slot, when a slot keeps its engines between
-    /// games.
+    /// Set when slots keep their engines between games.
     pub engines: Option<Arc<SlotEngines>>,
-    /// The run's host-load sampler; `None` when nothing samples.
     pub host_load: Option<Arc<HostLoadRun>>,
 }
 
-/// Execute both colours of one opening as a single scheduler value. The second
-/// game is always attempted after the first returns; only the complete value
-/// can enter the pair commit queue. `sprt` plays its pairs this way: the pair is
-/// its slot-holding unit, and both games run on the one slot it holds.
+/// Play both colours of one opening on one slot. The second game is played even
+/// when the first one faults, since only a whole pair can be committed.
 pub async fn play_pair(
     pair_id: u32,
     slot: &GameSlotCpuAllocation,
@@ -160,8 +149,7 @@ pub async fn play_pair(
     })
 }
 
-/// The two game numbers of a pair: `2p − 1` with engine A as White, then `2p`
-/// with the colours reversed on the same opening.
+/// `2p − 1` with engine A as White, then `2p` with the colours reversed.
 pub fn pair_game_numbers(pair_id: u32) -> Result<(u32, u32), MatchError> {
     if pair_id == 0 {
         return Err(MatchError::PairIdentityOutOfRange(pair_id));
@@ -176,10 +164,9 @@ pub fn pair_game_numbers(pair_id: u32) -> Result<(u32, u32), MatchError> {
     Ok((first, second))
 }
 
-/// Play one game of a colour-reversed pair schedule on `slot`: its colours,
-/// opening and identity come from its number exactly as when its pair is
-/// played as a unit. A caller that places games individually — an SPSA
-/// mini-match — reassembles the pairs by their identity afterwards.
+/// Play one game of the pair schedule; its number gives the colours, the
+/// opening and the identity. An SPSA mini-match places games singly and
+/// reassembles the pairs by identity.
 pub async fn play_pair_game(
     number: u32,
     slot: &GameSlotCpuAllocation,
@@ -212,9 +199,8 @@ pub async fn play_pair_game(
     .await
 }
 
-/// An instant game with a result drawn from its number, for scale tests. It
-/// carries everything a real game's record does — identity, opening, slot and
-/// a PGN with the schedule tags — and no moves.
+/// An instant game for scale tests, its result drawn from its number. The
+/// record is complete, with a PGN that holds the schedule tags and no moves.
 pub(super) fn synthetic_game(
     number: u32,
     slot: &GameSlotCpuAllocation,
@@ -294,11 +280,8 @@ pub(super) fn synthetic_game(
 
 pub(super) struct GameRequest {
     pub(super) number: u32,
-    /// The slot index recorded with the game.
     pub(super) slot: usize,
-    /// The slot's kept engines, when it keeps them between games.
     pub(super) engines: Option<Arc<SlotEngines>>,
-    /// The run's host-load sampler, told when the game holds its slot.
     pub(super) host_load: Option<Arc<HostLoadRun>>,
     pub(super) identity_override: Option<GamePairIdentity>,
     pub(super) engine_a: EngineGameSpec,
@@ -371,8 +354,8 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         white_time_margin: Duration::from_millis(white_time_control.margin_ms),
         black_time_margin: Duration::from_millis(black_time_control.margin_ms),
         handshake_timeout: HANDSHAKE_TIMEOUT,
-        // Games are scheduled as colour-reversed pairs: the odd game of a pair
-        // is engine A as White, the even one the same opening reversed.
+        // The odd game of a pair has engine A as White; the even one repeats
+        // the opening with colours reversed.
         identity: Some(identity_override.unwrap_or_else(|| GamePairIdentity {
             game_number: number,
             pair_number: number.div_ceil(2),
@@ -395,8 +378,8 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
         run.begin_game(slot);
     }
     let started_unix_us = unix_us();
-    // `run_game` returns once both engine processes have exited; with kept
-    // engines, once both are ready for the slot's next game or have exited.
+    // `run_game` returns once both engine processes have exited. Kept engines
+    // may instead be ready for the slot's next game.
     let game = match &engines {
         Some(engines) => {
             let [a, b] = engines.take(slot).await;
@@ -434,12 +417,9 @@ pub(super) async fn play_game(request: GameRequest) -> MatchGame {
     }
 }
 
-/// Both sides' game specs, engine A's first.
-///
-/// One binary run twice with different options and no labels gives two sides
-/// one name. Each is then named by its side, `name (A)` and `name (B)`, so the
-/// PGN, the report and every per-engine figure read from them keep the two
-/// apart; a reader who wants other names gives `--a-label` and `--b-label`.
+/// Both sides' specs, engine A first. Sides with one name, as when a binary
+/// plays itself, become `name (A)` and `name (B)`, so the PGN and the
+/// per-engine figures keep them apart.
 pub(super) fn engine_specs(
     a: EngineLaunchSpec,
     b: EngineLaunchSpec,

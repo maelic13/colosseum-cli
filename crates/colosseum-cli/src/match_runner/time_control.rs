@@ -1,4 +1,4 @@
-//! A side's configured control: the clock or limit it searches under, and its margin.
+//! One side's clock or search limit, and its time margin.
 
 use super::*;
 
@@ -6,10 +6,8 @@ pub const DEFAULT_BASE_MS: u64 = 3_000;
 
 pub const DEFAULT_INCREMENT_MS: u64 = 30;
 
-/// How far past its clock a move may arrive before it forfeits: enough for
-/// the harness's own delivery (about a millisecond measured) and the rare
-/// scheduling delay, as fastchess and fishtest set it. An engine known to
-/// stall for longer is given more with `--margin-ms`.
+/// How late a move may arrive before it forfeits. Covers the harness's own
+/// delivery, about a millisecond measured, and a rare scheduling delay.
 pub const DEFAULT_MARGIN_MS: u64 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +29,7 @@ impl Default for ConfiguredTimeControl {
 }
 
 impl ConfiguredTimeControl {
-    /// The control as a forfeit's forensic names it, in milliseconds.
+    /// The control as a forfeit's incident report names it.
     pub(super) fn label(self) -> String {
         match self.control {
             TimeControl::PerMove { ms } => format!("movetime/{ms}ms"),

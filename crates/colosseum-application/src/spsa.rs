@@ -1,4 +1,5 @@
-//! Runtime-neutral SPSA preflight and live-schema binding policy.
+//! SPSA tuning: the tune file, its check against the engine's advertised
+//! options, the iteration state machine and the result vector.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -13,12 +14,9 @@ use crate::{EngineInspection, UciOptionSchema};
 
 pub const DEFAULT_SPSA_ITERATIONS: u32 = 5_000;
 pub const DEFAULT_SPSA_GAMES_PER_ITERATION: u32 = 32;
-/// The overlap a new tune runs at when none is asked for: the smallest one,
-/// at least 1, whose iterations ahead of the oldest in flight hold twice the
-/// slots' games, `max(1, ceil(2 × slots / G))`. On recorded game lengths that
-/// kept every slot busy at every mini-match size and slot count tried; one
-/// iteration ahead is enough when a mini-match holds twice the slots.
-/// `--overlap 0` is the synchronous tune.
+/// `max(1, ceil(2 × slots / G))`: the smallest overlap whose iterations ahead
+/// of the oldest hold twice the slots' games. On recorded game lengths that
+/// kept every slot busy at every mini-match size and slot count tried.
 #[must_use]
 pub const fn spsa_default_overlap(games_per_iteration: u32, slots: u32) -> u32 {
     let games = if games_per_iteration == 0 {
@@ -36,24 +34,17 @@ pub const fn spsa_default_overlap(games_per_iteration: u32, slots: u32) -> u32 {
         overlap as u32
     }
 }
-/// Version 2 records which estimator produced the vector: the final centre
-/// (the default) or the optional tail-window mean. Version 3 renames the
-/// copied schedule field to `rng_version`, which is what it holds.
 pub const SPSA_TUNE_RESULT_SCHEMA_VERSION: u32 = 3;
 
-/// Resolved run-wide SPSA sizing. The defaults are useful production values,
-/// not minimums: short development or synthetic runs may use one iteration
-/// and one complete colour-reversed pair.
+/// One iteration of one colour-reversed pair is the smallest valid tune.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaRunSettings {
     pub iterations: u32,
     pub games_per_iteration: u32,
-    /// The overlap `L`: iteration `k`'s arms stand on the centre after
-    /// `max(0, k − L)` updates, and its games may start once iteration
-    /// `k − L − 1` is committed. Zero is the synchronous tune, and is written
-    /// nowhere: a synchronous run's configuration, its hash and its artifacts
-    /// are what they were before the overlap existed, and a stored run with
-    /// no overlap is a synchronous one, whatever a new run defaults to.
+    /// Bounded delay `L`: iteration `k` plays on the centre after
+    /// `max(0, k − L)` updates, so its games may start once iteration
+    /// `k − L − 1` is committed. Zero is the synchronous tune and is not
+    /// serialized, so a stored run without the field keeps its hash.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub overlap: u32,
 }
@@ -73,7 +64,7 @@ impl Default for SpsaRunSettings {
 }
 
 impl SpsaRunSettings {
-    /// Synchronous settings: overlap 0.
+    /// Synchronous: overlap 0.
     pub fn new(iterations: u32, games_per_iteration: u32) -> Result<Self, SpsaRunSettingsError> {
         let settings = Self {
             iterations,
@@ -84,15 +75,13 @@ impl SpsaRunSettings {
         Ok(settings)
     }
 
-    /// The same settings at overlap `overlap`.
     #[must_use]
     pub const fn with_overlap(self, overlap: u32) -> Self {
         Self { overlap, ..self }
     }
 
-    /// `b(k) = max(0, k − L)`: the updates applied to the centre that
-    /// iteration `iteration`'s arms stand on. A function of the iteration and
-    /// the overlap alone.
+    /// `max(0, k − L)`: the number of updates in the centre iteration `k` plays
+    /// on.
     #[must_use]
     pub const fn center_updates(self, iteration: u32) -> u32 {
         iteration.saturating_sub(self.overlap)
@@ -131,7 +120,7 @@ pub enum SpsaRunSettingsError {
     IncompleteColourPair { games_per_iteration: u32 },
 }
 
-/// Score of one complete SPSA mini-match from the plus arm's perspective.
+/// Mini-match score from the plus arm's side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaMiniMatchScore {
     pub plus_wins: u32,
@@ -162,7 +151,7 @@ impl SpsaMiniMatchScore {
     }
 }
 
-/// Runtime-neutral official update retained in a durable SPSA checkpoint.
+/// One applied update, as stored in the checkpoint.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaCommittedUpdate {
     pub iteration: u32,
@@ -172,7 +161,8 @@ pub struct SpsaCommittedUpdate {
     pub centers_after: Vec<f64>,
 }
 
-/// Terminal policy result for a complete mini-match containing an engine fault.
+/// A mini-match rejected for its engine faults. It gives no gradient and ends
+/// the tune.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaInvalidUpdate {
     pub iteration: u32,
@@ -188,22 +178,16 @@ pub enum SpsaIterationTransition {
     Invalid(SpsaInvalidUpdate),
 }
 
-/// Application-owned SPSA state machine. Runtime adapters execute the prepared
-/// games and durably persist returned transitions; they cannot advance the gain
-/// schedule or apply a forfeit as a gradient themselves.
-///
-/// With an overlap `L`, an adapter may prepare any iteration up to `L` ahead
-/// of the next one to commit, each on the centre the rule gives it, but it
-/// commits strictly in iteration order, and every commit is checked against
-/// the iteration prepared again from the retained centres.
+/// SPSA state machine. Up to `L` iterations ahead of the next commit may be
+/// prepared, but commits are strictly in order, and each is checked against the
+/// iteration prepared again from the retained centres.
 #[derive(Debug, Clone)]
 pub struct SpsaTuningState {
     schedule: VerifiedSpsaSchedule,
     settings: SpsaRunSettings,
     knobs: Vec<SpsaKnob>,
-    /// The newest centres, oldest first: `θ[j]` for `j` from
-    /// `completed − (len − 1)` to `completed`, at most `L + 1` of them, so
-    /// the centre under any iteration that may be prepared is here.
+    /// The newest centres, oldest first, at most `L + 1`: enough for every
+    /// iteration that may be prepared.
     centers: VecDeque<Vec<f64>>,
     completed_iterations: u32,
     invalid: bool,
@@ -264,24 +248,22 @@ impl SpsaTuningState {
                 return Err(SpsaDriverPolicyError::HistoryMismatch { iteration });
             }
         }
-        // Validate even a fresh initial vector before an adapter may launch.
+        // Checks the initial vector before any game is launched.
         if state.completed_iterations < state.settings.iterations {
             state.prepare_next()?;
         }
         Ok(state)
     }
 
-    /// The next iteration to commit, prepared; `None` once the horizon is
-    /// complete.
+    /// The next iteration to commit; `None` once the horizon is complete.
     pub fn prepare_next(&self) -> Result<Option<SpsaIteration>, SpsaDriverPolicyError> {
         self.prepare(self.completed_iterations)
     }
 
-    /// Iteration `iteration` prepared on the centre after
-    /// [`SpsaRunSettings::center_updates`] updates, never on whichever centre
-    /// happens to be the newest. `None` past the horizon. An iteration
-    /// already committed, or one whose centre does not exist yet (more than
-    /// the overlap ahead of the next one to commit), is refused.
+    /// Prepare `iteration` on the centre after
+    /// [`SpsaRunSettings::center_updates`] updates, which need not be the
+    /// newest. `None` past the horizon; an error when it is already committed
+    /// or more than the overlap ahead.
     pub fn prepare(&self, iteration: u32) -> Result<Option<SpsaIteration>, SpsaDriverPolicyError> {
         if self.invalid {
             return Err(SpsaDriverPolicyError::TuneAlreadyInvalid);
@@ -315,7 +297,7 @@ impl SpsaTuningState {
         .map_err(Into::into)
     }
 
-    /// `θ[updates]`, when it is retained.
+    /// The centre after `updates` updates, while it is retained.
     fn center_after(&self, updates: u32) -> Option<&[f64]> {
         if updates > self.completed_iterations {
             return None;
@@ -327,8 +309,7 @@ impl SpsaTuningState {
             .map(Vec::as_slice)
     }
 
-    /// Commit the next iteration from its whole mini-match. Iterations commit
-    /// strictly in order: `prepared` must be the next iteration, and it must
+    /// Commit the next iteration from its whole mini-match. `prepared` must
     /// equal that iteration prepared again here.
     pub fn commit_iteration(
         &mut self,
@@ -375,8 +356,8 @@ impl SpsaTuningState {
         }
         let score = score.ok_or(SpsaDriverPolicyError::MissingScore { iteration })?;
         score.validate(self.settings.games_per_iteration)?;
-        // The update is applied to the newest centre, `θ[k]`, whatever centre
-        // the arms stood on.
+        // The update moves the newest centre, although the arms played on an
+        // older one.
         let centers_before = self.centers().to_vec();
         let centers_after =
             update_centers(&centers_before, &self.knobs, &prepared, score.difference)?;
@@ -395,7 +376,7 @@ impl SpsaTuningState {
         }))
     }
 
-    /// The newest centre, `θ[completed]`.
+    /// The newest centre.
     #[must_use]
     pub fn centers(&self) -> &[f64] {
         self.centers
@@ -462,9 +443,7 @@ pub enum SpsaDriverPolicyError {
     HorizonComplete,
 }
 
-/// Required contents of one ordered SPSA tune-file entry. This is deliberately
-/// a numeric UCI-spin vector; source, compiler and engine-specific metadata do
-/// not belong in it.
+/// One tune-file entry: an integer UCI spin option.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaTuneParameter {
@@ -475,16 +454,15 @@ pub struct SpsaTuneParameter {
     pub c_end: f64,
 }
 
-/// Parsed tune-file content. Parameter order is semantically binding: it is
-/// the order consumed by the versioned SPSA perturbation stream.
+/// A parsed tune file. The parameter order is the order in which the RNG stream
+/// draws the perturbations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaTune {
     pub parameters: Vec<SpsaTuneParameter>,
 }
 
-/// One tune parameter paired with the exact spin schema advertised by the
-/// engine in the live UCI handshake.
+/// The spin option as the engine advertised it in the handshake.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaLiveSpin {
     pub name: String,
@@ -499,16 +477,14 @@ pub struct SpsaBoundParameter {
     pub advertised: SpsaLiveSpin,
 }
 
-/// Schema-bound tune vector ready for audit, schedule derivation and game-driver
-/// use cases.
+/// A tune whose every parameter is matched to an advertised spin option.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaBoundTune {
     pub parameters: Vec<SpsaBoundParameter>,
 }
 
-/// Non-fatal observations from an SPSA configuration audit. They remain in the
-/// run record because a deliberate non-default starting point can materially
-/// affect how a tune should be interpreted.
+/// Audit findings that do not stop a tune. They stay in the run record because
+/// they affect how the tune is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SpsaTuneWarning {
@@ -527,10 +503,9 @@ pub enum SpsaTuneWarning {
         initial: i64,
         rail: i64,
     },
-    /// Completed iterations on which an arm was sent as a range end instead
-    /// of its own value: `centre - c` as `min`, or `centre + c` as `max`. A
-    /// clamped arm measures a smaller perturbation than the update assumes.
-    /// Added to a finished tune's audit; never a refusal.
+    /// Iterations in which `centre - c` or `centre + c` was sent as a range
+    /// end. A clamped arm measures a smaller perturbation than the update
+    /// assumes.
     ArmsClampedAtRangeEnd {
         name: String,
         min: i64,
@@ -541,32 +516,31 @@ pub enum SpsaTuneWarning {
     },
 }
 
-/// Completed application-level SPSA configuration audit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaTuneAudit {
     pub warnings: Vec<SpsaTuneWarning>,
 }
 
-/// One completed centre vector made available to final-result policy. The
-/// iteration number is explicit so adapters cannot silently reorder history.
+/// The centre after one iteration. The number is explicit so that a reordered
+/// history is detected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpsaCenterSample {
     pub iteration: u32,
     pub centers: Vec<f64>,
 }
 
-/// Frozen horizon-based window used to turn a noisy SPSA trajectory into the
-/// vector offered for a subsequent gate.
+/// Tail window whose centres are averaged into the result. Its place follows
+/// from the horizon, so more history does not move it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaFinalWindow {
     pub percent: u32,
     pub planned_iterations: u32,
-    /// Zero-based first schedule iteration admitted to the mean.
+    /// Zero-based and inclusive.
     pub start_iteration: u32,
-    /// Planned exclusive end; always the configured tune horizon.
+    /// Always the horizon.
     pub end_iteration_exclusive: u32,
     pub planned_samples: u32,
-    /// Samples currently present. This equals `planned_samples` on completion.
+    /// Fewer than `planned_samples` until the tune completes.
     pub samples_used: u32,
 }
 
@@ -574,48 +548,46 @@ pub struct SpsaFinalWindow {
 pub struct SpsaResultParameter {
     pub name: String,
     pub original: i64,
-    /// The unrounded value the estimator produced, before the UCI integer.
+    /// Before rounding to the UCI integer.
     pub estimate: f64,
     pub tuned: i64,
     pub min: i64,
     pub max: i64,
 }
 
-/// Which estimator a caller asks for.
+/// The estimator asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpsaEstimatorPolicy {
-    /// The centre vector after the last completed iteration. This is the
-    /// default: no checkpoint is selected after the fact.
+    /// The centre after the last completed iteration. The default, so that no
+    /// checkpoint is picked after seeing the results.
     FinalCenter,
-    /// The mean of the centres over the final `percent` of the fixed horizon.
+    /// The mean of the centres over the last `percent` of the horizon.
     TailWindowMean { percent: u32 },
 }
 
-/// Which estimator actually produced a stored vector.
+/// The estimator that produced a stored vector.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SpsaEstimator {
     FinalCenter {
-        /// Zero-based iteration whose centre vector this is.
+        /// Zero-based.
         iteration: u32,
     },
     TailWindowMean(SpsaFinalWindow),
 }
 
-/// Stable machine-readable result consumed directly by `sprt --apply`.
+/// The tuned vector, read by `sprt --apply`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpsaTuneResult {
     pub schema_version: u32,
     pub schedule_schema_version: u32,
-    /// The random-stream version the tune's schedule was drawn from, copied
-    /// from the schedule artifact.
+    /// RNG stream version of the schedule, copied from its artifact.
     pub rng_version: u32,
     pub engine_sha256: String,
     pub settings: SpsaRunSettings,
     pub estimator: SpsaEstimator,
-    /// Iterations committed when the vector was produced. It equals the
-    /// horizon for a completed tune and is smaller for an on-demand candidate.
+    /// Less than the horizon for a candidate read from a running tune.
     pub completed_iterations: u32,
     pub parameters: Vec<SpsaResultParameter>,
 }
@@ -627,7 +599,7 @@ pub enum SpsaGateHashStatus {
     MismatchOverridden,
 }
 
-/// Executable-identity decision retained by a gate report and run record.
+/// Whether a gate ran the executable the vector was tuned on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpsaGateIdentity {
     pub expected_sha256: String,
@@ -636,10 +608,9 @@ pub struct SpsaGateIdentity {
 }
 
 impl SpsaTune {
-    /// Validate tune-file invariants that do not require launching the engine.
-    /// This runs before schedule derivation so a dry run has the same hard
-    /// duplicate, range-shape and UCI-integer-resolution protections as a live
-    /// tune. The live-schema portion is completed by [`SpsaBoundTune::audit`].
+    /// Checks that need no engine: duplicates, range shape and UCI integer
+    /// resolution. A dry run gets them too; [`SpsaBoundTune::audit`] adds those
+    /// against the advertised options.
     pub fn audit_configuration(&self) -> Result<(), SpsaTuneAuditError> {
         let mut names = HashSet::with_capacity(self.parameters.len());
         for parameter in &self.parameters {
@@ -653,10 +624,8 @@ impl SpsaTune {
         Ok(())
     }
 
-    /// Bind every ordered entry to the schema observed from this ordinary UCI
-    /// executable. The resulting vector is then checked by
-    /// [`SpsaBoundTune::audit`] for range, duplicate and rounding-resolution
-    /// policy.
+    /// Match every parameter to a spin option the engine advertises.
+    /// [`SpsaBoundTune::audit`] checks the ranges.
     pub fn bind_live_schema(
         &self,
         inspection: &EngineInspection,
@@ -703,10 +672,9 @@ impl SpsaTune {
 }
 
 impl SpsaBoundTune {
-    /// Validate the complete tune vector against the observed UCI spin schema.
-    /// The audit deliberately separates hard refusals from warnings: all hard
-    /// failures would make one or both arms unmeasurable, while defaults and
-    /// rail seeds can be intentional experimental choices.
+    /// Check the whole vector against the advertised ranges. What would make an
+    /// arm unmeasurable is an error; a start away from the default or on a
+    /// range end may be intended and is a warning.
     pub fn audit(&self) -> Result<SpsaTuneAudit, SpsaTuneAuditError> {
         let mut warnings = Vec::new();
         let mut names = HashSet::with_capacity(self.parameters.len());
@@ -758,13 +726,9 @@ impl SpsaBoundTune {
         Ok(SpsaTuneAudit { warnings })
     }
 
-    /// Produce the gate vector under the requested estimator.
-    ///
-    /// The default estimator is the centre vector after the last completed
-    /// iteration, so no checkpoint is selected after the fact. The optional
-    /// tail-window mean accepts partial history only once its frozen window
-    /// has begun, which lets the read-only mid-run command reuse this policy
-    /// rather than invent a second one.
+    /// The result vector under `estimator`. The tail-window mean accepts a
+    /// partial history once its window has begun, so a running tune can be read
+    /// too.
     pub fn result_from_centers(
         &self,
         engine_sha256: String,
@@ -1051,9 +1015,9 @@ fn validate_tune_parameter_shape(parameter: &SpsaTuneParameter) -> Result<(), Sp
             max: parameter.max,
         });
     }
-    // UCI receives integer values. At the final schedule point `c == c_end`;
-    // with the binding half-away-from-zero rule, a magnitude below 0.5 sends
-    // zero for both arms around an integral centre, making the knob unmeasured.
+    // Half-away-from-zero rounding: below 0.5 both arms round to an integral
+    // centre, so the engine would play itself and the parameter goes
+    // unmeasured.
     if parameter.c_end.is_finite() && parameter.c_end > 0.0 && parameter.c_end < 0.5 {
         return Err(SpsaTuneAuditError::PerturbationRoundsToZero {
             name: parameter.name.clone(),
@@ -1184,9 +1148,8 @@ pub enum SpsaTuneResultError {
     ExecutableHashMismatch { expected: String, actual: String },
 }
 
-/// Capability token proving that the schedule read from durable storage is
-/// valid and exactly matches the schedule derived from resolved run inputs.
-/// The SPSA driver accepts this token rather than an unchecked artifact.
+/// Proof that the schedule read back from disk is valid and equals the one
+/// derived from the run's inputs. The driver takes only this type.
 #[derive(Debug, Clone)]
 pub struct VerifiedSpsaSchedule {
     artifact: SpsaScheduleArtifact,
@@ -1353,14 +1316,12 @@ mod tests {
         );
     }
 
-    /// `b(k) = max(0, k - L)`, and the constructors mean overlap 0.
     #[test]
     fn run_settings_give_the_centre_under_the_arms_from_the_overlap() {
         let synchronous = SpsaRunSettings::new(10, 4).unwrap();
         assert_eq!(synchronous.overlap, 0);
         assert_eq!(SpsaRunSettings::default().overlap, 1);
-        // The default overlap: the smallest, at least 1, whose iterations
-        // ahead hold twice the slots' games.
+        // The smallest overlap, at least 1, with twice the slots' games ahead.
         for (games, slots, overlap) in [
             (30, 15, 1),
             (32, 14, 1),
@@ -1427,10 +1388,6 @@ mod tests {
         }
     }
 
-    /// The window: up to `L` iterations ahead may be prepared, each on the
-    /// centre after `max(0, k - L)` updates; nothing beyond it, nothing
-    /// already committed, and commits only in order and only of exactly
-    /// what the state prepares again.
     #[test]
     fn an_overlapped_state_prepares_within_its_window_and_commits_only_in_order() {
         let artifact = two_knob_schedule(20);
@@ -1447,7 +1404,7 @@ mod tests {
         };
         let mut state = SpsaTuningState::resume(verified, settings, start.clone(), &[]).unwrap();
 
-        // Iterations 0, 1 and 2 all stand on the start; 3 has no centre yet.
+        // Iterations 0, 1 and 2 play on the start; 3 has no centre yet.
         for iteration in 0..3 {
             assert_eq!(
                 state.prepare(iteration).unwrap().unwrap(),
@@ -1462,7 +1419,6 @@ mod tests {
                 overlap: 2,
             })
         );
-        // A later iteration cannot commit first, finished or not.
         let one = state.prepare(1).unwrap().unwrap();
         assert_eq!(
             state.commit_iteration(one, 2, Some(score_of(2, 4)), 0),
@@ -1471,7 +1427,6 @@ mod tests {
                 actual: 1,
             })
         );
-        // Arms built on another centre than the rule's are refused.
         let wrong_centre = independent(0, &[11.0, 20.0]);
         assert_eq!(
             state.commit_iteration(wrong_centre, 2, Some(score_of(2, 4)), 0),
@@ -1486,7 +1441,6 @@ mod tests {
         else {
             panic!("a scored iteration commits");
         };
-        // The update applies to the newest centre, the start.
         assert_eq!(update.centers_before, start);
         assert_eq!(
             state.prepare(0),
@@ -1495,8 +1449,7 @@ mod tests {
                 completed: 1,
             })
         );
-        // Iteration 3 now stands on the centre after one update; 4 still
-        // has none.
+        // Iteration 3 plays on the centre after one update; 4 has none yet.
         assert_eq!(
             state.prepare(3).unwrap().unwrap(),
             independent(3, &update.centers_after)
@@ -1505,14 +1458,11 @@ mod tests {
             state.prepare(4),
             Err(SpsaDriverPolicyError::BeyondOverlapWindow { iteration: 4, .. })
         ));
-        // Past the horizon there is nothing to prepare.
         assert_eq!(state.prepare(20), Ok(None));
     }
 
-    /// A whole overlapped tune, every iteration prepared as far ahead as the
-    /// window allows before the one behind it commits, commits the centres of
-    /// the recurrence computed here from the core functions alone; a resume
-    /// from its history reproduces it exactly.
+    /// Every iteration is prepared as early as the window allows, and the
+    /// commits must match the recurrence computed here from the core functions.
     #[test]
     fn an_overlapped_state_commits_the_recurrence_and_resumes_it_exactly() {
         const ITERATIONS: u32 = 30;
@@ -1529,8 +1479,8 @@ mod tests {
             .collect::<Vec<i32>>();
         let start = vec![-95.0, 3.0];
         for overlap in [0, 1, 2, 5] {
-            // theta[j+1] = clamp(theta[j] + c r D delta) with the arms of j
-            // on theta[max(0, j - L)].
+            // theta[j+1] = clamp(theta[j] + c r D delta), with the arms of j on
+            // theta[max(0, j - L)].
             let mut theta = vec![start.clone()];
             for k in 0..ITERATIONS {
                 let under_arms = &theta[k.saturating_sub(overlap) as usize];
@@ -1550,16 +1500,15 @@ mod tests {
             let mut ahead = std::collections::BTreeMap::new();
             let mut history = Vec::new();
             for k in 0..ITERATIONS {
-                // Prepare everything the window allows, as a driver would.
+                // Prepare all the window allows, as the driver does.
                 for j in k..=(k + overlap).min(ITERATIONS - 1) {
                     ahead
                         .entry(j)
                         .or_insert_with(|| state.prepare(j).unwrap().unwrap());
                 }
                 let prepared = ahead.remove(&k).unwrap();
-                // The arms stand on theta[b(k)]: with scores fixed here the
-                // centres would be the same at any lag, so the arms are where
-                // the rule shows.
+                // The scores are fixed, so the centres agree at any lag and
+                // only the arms show which centre was used.
                 let under_arms = &theta[k.saturating_sub(overlap) as usize];
                 assert_eq!(
                     prepared,
@@ -1600,7 +1549,7 @@ mod tests {
                 SpsaTuningState::resume(verified.clone(), settings, start.clone(), &history)
                     .unwrap();
             assert_eq!(resumed.centers(), state.centers());
-            // Replayed at another overlap, the same history is refused.
+            // Another overlap gives other arms, so the history is refused.
             if overlap > 0 {
                 assert!(matches!(
                     SpsaTuningState::resume(
@@ -1814,8 +1763,7 @@ mod tests {
                 completed_iterations: 7,
             })
         ));
-        // The default estimator needs no window and is available from the
-        // first completed iteration.
+        // The final centre needs no window, so it exists from iteration 1 on.
         let early = bound
             .result_from_centers(
                 "0".repeat(64),
@@ -1846,7 +1794,6 @@ mod tests {
         assert_eq!(result.parameters[0].estimate, 11.5);
         assert_eq!(result.parameters[0].tuned, 12);
 
-        // The default takes the last completed centre, not the window mean.
         let final_center = bound
             .result_from_centers(
                 "0".repeat(64),
@@ -1864,7 +1811,6 @@ mod tests {
         assert_eq!(final_center.parameters[0].tuned, 14);
         assert_eq!(final_center.schema_version, SPSA_TUNE_RESULT_SCHEMA_VERSION);
 
-        // Nothing committed yet is a refusal, never a vector from thin air.
         assert!(matches!(
             bound.result_from_centers(
                 "0".repeat(64),

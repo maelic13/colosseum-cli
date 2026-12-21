@@ -1,4 +1,5 @@
-//! Runtime-neutral contract for an optional identical-binary calibration.
+//! Identical-binary calibration: an engine plays itself to check that the
+//! machine and the runner favour neither side.
 
 use colosseum_core::FixedNAchievedResolution;
 use serde::{Deserialize, Serialize};
@@ -8,15 +9,13 @@ pub const DEFAULT_CALIBRATION_GAMES: u32 = 30_000;
 pub const DEFAULT_CALIBRATION_CONFIDENCE: f64 = 0.95;
 pub const DEFAULT_CALIBRATION_TOLERANCE_NELO: f64 = 5.0;
 
-/// Fixed-sample conditions for a machine-specific symmetry observation.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationDesign {
-    /// Complete games, always even so the achieved interval has only full
-    /// colour-reversed pairs.
+    /// Always even, so every game belongs to a colour-reversed pair.
     pub games: u32,
-    /// Two-sided interval confidence, expressed as a probability.
+    /// Two-sided, as a probability.
     pub confidence: f64,
-    /// Symmetric normalized-Elo containment tolerance.
+    /// Half-width of the band around zero the interval must lie in to pass.
     pub tolerance_nelo: f64,
 }
 
@@ -59,7 +58,6 @@ impl CalibrationDesign {
     }
 }
 
-/// Content identities collected by the outer filesystem adapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CalibrationBinaries {
     pub engine_a_sha256: String,
@@ -92,7 +90,6 @@ fn is_sha256_hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// The only conclusions an optional symmetry calibration may make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CalibrationStatus {
@@ -102,7 +99,6 @@ pub enum CalibrationStatus {
     Invalid,
 }
 
-/// The normalized-Elo interval evaluated by a calibration decision.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationInterval {
     pub confidence: f64,
@@ -122,10 +118,9 @@ impl From<FixedNAchievedResolution> for CalibrationInterval {
     }
 }
 
-/// Classify a completed calibration without applying a post-hoc statistical
-/// threshold. More engine faults than the run allows invalidate the result
-/// (a time loss is an engine fault); a degenerate sample has no interval and
-/// remains inconclusive.
+/// Classify a finished calibration. More engine faults than allowed (time
+/// losses included) make it invalid; a degenerate sample has no interval and is
+/// inconclusive.
 #[must_use]
 pub fn classify_calibration(
     design: CalibrationDesign,
@@ -247,7 +242,6 @@ mod tests {
             classify_calibration(design, None, 1, 0),
             CalibrationStatus::Invalid
         );
-        // Faults within the allowance leave the evidence to decide.
         assert_eq!(
             classify_calibration(design, Some(interval(-4.0, 4.0)), 5, 5),
             CalibrationStatus::Pass
@@ -268,7 +262,6 @@ mod tests {
             upper_nelo,
         };
         for (observed, expected) in [
-            // The tolerance is inclusive on both sides.
             (
                 classify_calibration(design, Some(interval(-5.0, 5.0)), 0, 0),
                 CalibrationStatus::Pass,

@@ -1,9 +1,5 @@
-//! Colosseum core: pure domain types and logic. No I/O, no UI, no async.
-//!
-//! This crate defines the stable "seams" the CLI builds on: option, time,
-//! tournament-format and adjudication types, the rating math
-//! ([`rating::ml_ratings`] and friends), the statistics, SPSA and RNG
-//! contracts, and the game/result types.
+//! Colosseum core: ratings, match statistics, SPSA, schedules, time controls
+//! and random streams, as pure functions and types. No I/O and no async code.
 
 pub mod adjudication;
 pub mod export;
@@ -22,7 +18,6 @@ pub mod student_t;
 pub mod time;
 pub mod tournament;
 
-// Convenience re-exports.
 pub use adjudication::{
     Adjudication, AdjudicationConfig, DrawAdjudication, ResignAdjudication, adjudicate,
 };

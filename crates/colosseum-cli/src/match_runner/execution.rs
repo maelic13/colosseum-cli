@@ -1,4 +1,4 @@
-//! The execution plan: concurrency, each slot's CPUs, and the Hash memory it implies.
+//! The execution plan: concurrency, each slot's CPUs and the hash memory.
 
 use super::*;
 
@@ -14,20 +14,18 @@ pub struct HashMemoryReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MatchExecutionPlan {
     pub concurrency: usize,
-    /// How each slot's cores are divided between its two engine processes.
     pub allocation: SlotAllocation,
     pub placement_policy: CpuPlacementPolicy,
     pub slots: Vec<GameSlotCpuAllocation>,
     pub hash_memory: HashMemoryReport,
-    /// The hosted engines `auto` placement gives fewer logical CPUs than
-    /// they have threads. Said beside the plan, never inside it: a resolved
-    /// configuration holds the plan, and its hash must not change.
+    /// Engines with more threads than `auto` placement gives them logical CPUs.
+    /// Not serialized, because the configuration hash covers the plan.
     #[serde(skip)]
     pub threads_over_cpus: Vec<ThreadsOverCpus>,
 }
 
-/// One engine whose configured threads outnumber the logical CPUs of its
-/// slot. A warning, never a refusal: it can be the user's choice.
+/// An engine with more threads than its slot has logical CPUs. Only a warning,
+/// since it can be intended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ThreadsOverCpus {
     pub engine: String,
@@ -36,7 +34,7 @@ pub struct ThreadsOverCpus {
 }
 
 impl ThreadsOverCpus {
-    /// The code of the anomaly a run record keeps it under.
+    /// Its code among a run record's anomalies.
     pub const ANOMALY_CODE: &'static str = "threads-over-cpus";
 
     #[must_use]
@@ -53,9 +51,9 @@ impl ThreadsOverCpus {
 }
 
 impl MatchExecutionPlan {
-    /// Note which of the engines these slots host have more threads than
-    /// logical CPUs. Only `auto` placement is judged: `off` confines nothing,
-    /// and an explicit CPU list is the user's own statement.
+    /// Set `threads_over_cpus` for the engines these slots host. Only `auto` is
+    /// judged: `off` confines nothing, and an explicit CPU list is the user's
+    /// choice.
     #[must_use]
     pub fn hosting(mut self, engines: &[&EngineLaunchSpec]) -> Self {
         self.threads_over_cpus.clear();
@@ -91,9 +89,8 @@ impl MatchExecutionPlan {
         self
     }
 
-    /// The free-slot pool of one run of this plan. A plan whose slots do not
-    /// match its concurrency is refused: sharing a slot is the defect the
-    /// pool exists to prevent.
+    /// A fresh pool of the plan's slots. Refused when slots and concurrency
+    /// differ, since two games would then share a slot.
     pub fn slot_pool(&self) -> Result<SlotPool, MatchError> {
         if self.slots.len() != self.concurrency {
             return Err(MatchError::SlotCountMismatch {
@@ -105,8 +102,7 @@ impl MatchExecutionPlan {
     }
 }
 
-/// The host's CPUs as the operating system reports them: what a placement
-/// policy other than `off` divides between game slots.
+/// The host's CPUs as the operating system reports them.
 #[derive(Debug, Clone)]
 pub struct HostCpus {
     pub topology: CpuTopology,
@@ -115,8 +111,6 @@ pub struct HostCpus {
 }
 
 impl HostCpus {
-    /// Read the host's topology, the CPUs this process may use and what the
-    /// operating system says about each core.
     pub fn detect() -> Result<Self, MatchError> {
         let topology =
             detect_cpu_topology().map_err(|error| MatchError::Placement(error.to_string()))?;
@@ -151,9 +145,9 @@ pub fn plan_execution(
     )
 }
 
-/// [`plan_execution`] against the CPUs `host` reports. The host is read only
-/// when the placement policy needs it, so `off` and direct CPU requests plan
-/// the same on every machine.
+/// [`plan_execution`] on the CPUs `host` returns. `host` is called only when
+/// the policy needs it, so `off` and explicit CPU lists plan the same on every
+/// machine.
 pub fn plan_execution_on(
     host: impl FnOnce() -> Result<HostCpus, MatchError>,
     engine_a: &EngineLaunchSpec,
@@ -258,9 +252,8 @@ pub(super) fn direct_engine_placement(allocation: CpuAllocation) -> EngineCpuPla
     }
 }
 
-/// The placement policy for slots that host these engines: `auto` keeps one
-/// logical CPU per physical core when any of them runs more than one thread,
-/// and every policy is otherwise returned as it was given.
+/// `auto` keeps one SMT sibling per core when any of these engines runs several
+/// threads. Every other policy is returned unchanged.
 pub fn placement_for_engines<'a>(
     policy: CpuPlacementPolicy,
     engines: impl IntoIterator<Item = &'a EngineLaunchSpec>,
@@ -272,15 +265,13 @@ pub fn placement_for_engines<'a>(
     }
 }
 
-/// Whether an engine is configured to search with more than one thread. An
-/// engine whose thread option is left unset counts as one thread.
+/// An engine with its thread option unset counts as one thread.
 pub(crate) fn runs_several_threads(engine: &EngineLaunchSpec) -> bool {
     configured_threads(engine).is_some_and(|threads| threads > 1)
 }
 
-/// The threads an engine is configured to search with: its thread-count
-/// option, recognised by name. `None` when that is left unset, since the
-/// engine then runs at its own default, which the harness cannot know.
+/// The engine's thread option, recognised by name. `None` when unset: the
+/// engine then uses its own default, which is unknown here.
 fn configured_threads(engine: &EngineLaunchSpec) -> Option<u64> {
     engine
         .options

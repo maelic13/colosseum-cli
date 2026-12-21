@@ -31,8 +31,8 @@ pub(crate) fn run_spsa_plan(command: SpsaPlanCommand, machine: bool) -> ExitCode
         }
     };
     let settings = match SpsaRunSettings::new(iterations, command.games_per_iteration) {
-        // With no overlap named, the plan is the default's for this
-        // mini-match and slot count, as a tune's would be.
+        // The same default as a tune of these games per iteration and
+        // concurrency.
         Ok(settings) => settings.with_overlap(command.overlap.unwrap_or_else(|| {
             spsa_default_overlap(settings.games_per_iteration, command.concurrency)
         })),
@@ -146,8 +146,8 @@ pub(crate) fn print_spsa_plan(report: &SpsaPlanReport) {
     println!("interpretation: {}", report.interpretation);
 }
 
-/// What an overlap keeps in flight, and its games ahead of the oldest
-/// iteration against twice the slots.
+/// How many games an overlap holds ahead of the oldest iteration. Twice the
+/// slots can keep them all full.
 pub(super) fn overlap_shape_line(shape: &SpsaOverlapShape) -> String {
     let reach = if shape.reaches_twice_the_slots {
         format!(
@@ -166,8 +166,8 @@ pub(super) fn overlap_shape_line(shape: &SpsaOverlapShape) -> String {
     )
 }
 
-/// The plan's wall-time estimate, in hours: from the wave model for a
-/// synchronous tune, at full slots for an overlap that fills them.
+/// The wall-time estimate: from the wave model for a synchronous tune, at full
+/// slots for an overlap that fills them.
 pub(super) fn wall_time_line(report: &SpsaPlanReport) -> String {
     if let Some(shape) = &report.overlap_shape {
         return match &shape.wall_time {

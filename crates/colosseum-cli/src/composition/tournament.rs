@@ -524,9 +524,8 @@ pub(crate) async fn run_tournament_command(
     });
     match outcome {
         Ok(mut report) => {
-            // Every game is on disk before the summary is read back from the
-            // files `stats` replays; the standings' speeds come from the same
-            // read.
+            // Every game is on disk before the results are read back; the
+            // standings' speeds come from that read.
             let results = match record_run_results(&writer, &mut recorder, None).await {
                 Ok(results) => results,
                 Err(ResultsFailure::Output(error)) => {
@@ -544,9 +543,9 @@ pub(crate) async fn run_tournament_command(
                 eprintln!("tournament output failed: {error}");
                 return ExitCode::from(3);
             }
-            // A tournament's pairs are against different opponents, so its
-            // colour pairs are counted but no pooled pentanomial is kept: each
-            // pair's own is in the results.
+            // Pairs are against different opponents, so they are counted but
+            // not pooled into one pentanomial. Each pair's own is in the
+            // results.
             let (completed_pairs, unpaired_games) = results.tournament.as_ref().map_or(
                 (0, report.results.games_scored as u64),
                 |tournament| {
@@ -616,11 +615,9 @@ pub(crate) async fn run_tournament_command(
     }
 }
 
-/// Parse repeated `--fixed INDEX:RATING` values against the `--engine` order.
-///
-/// The index is one-based to match `--engine` and every other indexed option.
-/// A malformed, duplicated or out-of-range entry is refused here rather than
-/// silently dropped: a pinned rating is part of what the result means.
+/// Parses `--fixed INDEX:RATING`, with a one-based `--engine` index. A
+/// malformed, duplicate or out-of-range entry is an error, because a pinned
+/// rating shapes the result.
 pub(crate) fn parse_fixed_ratings(
     values: &[String],
     participants: usize,
@@ -742,10 +739,8 @@ fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTourname
         None => None,
     };
     let fixed_ratings = parse_fixed_ratings(&command.fixed_ratings, plan.participants.len())?;
-    // --anchor pins a participant at its own --rating and --fixed pins one at
-    // a rating you supply. Naming the same participant through both says two
-    // different things about one rating, and resolving that silently would
-    // decide for the user which one the result means.
+    // Together `--anchor` and `--fixed` would pin one participant at two
+    // ratings, so naming it in both is refused.
     if let Some(anchor) = anchor
         && let Some(conflict) = fixed_ratings
             .iter()
@@ -782,8 +777,8 @@ fn prepare_tournament(command: &TournamentRunCommand) -> Result<PreparedTourname
         &hosted,
     )?;
     let (master_seed, master_seed_generated) = shared.master_seed()?;
-    // A tournament plays every game of one encounter from the same opening, so
-    // the schedule consumes one book entry per encounter rather than per pair.
+    // The games of one encounter share an opening, so the schedule takes one
+    // book entry per encounter.
     let encounters = plan
         .schedule
         .iter()
@@ -860,8 +855,8 @@ pub(crate) fn tournament_configuration_error(error: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The standings CSV with each engine's search speed, total nodes over total
-/// search time from the run's PGN, in `AvgNps`.
+/// The standings CSV with `AvgNps`: total nodes over total search time from the
+/// run's PGN.
 pub(crate) fn standings_csv_with_speeds(
     standings: &[colosseum_application::TournamentStanding],
     telemetry: &crate::pgn_telemetry::SearchTelemetryReport,
@@ -900,8 +895,7 @@ pub(crate) fn print_tournament(report: &tournament_driver::TournamentReport) {
         report.results.games_attempted
     );
     for row in &report.results.standings {
-        // A pinned rating is an input, not a measurement: it has no error to
-        // report, so it is marked rather than called unavailable.
+        // A pinned rating is an input, so it has no error to report.
         let error = if row.fixed {
             "[fixed]".to_owned()
         } else {
@@ -919,27 +913,21 @@ pub(crate) fn print_tournament(report: &tournament_driver::TournamentReport) {
     );
 }
 
-/// Whether a game ended on a fault the engine is answerable for, a time loss
-/// included.
+/// True for a time loss too.
 fn is_engine_fault(game: &tournament_driver::TournamentGame) -> bool {
     matches!(game.fault, Some(colosseum_engine::GameFault::Engine { .. }))
 }
 
-/// The inputs the tournament's own rating step needs, kept so a progress
-/// block can call exactly that step rather than estimate anything itself.
+/// What the rating step needs, kept so a progress block rates the games with
+/// the same step as the result.
 pub(crate) struct TournamentRatingInputs {
     pub(crate) plan: TournamentPlan,
     pub(crate) anchor: Option<ParticipantId>,
     pub(crate) fixed_ratings: Vec<TournamentFixedRating>,
 }
 
-/// What a tournament tells the operator: how far the schedule has run, who is
-/// ahead and by how much, and when it will be over.
-///
-/// The standings are produced by the same joint recompute the final result
-/// uses, on the games committed so far, so the header never disagrees with the
-/// result that follows it. `evidence` and `engine_faults` are what
-/// [`DurableTournamentOutput`] has committed so far.
+/// The tournament's progress block: standings, faults and time left. Ratings
+/// come from the same joint maximum-likelihood recompute as the final result.
 pub(crate) fn tournament_progress_block(
     evidence: &[TournamentCompletedGame],
     engine_faults: u64,
@@ -964,9 +952,8 @@ pub(crate) fn tournament_progress_block(
     ) {
         Ok(results) => {
             block.field("scored", format!("{} games", results.games_scored));
-            // The header of the standings table: the label names the block
-            // once and the rows line up under it. Every participant is
-            // listed, so `status` shows the whole field.
+            // The first row carries the label and the rest line up under it.
+            // Every participant is listed, so `status` shows the whole field.
             for (index, standing) in results.standings.iter().enumerate() {
                 block.field(
                     if index == 0 { "standings" } else { "" },
@@ -1012,10 +999,8 @@ pub(crate) fn tournament_progress_block(
     block
 }
 
-/// What a tournament writes while it runs: each game as one journal line and
-/// one appended PGN game, and a checkpoint of how many games are in. The
-/// output keeps only each game's scoring evidence, which is what the live
-/// standings header is recomputed from.
+/// The observer of a tournament: commits each game and keeps only its scoring
+/// evidence, from which the live standings are recomputed.
 pub(crate) struct DurableTournamentOutput {
     output: DurableOutput<TournamentAggregate>,
 }
@@ -1041,7 +1026,7 @@ impl RunAggregate for TournamentAggregate {
 }
 
 impl DurableTournamentOutput {
-    /// Start from the games a resume found in the journal.
+    /// `games` are the ones a resume found in the journal.
     pub(crate) fn new(writer: RunWriter, games: &[tournament_driver::TournamentGame]) -> Self {
         let aggregate = TournamentAggregate {
             evidence: games
@@ -1058,22 +1043,19 @@ impl DurableTournamentOutput {
         }
     }
 
-    /// Games committed, cheaply, for deciding whether a block is due.
+    /// Committed games, without cloning the evidence.
     pub(crate) fn units(&self) -> u64 {
         self.output.read(0, |state| state.evidence.len() as u64)
     }
 
-    /// Engine faults committed so far, for the progress block.
     pub(crate) fn engine_faults(&self) -> u64 {
         self.output.read(0, |state| state.engine_faults)
     }
 
-    /// Every committed game's scoring evidence, for the standings header.
     pub(crate) fn evidence(&self) -> Vec<TournamentCompletedGame> {
         self.output.read(Vec::new(), |state| state.evidence.clone())
     }
 
-    /// The final checkpoint and the artifacts, through the writer.
     pub(crate) fn finish(
         &self,
         report: &tournament_driver::TournamentReport,
@@ -1112,11 +1094,10 @@ impl tournament_driver::TournamentObserver for DurableTournamentOutput {
         {
             return Err(format!("duplicate tournament game {}", game.number));
         }
-        // The journal files an unscorable game under the class it was played
-        // in, marked `scorable: false`; the PGN tags it `unscorable`.
+        // The journal keeps an unscorable game's class and marks it
+        // `scorable: false`; only the PGN tags it `unscorable`.
         let record = game.journal_record(OFFICIAL_SAMPLE);
-        // A scorable game needs no class: an untagged game is part of the
-        // sample, so the export of a run without faults is unchanged.
+        // A replay counts an untagged game, so a scorable one needs no tag.
         let moves = if game.scorable {
             game.pgn.clone()
         } else {
@@ -1209,8 +1190,8 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("  scored          6 games\n"), "{text}");
-        // One labelled header, then a ranked row per participant under it,
-        // each with the error bar the rating step produced.
+        // One labelled row, then a row per participant under it, each with an
+        // error bar.
         let rows = block
             .fields
             .iter()

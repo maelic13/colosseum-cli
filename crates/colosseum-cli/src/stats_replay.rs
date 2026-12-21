@@ -61,8 +61,8 @@ mod tests {
         assert_eq!(report.pairing, "unpaired");
     }
 
-    /// One rendered game with the identity tags a Colosseum export carries,
-    /// and its sample class when the run wrote one.
+    /// One rendered game with the identity tags of a run's own PGN, and its
+    /// sample class if given.
     fn game(
         number: u32,
         pair: u32,
@@ -106,9 +106,8 @@ mod tests {
         replay(&path, None)
     }
 
-    /// The colour split counts the official sample only, from each engine's
-    /// own side of the board: a post-terminal pair and a game nobody could
-    /// score are recorded, but not counted.
+    /// The colour split counts the official sample only: a post-terminal pair
+    /// and an unscorable game are recorded but left out.
     #[test]
     fn run_results_split_the_official_games_by_colour_and_leave_the_rest_out() {
         use colosseum_core::GameResult::{BlackWin, Draw, WhiteWin};
@@ -166,14 +165,13 @@ mod tests {
                 },
             ]
         );
-        // By pair from A's side: a win and a loss (1), a draw and a win
-        // (1.5); the third pair has a post-terminal and an unscorable game,
-        // neither of which counts.
+        // By pair from A's side: 1 point, then 1.5. The third pair has a
+        // post-terminal and an unscorable game, so it does not count.
         let paired = results.paired.as_ref().unwrap();
         assert_eq!(paired.pentanomial, [0, 0, 1, 1, 0]);
         assert_eq!((paired.complete_pairs, paired.unpaired_games), (2, 0));
         assert!(paired.elo.is_some() && paired.normalized_elo.is_some());
-        // No PGN, so no telemetry; the colours stand without it.
+        // Without a PGN there is no telemetry, but still a colour split.
         assert_eq!(results.telemetry.status, "unavailable");
         // The same four counted games, by how they ended.
         let terminations = results.terminations.unwrap();
@@ -185,8 +183,8 @@ mod tests {
         assert_eq!(terminations.by_engine[0].losses.get("Checkmate"), Some(&1));
     }
 
-    /// A PGN of two engines splits by colour under their own names; one of
-    /// three engines cannot say whose colours a single split would be.
+    /// A PGN of two engines splits by colour under their names. With three
+    /// engines there is no one opponent to split against.
     #[test]
     fn a_pgn_of_two_engines_splits_by_colour_and_one_of_three_does_not() {
         let report = replay_pgn(&format!(
@@ -219,8 +217,8 @@ mod tests {
         .unwrap();
         assert!(report.by_colour.is_none(), "{:?}", report.by_colour);
 
-        // Two engines, but the second encounter is Beta's: whose colours a
-        // split would count changes from pair to pair.
+        // Alpha comes first in one pair and Beta in the other, so the split has
+        // no single perspective.
         let report = replay_pgn(&format!(
             "{}{}{}{}",
             game(1, 1, 1, "Alpha 1.0.0", "1-0", None),
@@ -232,8 +230,7 @@ mod tests {
         assert!(report.by_colour.is_none(), "{:?}", report.by_colour);
     }
 
-    /// A PGN alone reproduces the pentanomial vector, because it says which
-    /// pair each game belongs to and which colour assignment it is.
+    /// The pair and colour tags let a PGN alone give the pentanomial.
     #[test]
     fn the_frozen_annotated_fixture_replays_as_one_complete_pair() {
         let report =
@@ -246,11 +243,8 @@ mod tests {
         assert_eq!(report.pentanomial, Some([0, 0, 1, 0, 0]));
     }
 
-    /// Two encounters of one game each, on the same opening.
-    ///
-    /// Numbering them one and two is enough for game-number arithmetic to
-    /// call them a colour-reversed pair, but they are two different contests
-    /// and their scores must never be added into one pentanomial unit.
+    /// Two encounters of one game each, on the same opening. By game number
+    /// they look like a colour-reversed pair, but they are separate contests.
     #[test]
     fn one_game_per_pair_is_never_joined_across_encounters() {
         let report = replay_pgn(&format!(
@@ -264,13 +258,13 @@ mod tests {
         assert_eq!(report.pentanomial, None);
     }
 
-    /// Four games of one encounter are two pentanomial units, and the colour
-    /// inversion belongs to every even assignment, not only to assignment two.
+    /// Four games of one encounter are two pentanomial units, and every even
+    /// assignment has the colours reversed.
     #[test]
     fn four_games_per_pair_are_two_units_and_invert_every_even_assignment() {
         let report = replay_pgn(&format!(
             "{}{}{}{}",
-            // The first unit is shared: Alpha wins as White, Beta wins as White.
+            // The first unit is shared: each engine wins as White.
             game(1, 1, 1, "Alpha 1.0.0", "1-0", None),
             game(2, 1, 2, "Beta 1.0.0", "1-0", None),
             // The second unit is Alpha's twice: as White, then as Black.
@@ -283,9 +277,8 @@ mod tests {
         assert_eq!(report.pentanomial, Some([0, 0, 1, 0, 1]));
     }
 
-    /// A run's own PGN keeps the pairs an SPRT finished after its boundary.
-    /// Those are evidence, not sample: the replay leaves them out of the
-    /// official vector and says so rather than dropping them silently.
+    /// The pairs an SPRT finished after its boundary are left out of the
+    /// official vector, and the replay says so.
     #[test]
     fn post_terminal_pairs_in_a_pgn_are_excluded_from_the_sample_and_named() {
         let official = Some(OFFICIAL_SAMPLE);
@@ -319,9 +312,8 @@ mod tests {
         );
     }
 
-    /// Nothing in the games of an invalidated SPSA iteration belongs to an
-    /// official sample, and the replay says so instead of reporting them as
-    /// statistics.
+    /// The games of an invalidated SPSA iteration are in no official sample, so
+    /// a PGN of only those is refused.
     #[test]
     fn a_pgn_of_only_invalid_games_is_refused_as_holding_no_official_sample() {
         let invalid = Some(INVALID_SAMPLE);

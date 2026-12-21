@@ -233,8 +233,7 @@ pub(crate) async fn run_match(
                 eprintln!("match output failed: {error}");
                 return ExitCode::from(3);
             }
-            // The pairs are the ones every paired figure is computed over: a
-            // pair counts when both of its games were scored.
+            // A pair counts when both of its games were scored.
             let paired = PairedProgress::from_games(&report.games);
             let sample = OfficialSample {
                 committed_units: u64::from(report.games_attempted),
@@ -308,11 +307,8 @@ pub(crate) async fn run_match(
     }
 }
 
-/// What a fixed match tells the operator: how the score stands, what it is
-/// worth in Elo, and how fast the games are arriving.
-///
-/// Unpaired games are the unit here, so the estimate is the ordinary W/D/L one
-/// rather than the paired estimator an SPRT reports.
+/// The match's progress block: score, paired estimates, faults and speed. The
+/// score covers every scored game, the estimates only complete pairs.
 pub(crate) fn match_progress_block(
     observer: &DurableMatchOutput,
     schedule: &ProgressSchedule,
@@ -342,10 +338,8 @@ pub(crate) fn match_progress_block(
     } else {
         block.field("score", "no scored games yet");
     }
-    // A fixed match plays colour-reversed pairs on one opening, exactly as a
-    // sequential test does, so it has the same paired estimates and reports
-    // them the same way. Its headline counts every game played, and the
-    // estimates cover only those whose pair is complete, so it says how many.
+    // The headline counts every game played; the estimates cover only this
+    // many.
     block.field("paired games", sample.paired_games().to_string());
     sample.add_fields(&mut block, policy);
     if let Some(rate) =
@@ -367,25 +361,20 @@ pub(crate) fn match_progress_block(
     block
 }
 
-/// What a fixed match or a calibration writes while it runs.
-///
-/// Each game is one journal line and one appended PGN game, handed to the
-/// writer and forgotten; the output keeps only the running sample. A
-/// checkpoint holds that sample and the journal position it covers, so its
-/// size is the same at the first game and the thirty-thousandth.
+/// The observer of a fixed match or a calibration. It keeps only the running
+/// sample, so its memory and its checkpoint do not grow with the run.
 pub(crate) struct DurableMatchOutput {
     output: DurableOutput<MatchAggregate>,
     kind: MatchOutputKind,
 }
 
-/// Which command a [`DurableMatchOutput`] writes for.
+/// What [`DurableMatchOutput`] counts as progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MatchOutputKind {
-    /// A fixed match: progress counts every game played.
+    /// Every game played.
     Match,
-    /// A calibration: progress counts the games in complete pairs, the
-    /// sample its interval is computed over, and a checkpoint is due by
-    /// complete pairs.
+    /// Games in complete pairs, the sample its interval is computed over. A
+    /// checkpoint is due by complete pairs.
     Calibration,
 }
 
@@ -412,7 +401,7 @@ impl RunAggregate for MatchAggregate {
 }
 
 impl DurableMatchOutput {
-    /// Start from the games a resume found in the journal.
+    /// `games` are the ones a resume found in the journal.
     pub(crate) fn new(
         writer: RunWriter,
         kind: MatchOutputKind,
@@ -433,7 +422,7 @@ impl DurableMatchOutput {
         }
     }
 
-    /// Games committed, cheaply, for deciding whether a block is due.
+    /// Committed progress units, without cloning the sample.
     pub(crate) fn units(&self) -> u64 {
         self.output.read(0, |state| match self.kind {
             MatchOutputKind::Calibration => state.sample.paired_games(),
@@ -441,7 +430,7 @@ impl DurableMatchOutput {
         })
     }
 
-    /// The running sample and the games attempted, for a progress block.
+    /// The running sample and the games attempted.
     pub(crate) fn sample(&self) -> (PairedProgress, u64) {
         self.output.read((PairedProgress::default(), 0), |state| {
             (state.sample.clone(), state.attempted)
@@ -470,11 +459,10 @@ impl DurableMatchOutput {
 
 impl match_runner::MatchObserver for DurableMatchOutput {
     fn game_completed(&self, game: &match_runner::MatchGame) -> Result<(), String> {
-        // The journal files an unscorable game under the class it was played
-        // in, marked `scorable: false`; the PGN tags it `unscorable`.
+        // The journal keeps an unscorable game's class and marks it
+        // `scorable: false`; only the PGN tags it `unscorable`.
         let record = game.journal_record(OFFICIAL_SAMPLE, None);
-        // A scorable game needs no class: an untagged game is part of the
-        // sample, so a match export stays exactly what it was.
+        // A replay counts an untagged game, so a scorable one needs no tag.
         let moves = if game.scorable {
             game.pgn.clone()
         } else {
@@ -540,12 +528,8 @@ pub(crate) fn print_fixed_match(report: &match_runner::FixedMatchReport) {
     println!("abnormal games: {}", abnormal_games(&report.games));
 }
 
-/// How many games ended badly and in which way.
-///
-/// The per-game list this replaces printed one line for every game a run
-/// played, which buries the report it belongs to and says nothing a reader
-/// cannot get better elsewhere: `games.pgn` has every result, `run.log` has
-/// every event, and `failed-games/` has the UCI traffic of each abnormal one.
+/// How many games ended in each kind of fault. Details per game are in
+/// `games.pgn`, `run.log` and `failed-games/`.
 pub(crate) fn abnormal_games(games: &[match_runner::MatchGame]) -> String {
     let mut counts = BTreeMap::<&'static str, u32>::new();
     for game in games.iter().filter(|game| game.fault.is_some()) {
@@ -691,7 +675,6 @@ mod tests {
         })
     }
 
-    /// A final report counts the games that ended badly; it never lists them.
     #[test]
     fn a_match_report_summarises_abnormal_games_instead_of_listing_them() {
         assert_eq!(abnormal_games(&[]), "none");
@@ -728,7 +711,7 @@ mod tests {
                 }),
             ),
         ];
-        // One count per kind, in a stable order, and no per-game lines.
+        // One count per kind, in alphabetical order.
         assert_eq!(
             abnormal_games(&games),
             "aborted 1, engine crash 1, illegal move 2, time forfeit 1"

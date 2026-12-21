@@ -1,10 +1,6 @@
-//! Fixed-length direct-engine match orchestration for the CLI, and the game
-//! machinery every driver shares: the slot pool, the engines each slot keeps,
-//! one game or one colour-reversed pair played on a slot, the execution plan,
+//! Fixed-length matches, and what every driver shares: the slot pool, kept
+//! engines, one game or colour-reversed pair on a slot, the execution plan,
 //! openings and the fault policy.
-//!
-//! `run_fixed_match` plays a finite number of games without sequential
-//! statistics or stopping logic; persistence is its observer's.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -54,9 +50,7 @@ pub(crate) use time_control::*;
 mod tests {
     use super::*;
 
-    /// The invariant: no two live units hold the same slot, and a unit waits
-    /// only when every slot is held. Units here finish in an arbitrary order,
-    /// as games of different lengths do.
+    /// Units finish in arbitrary order here, as games of different lengths do.
     #[test]
     fn a_slot_is_held_by_one_unit_at_a_time_and_none_waits_while_one_is_free() {
         let mut pool = SlotPool::new(4);
@@ -72,16 +66,15 @@ mod tests {
                 live.push((next_unit, slot));
                 next_unit += 1;
             }
-            // Nothing waits while a slot is free: the pool is exhausted
-            // exactly when every slot is held.
+            // The pool is empty exactly when every slot is held.
             assert_eq!(live.len(), 4);
             assert_eq!(pool.held(), 4);
             let (_, slot) = live.remove(finishing % live.len());
             pool.give_back(slot);
             assert_eq!(pool.held(), 3);
         }
-        // The freed slot is the one handed out next, whatever the unit's
-        // number: arithmetic on the number would pick another.
+        // The freed slot is the next one handed out; choosing by unit number
+        // would pick another.
         let (_, slot) = live.remove(0);
         pool.give_back(slot);
         assert_eq!(pool.take(), Some(slot));
@@ -99,18 +92,15 @@ mod tests {
         assert_eq!(policy.engine_limit(799), 3);
         assert_eq!(policy.engine_limit(1_000), 5);
         assert_eq!(policy.engine_limit(20_000), 100);
-        // Time losses are engine faults and follow the same limit.
         assert_eq!(policy.time_limit(20_000), 100);
         assert!(!policy.exceeded(faults(3, 3), 4));
         assert!(policy.exceeded(faults(4, 4), 4));
         assert!(!policy.exceeded(faults(5, 5), 1_000));
         assert!(policy.exceeded(faults(6, 0), 1_100));
 
-        // An explicit zero is strict, whatever the games played.
         let strict = FaultPolicy::sequential(Some(0), None);
         assert!(strict.rate.is_none());
         assert!(strict.exceeded(faults(1, 1), 20_000));
-        // A strict time-loss limit leaves other engine faults to the rate.
         let time_strict = FaultPolicy::sequential(None, Some(0));
         assert_eq!(time_strict.engine_limit(20_000), 100);
         assert_eq!(time_strict.time_limit(20_000), 0);
@@ -252,8 +242,8 @@ mod tests {
         .unwrap()
     }
 
-    /// A host of `cores` physical cores without SMT, every CPU allowed and
-    /// nothing known about any core's class, node or cache.
+    /// `cores` physical cores without SMT, all allowed, with unknown class,
+    /// node and cache.
     fn host(cores: u32) -> HostCpus {
         let topology = CpuTopology {
             source: colosseum_engine::TopologySource::LinuxThreadSiblingsList,
@@ -295,8 +285,6 @@ mod tests {
         )
     }
 
-    /// The pool arithmetic each mode uses, named in the refusal when the
-    /// pool does not fit.
     #[test]
     fn a_pool_too_small_refuses_and_names_the_arithmetic_it_applied() {
         let shared = plan_on(2, 3, SlotAllocation::Shared { cores_per_game: 1 })
@@ -342,7 +330,6 @@ mod tests {
             plan.slots[1].engine_a.allocation
         );
 
-        // The disjoint mode gives each engine a core of its own.
         let plan = plan_on(
             2,
             1,
@@ -357,7 +344,7 @@ mod tests {
         );
     }
 
-    /// A host of `cores` SMT cores; core `i` owns CPUs `i` and `i + cores`.
+    /// `cores` SMT cores; core `i` owns CPUs `i` and `i + cores`.
     fn smt_host(cores: u32) -> HostCpus {
         let topology = CpuTopology {
             source: colosseum_engine::TopologySource::LinuxThreadSiblingsList,
@@ -390,8 +377,6 @@ mod tests {
         engine
     }
 
-    /// The slots of a game whose engine runs four threads hold one logical
-    /// CPU per physical core, and the plan names the policy it applied.
     #[test]
     fn auto_placement_drops_siblings_when_either_engine_runs_several_threads() {
         let plan_for = |a: &EngineLaunchSpec, b: &EngineLaunchSpec| {
@@ -438,8 +423,8 @@ mod tests {
             threaded.placement_policy
         );
 
-        // One-thread engines, and engines that leave the option unset, keep
-        // whole cores with both siblings, and the policy writes nothing new.
+        // One-thread engines, and engines with the option unset, keep both
+        // siblings and the default policy.
         for (a, b) in [
             (&one, &one),
             (
@@ -480,7 +465,7 @@ mod tests {
         );
     }
 
-    /// The plan of slots on a 32-core SMT host, hosting `engines`.
+    /// Slots on a 32-core SMT host, hosting `engines`.
     fn hosting(
         allocation: SlotAllocation,
         policy: CpuPlacementPolicy,
@@ -520,7 +505,8 @@ mod tests {
                 logical_cpus: 1,
             }]
         );
-        // The configuration's hash is over the plan, so the plan says nothing.
+        // The configuration hash covers the plan, so the plan must not hold the
+        // warning.
         assert!(
             serde_json::to_value(&plan)
                 .unwrap()
@@ -528,7 +514,7 @@ mod tests {
                 .is_none()
         );
 
-        // A tournament's slots host every participant, not only the first two.
+        // A tournament's slots host every participant.
         let plan = hosting(shared(2), auto(), &[&one, &two, &four]);
         assert_eq!(
             plan.threads_over_cpus,
@@ -539,8 +525,8 @@ mod tests {
             }]
         );
 
-        // Disjoint slots are judged by each engine's own cores, and a tune's
-        // one engine on both sides is named once.
+        // Disjoint slots are judged by each engine's own cores. The one engine
+        // of a tune is on both sides and named once.
         let own = |cores_per_engine| SlotAllocation::PerEngine { cores_per_engine };
         let plan = hosting(own(2), auto(), &[&four, &four]);
         assert_eq!(plan.threads_over_cpus.len(), 1);
@@ -631,10 +617,8 @@ mod tests {
         );
     }
 
-    /// Launch settings are cloned once per launched game or pair. A book
-    /// carried in them by value was copied with every launch, which spread
-    /// one wave's launches over seconds with a large book; the clone must
-    /// share the one parsed book.
+    /// The settings are cloned for every launch, so a copied book would make
+    /// each launch as slow as the book is large.
     #[test]
     fn cloned_launch_settings_share_the_opening_book() {
         let root = tempfile::tempdir().unwrap();
@@ -714,8 +698,8 @@ mod tests {
             MatchStatus::Completed
         );
 
-        // A fault outranks the stop: an infrastructure failure first, then
-        // an exceeded allowance.
+        // An infrastructure failure outranks an exceeded allowance, and both
+        // outrank the stop.
         let failed = [
             played(1, None),
             played(

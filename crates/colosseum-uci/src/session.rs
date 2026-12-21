@@ -1,4 +1,4 @@
-//! Application-port adapter for the concrete Tokio UCI process driver.
+//! Adapter from [`EngineProcess`] to the application's engine-session port.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,8 +22,8 @@ pub struct AffinityUciSessionFactory {
     observer: Option<SpawnObserver>,
 }
 
-/// Told of every engine process the factory spawns, before it is configured:
-/// how a host-load sampler learns which processes are the run's.
+/// Called with every engine process before it is configured, so a host-load
+/// sampler knows which processes belong to the run.
 pub type SpawnObserver = Arc<dyn Fn(&EngineProcess, &CpuAllocation) + Send + Sync>;
 
 impl std::fmt::Debug for AffinityUciSessionFactory {
@@ -44,7 +44,6 @@ impl AffinityUciSessionFactory {
         }
     }
 
-    /// Tell `observer` of every process this factory spawns.
     #[must_use]
     pub fn with_spawn_observer(mut self, observer: SpawnObserver) -> Self {
         self.observer = Some(observer);

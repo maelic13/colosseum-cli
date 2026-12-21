@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Incident reports: when a game ends abnormally (crash, illegal move, time
-//! forfeit), the runner writes a plain-text forensic file — engines, position,
-//! move list, the offending detail, and both engines' recent UCI traffic plus
-//! stderr output — so the *cause* can actually be established instead of
-//! guessed.
-//!
-//! The directory is set once at startup by the command that plays games, to
-//! its run directory's `logs/incidents`.
-//! When unset (unit tests, headless use), writing is a silent no-op.
+//! Incident reports: one text file per crash, illegal move or time forfeit,
+//! with the position, the moves, both engines' recent UCI traffic and stderr.
+//! Without a directory, set once at startup, nothing is written.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -16,18 +10,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-/// Set the directory incident files are written into (once, at startup).
+/// Only the first call takes effect.
 pub fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
 
-/// Write one incident report; returns the file name (not the full path) for
-/// inclusion in user-facing error messages. `None` when no directory is set
-/// or the write fails (never disrupts the game flow).
+/// Returns the file name without its directory. A failed write is logged and
+/// gives `None`, so that it cannot disturb the game.
 pub fn write(stub: &str, contents: &str) -> Option<String> {
     let dir = DIR.get()?;
     std::fs::create_dir_all(dir).ok()?;
-    // Unique, sortable, filesystem-safe name.
+    // The UTC time sorts the names; the counter keeps them unique.
     let now = time::OffsetDateTime::now_utc();
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let stub: String = stub
@@ -65,7 +58,7 @@ mod tests {
 
     #[test]
     fn write_without_dir_is_noop() {
-        // DIR may or may not be set by other tests; only assert no panic.
+        // Another test may have set the directory, so only a panic fails this.
         let _ = write("a b/c", "contents");
     }
 }

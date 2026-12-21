@@ -1,4 +1,4 @@
-//! `spsa --seed-from`: a new tune started from a finished one's centres.
+//! `spsa --seed-from`: a new tune started from a finished one's values.
 
 use crate::composition::shared::executable_sha256;
 use crate::composition::spsa::StoredSpsaWorkflow;
@@ -14,7 +14,7 @@ use colosseum_application::{
 use serde::Serialize;
 use serde_json::Value;
 
-/// The tune a new one was seeded from: where it is, and which result.
+/// The completed tune a new one was seeded from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SpsaSeedSource {
     pub(crate) run_directory: PathBuf,
@@ -22,21 +22,16 @@ pub(crate) struct SpsaSeedSource {
     pub(crate) completed_iterations: u32,
 }
 
-/// A new tune's parameter vector seeded from a completed one.
 #[derive(Debug)]
 pub(crate) struct SpsaSeed {
     pub(crate) tune: SpsaTune,
     pub(crate) source: SpsaSeedSource,
 }
 
-/// Seed a tune from a completed tune's run directory: its final values, as
-/// the engine received them, become the new initial values. The surface —
-/// names, bounds and `c_end` — is the source tune's unless `requested` gives
-/// the same parameter names, in the same order, with new ones.
-///
-/// Only a completed tune seeds another: a stopped one has not reached the
-/// values its schedule was planned to reach, and an invalid one has no values
-/// to trust.
+/// Seeds a tune with a completed tune's final rounded values. Names, bounds and
+/// `c_end` are the source tune's unless `requested` gives new ones for the same
+/// names in the same order. Any other tune is refused: only a completed one has
+/// reached the values its schedule planned.
 pub(crate) fn seed_spsa_tune(
     source: &Path,
     requested: Option<SpsaTune>,

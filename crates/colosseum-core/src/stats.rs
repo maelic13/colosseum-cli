@@ -1,28 +1,18 @@
-//! Match statistics for two-engine comparisons: Elo with confidence interval,
-//! likelihood-of-superiority (LOS), and a sequential probability ratio test
-//! (SPRT). The calculations are pure functions over game or paired-outcome
-//! counts so they are easy to unit-test and reuse across presentation layers.
+//! Statistics of two-engine matches: Elo with a confidence interval, likelihood
+//! of superiority (LOS), the pentanomial model of colour-reversed pairs,
+//! fixed-N plans and the sequential probability ratio test (SPRT).
 
 use crate::standings::PairGameResult;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// The definition set every reported statistic is computed under.
-///
-/// It changes when a statistic a released version reported starts meaning
-/// something else, so two results taken months apart stay comparable. It is
-/// deliberately **not** [`crate::rng::RNG_VERSION`]: that identifies the random
-/// stream a schedule was drawn from, and the two answer different questions.
-/// Tying them together would force a claim that the stream changed whenever a
-/// reported figure was refined, and vice versa.
+/// Version of the reported statistics' definitions; it rises when a reported
+/// figure starts to mean something else. The random streams have a version of
+/// their own, [`crate::rng::RNG_VERSION`].
 pub const STATS_VERSION: u32 = 1;
 
-/// A rejected statistical request.
-///
-/// Public statistics entry points use this type instead of encoding invalid
-/// input or an undefined estimate as `None`, `NaN`, or infinity. Diagnostic
-/// ratios on [`PentanomialVector`] remain optional because an unavailable
-/// denominator is descriptive data, not a failed statistical calculation.
+/// A rejected statistical request. Invalid input and undefined estimates are
+/// errors, so no result is `NaN` or infinite.
 #[derive(Debug, Clone, Copy, PartialEq, Error)]
 pub enum StatisticsError {
     #[error("at least two complete colour-reversed pairs are required; got {pairs}")]
@@ -67,12 +57,8 @@ pub enum StatisticsError {
     RequiredPairsOutOfRange,
 }
 
-/// One of the five possible scores for a two-game, colour-reversed opening
-/// pair, from the tested engine's perspective.
-///
-/// The discriminant is the index in a pentanomial vector ordered as
-/// `[0, 0.5, 1, 1.5, 2]` points. The central bin combines draw/draw and a
-/// win/loss split because both score one point from the pair.
+/// Score of a colour-reversed pair, two games from one opening, for the tested
+/// engine. A win with a loss and two draws share the middle bin of one point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 pub enum PentanomialBin {
@@ -84,7 +70,6 @@ pub enum PentanomialBin {
 }
 
 impl PentanomialBin {
-    /// Map the two game results from one opening pair to its pentanomial bin.
     #[must_use]
     pub fn from_pair(first: PairGameResult, second: PairGameResult) -> Self {
         let score = first.points_twice() + second.points_twice();
@@ -98,19 +83,16 @@ impl PentanomialBin {
         }
     }
 
-    /// Index in the `[0, 0.5, 1, 1.5, 2]` pentanomial vector.
+    /// Index into a vector ordered `[0, 0.5, 1, 1.5, 2]` points.
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
     }
 }
 
-/// Counts of complete colour-reversed pairs, ordered by pair score
-/// `[0, 0.5, 1, 1.5, 2]`.
-///
-/// An incomplete colour pair is deliberately kept out of `counts`: it is
-/// recorded in `unpaired_games` for an explicitly labelled non-pentanomial
-/// fallback, and must never be supplied to pentanomial SPRT calculations.
+/// Pentanomial counts of complete colour-reversed pairs, ordered by pair score
+/// `[0, 0.5, 1, 1.5, 2]`. A game whose reverse is missing is counted apart and
+/// enters no pentanomial figure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PentanomialVector {
     counts: [u32; 5],
@@ -121,11 +103,8 @@ pub struct PentanomialVector {
 }
 
 impl PentanomialVector {
-    /// Record one complete opening pair.
-    ///
-    /// The caller establishes that both results use the same opening with
-    /// colours reversed; this value intentionally carries no scheduler or
-    /// persistence identity.
+    /// Record one pair. The caller guarantees that both games used the same
+    /// opening with the colours reversed.
     pub fn record_pair(&mut self, first: PairGameResult, second: PairGameResult) {
         let bin = PentanomialBin::from_pair(first, second);
         self.counts[bin.index()] += 1;
@@ -147,32 +126,28 @@ impl PentanomialVector {
         }
     }
 
-    /// Record one completed game whose colour-reversed companion is absent.
-    ///
-    /// This does not change the pentanomial vector or its pair count.
+    /// Record a finished game whose colour-reversed partner is missing; no bin
+    /// changes.
     pub fn record_unpaired_game(&mut self) {
         self.unpaired_games += 1;
     }
 
-    /// The five bin counts in score order `[0, 0.5, 1, 1.5, 2]`.
     #[must_use]
     pub const fn counts(&self) -> [u32; 5] {
         self.counts
     }
 
-    /// Number of complete pairs represented by this vector.
     #[must_use]
     pub const fn pairs(&self) -> u32 {
         self.counts[0] + self.counts[1] + self.counts[2] + self.counts[3] + self.counts[4]
     }
 
-    /// Completed games excluded because their colour-reversed companion is absent.
     #[must_use]
     pub const fn unpaired_games(&self) -> u32 {
         self.unpaired_games
     }
 
-    /// Fraction of individual games drawn within complete pairs.
+    /// Share of drawn games in the complete pairs.
     #[must_use]
     pub fn draw_ratio(&self) -> Option<f64> {
         let pairs = self.pairs();
@@ -183,10 +158,8 @@ impl PentanomialVector {
         }
     }
 
-    /// Ratio of pairs scoring above one point to pairs scoring below one point.
-    ///
-    /// Returns `None` when there are no losing pairs, rather than producing an
-    /// infinite or undefined value.
+    /// Pairs scoring above one point over pairs scoring below it; `None`
+    /// without a pair below.
     #[must_use]
     pub fn pairs_ratio(&self) -> Option<f64> {
         let losing_pairs = self.counts[0] + self.counts[1];
@@ -197,11 +170,8 @@ impl PentanomialVector {
         }
     }
 
-    /// Ratio of one-win/one-loss pairs to double-draw pairs.
-    ///
-    /// Both outcomes occupy the central one-point pentanomial bin, so their
-    /// split is retained separately. Returns `None` when there are no
-    /// double-draw pairs.
+    /// Win-loss pairs over double-draw pairs, the two outcomes of the middle
+    /// bin; `None` without a double draw.
     #[must_use]
     pub fn win_loss_to_double_draw_ratio(&self) -> Option<f64> {
         if self.double_draw_pairs == 0 {
@@ -211,14 +181,15 @@ impl PentanomialVector {
         }
     }
 
-    /// `(win/loss, draw/draw)` counts inside the central one-point bin.
+    /// `(win-loss, draw-draw)` pairs in the middle bin.
     #[must_use]
     pub const fn central_pair_breakdown(&self) -> (u32, u32) {
         (self.win_loss_pairs, self.double_draw_pairs)
     }
 }
 
-/// Normalized-Elo estimate and confidence interval.
+/// Normalized Elo: `(score - 0.5) / σ × 800 / ln 10`, where `σ` is the per-game
+/// standard deviation, `sqrt(2 × pair variance)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NormalizedEloEstimate {
     pub elo: f64,
@@ -227,19 +198,16 @@ pub struct NormalizedEloEstimate {
 }
 
 impl NormalizedEloEstimate {
-    /// Half-width of the interval, i.e. the "± margin".
+    /// Half-width of the interval.
     #[must_use]
     pub fn margin(&self) -> f64 {
         (self.upper - self.lower) / 2.0
     }
 }
 
-/// Estimates derived from complete colour-reversed pairs.
-///
-/// `variance` is the empirical population variance of the pair-average score
-/// values `[0, 0.25, 0.5, 0.75, 1]`. `standard_error` is therefore
-/// `sqrt(variance / pairs)`. Unpaired games are reported but excluded from
-/// every field in this structure.
+/// Statistics of the complete colour-reversed pairs. `score` and `variance` are
+/// the mean and population variance of the pair averages
+/// `[0, 0.25, 0.5, 0.75, 1]`, and `standard_error` is `sqrt(variance / pairs)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PentanomialStatistics {
     pub pairs: u32,
@@ -255,11 +223,10 @@ pub struct PentanomialStatistics {
     pub win_loss_to_double_draw_ratio: Option<f64>,
 }
 
-/// Calculate paired statistics with a two-sided confidence interval at `z`
-/// standard deviations (for example, `1.959963984540054` for 95%).
-///
-/// Returns a precise [`StatisticsError`] for degenerate samples, invalid input,
-/// or an interval that leaves the finite logistic-score domain.
+/// Pentanomial statistics with a two-sided interval of `z` standard errors
+/// (1.96 for 95%). Each pair is one observation, so the opening's bias cancels.
+/// An interval that reaches a score of 0 or 1, where the Elo is infinite, is an
+/// error.
 pub fn pentanomial_statistics(
     sample: &PentanomialVector,
     z: f64,
@@ -345,8 +312,8 @@ pub fn pentanomial_statistics(
     })
 }
 
-/// Standard normal cumulative distribution function Φ(x), via an `erf`
-/// approximation (Abramowitz & Stegun 7.1.26, ~1e-7 accuracy).
+/// Standard normal distribution function `Φ(x)` through `erf`, accurate to
+/// about 1e-7.
 pub fn normal_cdf(x: f64) -> Result<f64, StatisticsError> {
     if !x.is_finite() {
         return Err(StatisticsError::NonFiniteInput {
@@ -368,7 +335,7 @@ fn normal_cdf_finite(x: f64) -> f64 {
     0.5 * (1.0 + erf(x / std::f64::consts::SQRT_2))
 }
 
-/// Invert [`normal_cdf`] for an interior probability.
+/// Inverse of [`normal_cdf`], by bisection.
 fn normal_quantile(probability: f64) -> Result<f64, StatisticsError> {
     if !probability.is_finite() {
         return Err(StatisticsError::NonFiniteInput {
@@ -396,7 +363,7 @@ fn normal_quantile(probability: f64) -> Result<f64, StatisticsError> {
     Ok((lower + upper) / 2.0)
 }
 
-/// Error function approximation (Abramowitz & Stegun 7.1.26).
+/// Error function, by Abramowitz & Stegun 7.1.26.
 fn erf(x: f64) -> f64 {
     let sign = if x < 0.0 { -1.0 } else { 1.0 };
     let x = x.abs();
@@ -409,7 +376,7 @@ fn erf(x: f64) -> f64 {
     sign * y
 }
 
-/// Convert an expected score in (0, 1) to an Elo difference.
+/// Logistic Elo of an expected score in (0, 1).
 pub fn score_to_elo(score: f64) -> Result<f64, StatisticsError> {
     if !score.is_finite() {
         return Err(StatisticsError::NonFiniteInput {
@@ -429,7 +396,7 @@ pub fn score_to_elo(score: f64) -> Result<f64, StatisticsError> {
         })
 }
 
-/// Convert a finite Elo difference to an expected score in [0, 1].
+/// Expected score of a logistic Elo difference.
 pub fn elo_to_score(elo: f64) -> Result<f64, StatisticsError> {
     if !elo.is_finite() {
         return Err(StatisticsError::NonFiniteInput {
@@ -440,32 +407,27 @@ pub fn elo_to_score(elo: f64) -> Result<f64, StatisticsError> {
     Ok(1.0 / (1.0 + 10f64.powf(-elo / 400.0)))
 }
 
-/// Elo estimate with a symmetric-ish confidence interval (in Elo points).
+/// Logistic Elo of engine A over engine B, with its confidence interval.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EloEstimate {
-    /// Point estimate of the Elo difference (engine A minus engine B).
     pub elo: f64,
-    /// Expected score (points / games) for engine A.
+    /// Engine A's points per game.
     pub score: f64,
-    /// Lower bound of the Elo confidence interval.
     pub lower: f64,
-    /// Upper bound of the Elo confidence interval.
     pub upper: f64,
 }
 
 impl EloEstimate {
-    /// Half-width of the interval, i.e. the "± margin".
+    /// Half-width of the interval.
     #[must_use]
     pub fn margin(&self) -> f64 {
         (self.upper - self.lower) / 2.0
     }
 }
 
-/// Estimate the Elo difference for engine A (wins/draws/losses from A's view)
-/// with a confidence interval at the given `z` (e.g. 1.96 for 95%).
-///
-/// Returns a typed error when there are no games, the score is a clean 0 or 1
-/// (Elo is undefined there), or `z` is invalid.
+/// Logistic Elo of engine A from its W/D/L, with an interval of `z` standard
+/// errors (1.96 for 95%). It is an error without games or at a score of 0 or 1,
+/// where the Elo is infinite.
 pub fn elo_with_error(
     wins: u32,
     draws: u32,
@@ -495,7 +457,7 @@ pub fn elo_with_error(
         return Err(StatisticsError::InvalidScore { score: mu });
     }
 
-    // Per-game score variance, then standard error of the mean.
+    // Trinomial variance of one game's score.
     let var = (w * (1.0 - mu).powi(2) + d * (0.5 - mu).powi(2) + l * (0.0 - mu).powi(2)) / n_f;
     let stderr = (var / n_f).sqrt();
 
@@ -510,8 +472,8 @@ pub fn elo_with_error(
     })
 }
 
-/// Likelihood that engine A is stronger than engine B, from decisive games only.
-/// Returns 0.5 when there are no decisive games.
+/// Likelihood of superiority: `Φ((W - L) / sqrt(W + L))` over the decisive
+/// games, 0.5 without any.
 #[must_use]
 pub fn los(wins: u32, losses: u32) -> f64 {
     let decisive = u64::from(wins) + u64::from(losses);
@@ -522,44 +484,40 @@ pub fn los(wins: u32, losses: u32) -> f64 {
     normal_cdf_finite(diff / (decisive as f64).sqrt())
 }
 
-/// SPRT verdict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SprtDecision {
-    /// LLR crossed the lower bound: accept H0 (no improvement).
+    /// The LLR reached the lower bound: no improvement.
     AcceptH0,
-    /// LLR crossed the upper bound: accept H1 (improvement).
+    /// The LLR reached the upper bound: improvement.
     AcceptH1,
-    /// Inconclusive so far; keep playing.
+    /// The LLR is between the bounds: play on.
     Continue,
 }
 
-/// Result of a sequential probability ratio test.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SprtResult {
     /// Log-likelihood ratio of H1 over H0.
     pub llr: f64,
-    /// Lower decision bound (accept H0 at or below).
+    /// H0 is accepted at or below this bound.
     pub lower: f64,
-    /// Upper decision bound (accept H1 at or above).
+    /// H1 is accepted at or above this bound.
     pub upper: f64,
     pub decision: SprtDecision,
 }
 
-/// Elo parameterization used by paired statistics.
+/// The Elo scale in which hypotheses and effects are stated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EloModel {
-    /// Constrain the expected pair-average score after applying the logistic
-    /// Elo-to-score transform.
+    /// Fixes the expected score, through the logistic curve.
     Logistic,
-    /// Constrain the standardized pair-average score represented by
-    /// normalized Elo.
+    /// Fixes the score's distance from 0.5 in standard deviations.
     Normalized,
 }
 
 impl EloModel {
-    /// Stable user-facing name for reports and persisted run records.
+    /// Name written in reports and run records.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -569,21 +527,17 @@ impl EloModel {
     }
 }
 
-/// Assumed distribution of pair-average scores `[0, 0.25, 0.5, 0.75, 1]`.
-///
-/// Fixed-N planning requires this explicit input because game count alone does
-/// not determine the variance, and therefore cannot determine detectable Elo.
+/// Assumed distribution of the pair averages `[0, 0.25, 0.5, 0.75, 1]`. A
+/// fixed-N plan needs it because the detectable Elo depends on the variance as
+/// well as on the number of games.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PentanomialDistribution {
     probabilities: [f64; 5],
 }
 
 impl PentanomialDistribution {
-    /// Validate and normalize five finite, non-negative probabilities.
-    ///
-    /// Returns a precise [`StatisticsError`] unless they sum to one (within
-    /// floating-point input tolerance) and describe a non-degenerate
-    /// distribution.
+    /// Five probabilities that sum to one within 1e-9 and have a variance above
+    /// zero. They are normalized to sum to one.
     pub fn new(probabilities: [f64; 5]) -> Result<Self, StatisticsError> {
         for (index, probability) in probabilities.into_iter().enumerate() {
             if !probability.is_finite() || probability < 0.0 {
@@ -619,12 +573,12 @@ impl PentanomialDistribution {
     }
 }
 
-/// Rejection region used by a fixed-sample difference test.
+/// Rejection region of a fixed-N test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FixedNTestTails {
-    /// Detect an effect in the pre-declared direction.
+    /// An effect in the direction declared beforehand.
     OneSided,
-    /// Detect an effect in either direction.
+    /// An effect in either direction.
     TwoSided,
 }
 
@@ -638,20 +592,18 @@ impl FixedNTestTails {
     }
 }
 
-/// Prospective normal-approximation design for a fixed-sample difference test.
-///
-/// Every planning assumption is retained in the result. This is a design
-/// estimate, not a stopping rule and not an SPRT conclusion.
+/// Fixed-N plan: the pairs a test needs by the normal approximation, with every
+/// assumption behind the number.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FixedNPlan {
     pub model: EloModel,
     pub tails: FixedNTestTails,
-    /// Positive Elo distance from the null to the alternative, in `model`.
+    /// Elo from the null to the alternative in `model`, above zero.
     pub target_effect: f64,
     pub significance: f64,
     pub power: f64,
     pub assumed_distribution: PentanomialDistribution,
-    /// Target effect after conversion to pair-average score units.
+    /// `target_effect` in units of the pair-average score.
     pub score_effect: f64,
     pub critical_value: f64,
     pub power_quantile: f64,
@@ -659,23 +611,16 @@ pub struct FixedNPlan {
 }
 
 impl FixedNPlan {
-    /// Games implied by two colour-reversed games per complete pair.
     #[must_use]
     pub const fn required_games(&self) -> u64 {
         self.required_pairs * 2
     }
 }
 
-/// Estimate the required complete pairs for a fixed-sample difference test.
-///
-/// The null is zero Elo and `target_effect` is a positive alternative in the
-/// selected model. `significance` is alpha; `power` is `1-beta`. The assumed
-/// pentanomial variance is treated as known and the pair mean as normally
-/// distributed. The returned count is rounded up and never below two pairs.
-///
-/// This primitive does not implement equivalence/TOST planning; that objective
-/// requires an equivalence margin and an assumed true effect, and is composed
-/// separately by the experiment-planning workflow.
+/// Pairs a fixed-N test needs to tell `target_effect` from zero Elo:
+/// `variance × ((z_critical + z_power) / score_effect)²`, rounded up, at least
+/// two. The variance is taken as known and the pair mean as normally
+/// distributed.
 pub fn fixed_n_plan(
     assumed_distribution: PentanomialDistribution,
     model: EloModel,
@@ -740,11 +685,8 @@ pub fn fixed_n_plan(
     })
 }
 
-/// Retrospective confidence interval and conservative achieved resolution.
-///
-/// This is descriptive fixed-sample output. It deliberately has no hypothesis
-/// decision field and must not be presented as post-hoc power, a back-fitted
-/// MDE, or an SPRT verdict.
+/// Achieved resolution of a finished fixed-N sample: its estimate and
+/// confidence interval. It is neither post-hoc power nor a test decision.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FixedNAchievedResolution {
     pub model: EloModel,
@@ -768,18 +710,16 @@ impl FixedNAchievedResolution {
         self.upper - self.estimate
     }
 
-    /// Larger distance from the estimate to either interval endpoint.
-    ///
-    /// Normalized-Elo intervals are symmetric; logistic-Elo intervals need not
-    /// be, so using the larger side avoids overstating achieved precision.
+    /// Distance from the estimate to the farther end of the interval. A
+    /// logistic-Elo interval is asymmetric, and its nearer end would overstate
+    /// the precision.
     #[must_use]
     pub fn resolution(&self) -> f64 {
         self.lower_error().max(self.upper_error())
     }
 }
 
-/// Calculate the achieved two-sided `(1-significance)` interval of a completed
-/// fixed sample in the explicitly selected model.
+/// The two-sided `1 - significance` interval of a finished sample, in `model`.
 pub fn fixed_n_achieved_resolution(
     sample: &PentanomialVector,
     model: EloModel,
@@ -821,16 +761,13 @@ pub fn fixed_n_achieved_resolution(
     })
 }
 
-/// Self-contained result of a paired pentanomial SPRT.
-///
-/// The model and hypotheses are retained with the LLR so callers cannot report
-/// a result whose Elo parameterization is ambiguous.
+/// Result of a pentanomial SPRT, with the model and the design it was computed
+/// under.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PentanomialSprtResult {
     pub model: EloModel,
-    /// Complete pairs in the official sequential sample.
     pub pairs: u32,
-    /// Completed games reported for diagnostics but excluded from the LLR.
+    /// Counted, but not part of the LLR.
     pub unpaired_games: u32,
     pub elo0: f64,
     pub elo1: f64,
@@ -838,23 +775,17 @@ pub struct PentanomialSprtResult {
     pub beta: f64,
     /// Generalized log-likelihood ratio of H1 over H0.
     pub llr: f64,
-    /// Wald lower decision bound (accept H0 at or below).
+    /// Wald bound: H0 is accepted at or below it.
     pub lower: f64,
-    /// Wald upper decision bound (accept H1 at or above).
+    /// Wald bound: H1 is accepted at or above it.
     pub upper: f64,
     pub decision: SprtDecision,
 }
 
-/// Sequential probability ratio test over complete colour-reversed pairs.
-///
-/// H0 is `elo0` and H1 is `elo1` in the explicitly selected model. Logistic
-/// Elo constrains the expected pair-average score; normalized Elo constrains
-/// its standardized mean. In both cases the LLR compares the two constrained
-/// maximum-likelihood pentanomial distributions.
-///
-/// Unpaired games are excluded. Invalid hypotheses/error rates, insufficient
-/// pairs, degenerate samples, and likelihood failures are named by
-/// [`StatisticsError`].
+/// Pentanomial SPRT: the generalized log-likelihood ratio of `elo1` over
+/// `elo0`, with each complete colour-reversed pair as one observation. Each
+/// likelihood is that of the maximum-likelihood distribution under its
+/// hypothesis in `model`.
 pub fn pentanomial_sprt(
     sample: &PentanomialVector,
     model: EloModel,
@@ -892,11 +823,8 @@ pub fn pentanomial_sprt(
     })
 }
 
-/// Validate an SPRT design and return its exact Wald decision bounds.
-///
-/// This is usable before outcomes exist, allowing an orchestration layer to
-/// refuse ambiguous or invalid sequential experiments before launching an
-/// engine.
+/// Wald bounds `ln(β / (1 − α))` and `ln((1 − β) / α)` of a valid SPRT design.
+/// It needs no games, so a bad design is refused before an engine starts.
 pub fn sprt_wald_bounds(
     elo0: f64,
     elo1: f64,
@@ -966,9 +894,9 @@ fn pentanomial_llr(
         return Ok(0.0);
     }
 
-    // Empty observed bins cannot support the constrained multinomial MLE.
-    // The small prior matches the maintained Fishtest definition and affects
-    // the likelihood solve only; public pair counts remain the real sample.
+    // An empty bin cannot carry the constrained maximum-likelihood solution, so
+    // it gets a small prior count. Only the LLR sees it; reported pair counts
+    // are the real ones.
     let regularized = counts.map(|count| {
         if count == 0 {
             EMPTY_BIN_PRIOR
@@ -1111,9 +1039,8 @@ fn secular_root<const N: usize>(values: &[f64; N], probabilities: &[f64; N]) -> 
         return None;
     }
 
-    // The secular function is strictly decreasing inside this bracket.
-    // Bisection avoids an optimization dependency and 128 iterations exceed
-    // f64 precision for every practical hypothesis range.
+    // The secular function falls strictly inside this bracket, so bisect; 128
+    // halvings exceed the precision of `f64`.
     for _ in 0..128 {
         let midpoint = (lower + upper) / 2.0;
         let value = evaluate(midpoint);
@@ -1150,13 +1077,8 @@ fn valid_distribution<const N: usize>(probabilities: &[f64; N]) -> bool {
         && (probabilities.iter().sum::<f64>() - 1.0).abs() < 1e-6
 }
 
-/// Sequential probability ratio test for "is engine A stronger than B?".
-///
-/// H0: Elo difference = `elo0`; H1: Elo difference = `elo1` (`elo1 > elo0`).
-/// Uses the trinomial model with the *observed* draw rate held fixed between
-/// the hypotheses (the win/loss split is set to match each hypothesis' expected
-/// score) — the standard approach used by cutechess-cli. The draw term then
-/// cancels from the LLR. `alpha`/`beta` are the type-I/II error rates.
+/// Trinomial SPRT of `elo1` against `elo0` from W/D/L. The observed draw rate
+/// is held fixed under both hypotheses, so draws cancel from the LLR.
 pub fn sprt(
     wins: u32,
     draws: u32,
@@ -1181,7 +1103,7 @@ pub fn sprt(
     } else {
         let n_f = n as f64;
         let draw_rate = f64::from(draws) / n_f;
-        // Win/loss probabilities under each hypothesis, draw rate fixed.
+        // Win and loss probabilities at the observed draw rate.
         let split = |elo: f64| {
             let s = elo_to_score(elo).expect("validated finite hypothesis");
             let pw = (s - draw_rate / 2.0).clamp(1e-9, 1.0);
@@ -1290,7 +1212,6 @@ mod tests {
 
     #[test]
     fn sprt_accepts_h1_for_a_strong_result() {
-        // A dominant score should eventually push the LLR over the upper bound.
         let r = sprt(700, 200, 100, 0.0, 5.0, 0.05, 0.05).unwrap();
         assert_eq!(r.decision, SprtDecision::AcceptH1);
         assert!(r.llr >= r.upper);
@@ -1387,8 +1308,8 @@ mod tests {
         assert_eq!(logistic.required_pairs, 11_371);
         assert_ne!(logistic.score_effect, normalized.score_effect);
 
-        // A wider assumed pair distribution increases logistic-Elo sample
-        // size. Normalized Elo absorbs that variance into its scale.
+        // A wider pair distribution needs more logistic-Elo pairs; normalized
+        // Elo absorbs the variance in its scale.
         let wider = PentanomialDistribution::new([0.2, 0.1, 0.4, 0.1, 0.2]).unwrap();
         let wider_logistic = fixed_n_plan(
             wider,
@@ -1415,8 +1336,8 @@ mod tests {
     #[test]
     fn one_sided_fixed_n_plan_matches_one_standard_deviation_fixture() {
         let distribution = PentanomialDistribution::new([0.1, 0.2, 0.4, 0.2, 0.1]).unwrap();
-        // A normalized-Elo effect of NELO_PER_T_VALUE/sqrt(2) is exactly one
-        // assumed pair standard deviation. N=(z_.95+z_.90)^2=8.564 -> 9.
+        // The effect is exactly one pair standard deviation, so
+        // `N = (z_.95 + z_.90)^2 = 8.564`, rounded up to 9.
         let one_sigma_nelo = NELO_PER_T_VALUE / std::f64::consts::SQRT_2;
         let plan = fixed_n_plan(
             distribution,
@@ -1515,7 +1436,7 @@ mod tests {
         let values = [0.0, 1.0];
         let empirical = [0.7, 0.3];
 
-        // On binary support, fixing the mean to p uniquely fixes [1-p, p].
+        // With two outcomes, the mean p fixes the distribution as [1-p, p].
         let mean_mle = constrained_mean_mle(&values, &empirical, 0.6).unwrap();
         assert!(approx(mean_mle[0], 0.4, 1e-12));
         assert!(approx(mean_mle[1], 0.6, 1e-12));
@@ -1531,8 +1452,7 @@ mod tests {
 
     #[test]
     fn pentanomial_sprt_names_and_separates_both_models() {
-        // Maintained Fishtest model spot values for this all-positive empirical
-        // distribution. Phase 1.7 owns the versioned external oracle corpus.
+        // LLRs of an independent implementation of the same model.
         let sample = pentanomial_sample([100, 200, 400, 300, 150]);
         let logistic = pentanomial_sprt(&sample, EloModel::Logistic, 0.0, 5.0, 0.05, 0.05).unwrap();
         let normalized =
@@ -1652,9 +1572,8 @@ mod tests {
 
     #[test]
     fn pentanomial_llr_increases_with_score_at_fixed_pair_count() {
-        // Each adjacent vector moves one pair from the zero-score bin to the
-        // two-score bin. N and the remaining distribution stay fixed, while
-        // the tested engine's mean score rises by 1/N at each step.
+        // Each step moves one pair from the zero-score to the two-score bin, so
+        // the mean score rises by 1/N.
         let score_ladder = [
             [8, 4, 16, 4, 8],
             [7, 4, 16, 4, 9],
@@ -1742,8 +1661,7 @@ mod tests {
         vector.record_pair(Win, Draw);
         vector.record_pair(Win, Win);
 
-        // This game is visibly retained for an unpaired fallback but cannot
-        // affect any future pentanomial SPRT input.
+        // Counted, but in no bin.
         vector.record_unpaired_game();
 
         assert_eq!(vector.counts(), [1, 2, 3, 2, 1]);
@@ -1763,8 +1681,8 @@ mod tests {
     fn pentanomial_statistics_match_hand_derived_symmetric_fixture() {
         use PairGameResult::{Draw, Loss, Win};
 
-        // The Cartesian product of W/D/L gives bins [1, 2, 3, 2, 1].
-        // Pair-average mean = 1/2 and population variance = 1/12.
+        // Every ordered pair of W/D/L once: bins [1, 2, 3, 2, 1], mean 1/2 and
+        // population variance 1/12.
         let mut sample = PentanomialVector::default();
         for first in [Loss, Draw, Win] {
             for second in [Loss, Draw, Win] {

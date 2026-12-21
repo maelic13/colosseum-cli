@@ -1,9 +1,8 @@
-//! A durable cohort NPS read: `nps --dir`. Every search is journaled as it
-//! completes, in `searches.jsonl`; a cycle counts once its every search is
-//! in, and the checkpoint names it with the session that ran it. A cycle a
-//! stop or a fault interrupted is run again whole by the next session; its
-//! earlier searches stay in the journal and count nowhere. More cycles than
-//! a completed read holds extend it (`docs/architecture/nps-cohort-reads.md`).
+//! Durable cohort NPS read: `nps --dir`. Every search is journaled in
+//! `searches.jsonl` as it completes, but a cycle counts only once all its
+//! searches are in. An interrupted cycle is run again whole, and its earlier
+//! searches count nowhere. A completed read is extended by asking for more
+//! cycles.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -31,12 +30,11 @@ use crate::host_load::{HostLoadReport, HostLoadRun, load_groups};
 use crate::run_directory::{RunDirectoryOutcome, RunDirectoryPreview};
 use crate::{Cancellation, OfficialSample, ResolvedConfig, RunDirectory, RunRecorder, RunStatus};
 
-/// The journal of every search, one JSON object a line.
+/// Journal of every search, one JSON object per line.
 pub(crate) const SEARCH_JOURNAL: &str = "searches.jsonl";
 const LINE_VERSION: u32 = 1;
 
-/// One journal line: a search of session `session`, with the SHA-256 of the
-/// line's other fields.
+/// One journal line; `sha256` covers its other fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JournalLine {
     v: u32,
@@ -66,8 +64,8 @@ fn line_sha256(seq: u64, session: u32, sample: &NpsMeasuredSample) -> String {
     ))
 }
 
-/// The busy share outside the run during one cycle: over the whole host,
-/// and over the engines' pinned CPUs when they are pinned.
+/// Busy share outside the run during one cycle: of the whole host, and of the
+/// engines' pinned CPUs when they are pinned.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub(crate) struct NpsCycleLoad {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,7 +96,7 @@ pub(crate) struct NpsSessionRecord {
     pub(crate) started_unix_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ended_unix_ms: Option<u64>,
-    /// The cycles the session was asked to bring the read to.
+    /// The total number of cycles the session was asked to reach.
     pub(crate) cycles_target: u32,
     /// Each build's SHA-256 at the session's end, in participant order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -112,14 +110,13 @@ pub(crate) struct NpsSessionRecord {
 struct NpsCheckpoint {
     sessions: Vec<NpsSessionRecord>,
     cycles: Vec<NpsCycleRecord>,
-    /// Journal lines written when the checkpoint was.
+    /// The journal lines this checkpoint covers.
     journal_lines: u64,
 }
 
-/// A read's journal, read without changing it.
 struct LoadedJournal {
     lines: Vec<JournalLine>,
-    /// Bytes after the last complete line: a line a hard stop cut.
+    /// Bytes after the last complete line, left by a hard stop.
     torn_bytes: u64,
 }
 
@@ -160,8 +157,8 @@ fn load_journal(root: &Path) -> Result<LoadedJournal, String> {
     })
 }
 
-/// The searches that count: those of a complete cycle, from the session the
-/// checkpoint says completed it; and how many searches count nowhere.
+/// The searches that count, each from the session that completed its cycle, and
+/// the number of searches that do not.
 fn counted_samples(
     journal: &LoadedJournal,
     checkpoint: &NpsCheckpoint,
@@ -216,7 +213,6 @@ fn unix_ms() -> u64 {
         })
 }
 
-/// Everything a durable read needs from the command line.
 pub(crate) struct DurableRead {
     pub(crate) root: PathBuf,
     pub(crate) restart: bool,
@@ -232,7 +228,7 @@ pub(crate) struct DurableRead {
     pub(crate) cancellation: Cancellation,
 }
 
-/// What `--json` and `status` give of a durable read.
+/// A durable read as `--json` and `status` report it.
 #[derive(Debug, Serialize)]
 pub(crate) struct NpsReadOutput {
     pub(crate) run_directory: PathBuf,
@@ -240,7 +236,7 @@ pub(crate) struct NpsReadOutput {
     pub(crate) report: NpsExperimentReport,
     pub(crate) cycles: Vec<NpsCycleRecord>,
     pub(crate) sessions: Vec<NpsSessionRecord>,
-    /// Searches of cycles no session completed: in the journal, in no figure.
+    /// Searches of cycles no session completed; no figure includes them.
     pub(crate) abandoned_searches: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) host_load: Option<HostLoadReport>,
@@ -260,7 +256,7 @@ struct DurableProgress {
     pinned_group: bool,
     session: u32,
     started: Mutex<Option<CycleStart>>,
-    /// The counted searches so far, and the current cycle's.
+    /// The searches of completed cycles; `pending` holds the current cycle's.
     counted: Mutex<Vec<NpsMeasuredSample>>,
     pending: Mutex<Vec<NpsMeasuredSample>>,
     participants: Vec<NpsExperimentParticipant>,
@@ -451,7 +447,7 @@ impl NpsProgress for DurableProgress {
                     })
                     .map_err(|error| infrastructure("update nps run record", error))?;
             }
-            // One resample: the line prints no bootstrap interval.
+            // One bootstrap resample, as this line prints no interval.
             if let Ok(report) = summarize_nps(&self.design, &self.participants, &counted, 1) {
                 let line = self.cycle_line(&record, &report);
                 if self.machine {
@@ -473,7 +469,7 @@ fn lock_poisoned() -> ApplicationError {
     infrastructure("nps read state", "a lock is poisoned")
 }
 
-/// `1,234,567`.
+/// A whole number with separators: `1,234,567`.
 pub(crate) fn thousands(value: f64) -> String {
     let digits = format!("{:.0}", value.abs());
     let mut grouped = String::new();
@@ -537,10 +533,9 @@ fn infrastructure_exit(operation: &str, error: impl std::fmt::Display) -> ExitCo
     ExitCode::from(3)
 }
 
-/// What `--dir` would do with this read, for a dry run: what it would do for
-/// any durable command, and, for a read with this configuration, whether
-/// `--cycles` resumes it, extends a completed one, reports one that already
-/// holds them, or is refused because it would drop cycles.
+/// What `--dir` would do with this read, for a dry run. With the same
+/// configuration, `--cycles` resumes the read, extends it, only reports it, or
+/// is refused because it would drop completed cycles.
 pub(crate) fn preview_durable(
     root: &Path,
     resolved: &ResolvedConfig,
@@ -672,7 +667,7 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
         return infrastructure_exit("nps run record", error);
     }
 
-    // A torn last line is cut before this session appends after it.
+    // Cut a torn last line before this session appends after it.
     let journal_path = root.join(SEARCH_JOURNAL);
     let journal_file = OpenOptions::new()
         .create(true)
@@ -703,8 +698,8 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
     }
 
     let to_run = completed..read.cycles;
-    // The host's load is read when a cycle is to run: an extension to the
-    // count already complete reads nothing and runs nothing.
+    // A read that already has its cycles runs nothing, so it needs no host
+    // load.
     let pinned = pinned_cpus(&read.participants);
     let host_load = if to_run.is_empty() {
         None
@@ -782,7 +777,7 @@ pub(crate) async fn run_durable(read: DurableRead) -> ExitCode {
     )
     .await;
 
-    // The session's end: each build's bytes again.
+    // Hash each build again: one that changed during the session is recorded.
     let sha256_end = read
         .participants
         .iter()
@@ -908,8 +903,8 @@ fn register(
     }
 }
 
-/// The run record's results: the figures, without the searches and the
-/// cycle table, which `result.json` and the journal hold.
+/// The run record's results: figures only. The searches are in the journal and
+/// the cycle table in `result.json`.
 fn compact(report: &NpsExperimentReport) -> Value {
     json!({
         "cycles": report.cycles,
@@ -931,8 +926,8 @@ fn write_result(path: &Path, report: &NpsExperimentReport) -> std::io::Result<()
     std::fs::rename(temporary, path)
 }
 
-/// A read's figures from its run directory alone, changing nothing: what
-/// `status` reports.
+/// A read's figures from its run directory alone, for `status`. Nothing is
+/// written.
 pub(crate) fn read_status(root: &Path) -> Result<NpsReadOutput, String> {
     let config: Value = serde_json::from_slice(
         &std::fs::read(root.join("resolved-config.json"))
@@ -979,8 +974,6 @@ pub(crate) fn read_status(root: &Path) -> Result<NpsReadOutput, String> {
     })
 }
 
-/// What a person reads of a read: the levels, the estimate and its
-/// intervals, the cycles, the node reports and the divergence counts.
 pub(crate) fn summary_lines(output: &NpsReadOutput) -> Vec<String> {
     let mut lines = crate::composition::nps::report_lines(&output.report);
     lines.push(format!(

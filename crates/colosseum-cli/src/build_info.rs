@@ -1,32 +1,26 @@
-//! Which source this binary was built from, as `build.rs` read it: the
-//! version, the full commit and whether the files that make up the binary
-//! differed from that commit.
+//! The source this binary was built from, as `build.rs` read it: version,
+//! commit, and whether the files differed from that commit.
 
 use serde::{Deserialize, Serialize};
 
-/// `--version`'s text after the program name: `0.6.0`, `0.6.0 (<commit>)` or
-/// `0.6.0 (<commit>, dirty)`.
+/// The text after the program name in `--version`: `0.6.0 (<commit>, dirty)`.
 pub const VERSION_TEXT: &str = env!("COLOSSEUM_BUILD_VERSION_TEXT");
 
 const REVISION: &str = env!("COLOSSEUM_BUILD_REVISION");
 const DIRTY: &str = env!("COLOSSEUM_BUILD_DIRTY");
 
-/// The build as `capabilities` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildIdentity {
     pub version: String,
-    /// The commit the binary was built from; absent when the build could not
-    /// read one (no git, or a source archive).
+    /// The commit; absent without git or in a source archive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// Whether the files that make up the binary differed from that commit
-    /// when it was built.
+    /// Whether the binary's source files differed from that commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dirty: Option<bool>,
 }
 
 impl BuildIdentity {
-    /// This binary's identity.
     #[must_use]
     pub fn current() -> Self {
         Self {
@@ -40,7 +34,7 @@ impl BuildIdentity {
         }
     }
 
-    /// The identity as `--version` writes it after the program name.
+    /// The text `--version` prints after the program name.
     #[must_use]
     pub fn text(&self) -> String {
         match (&self.revision, self.dirty) {

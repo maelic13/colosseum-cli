@@ -1,12 +1,10 @@
-//! The product this repository builds, and what it is packaged as.
+//! The product and its package formats.
 
 use std::fmt;
 
 use crate::util::Result;
 
-/// The product. One variant since the desktop application left for its own
-/// repository; the positional `cli` argument stays so the release workflow
-/// and every documented command keep working unchanged.
+/// The product named by the positional `cli` argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Product {
     Cli,
@@ -20,7 +18,6 @@ impl Product {
         }
     }
 
-    /// The cargo package that owns the product's version.
     #[must_use]
     pub const fn package(self) -> &'static str {
         match self {
@@ -28,8 +25,8 @@ impl Product {
         }
     }
 
-    /// The one binary the product ships. Building by `--bin` as well as `-p`
-    /// keeps a package that grows a second binary from silently shipping it.
+    /// The binary to ship. Built with `--bin`, so a second binary in the
+    /// package is not shipped by accident.
     #[must_use]
     pub const fn binary(self) -> &'static str {
         match self {
@@ -37,7 +34,7 @@ impl Product {
         }
     }
 
-    /// The name `colosseum-release` knows this product by.
+    /// The product's name in the release tool.
     #[must_use]
     pub const fn release_name(self) -> &'static str {
         match self {
@@ -45,7 +42,7 @@ impl Product {
         }
     }
 
-    /// The archive smoke script that reads a finished artifact back.
+    /// The script that checks a finished archive.
     #[must_use]
     pub const fn smoke_script(self) -> &'static str {
         match self {
@@ -60,7 +57,6 @@ impl fmt::Display for Product {
     }
 }
 
-/// One packaged output: the portable archive of a platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Zip,
@@ -78,7 +74,6 @@ impl Format {
         }
     }
 
-    /// The artifact's file extension, which is also its name here.
     #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
@@ -87,7 +82,7 @@ impl Format {
         }
     }
 
-    /// The portable archive of a platform: what `--format` defaults to.
+    /// The default for `--format`.
     #[must_use]
     pub fn portable_for(platform: &str) -> Self {
         if platform == "windows" {
@@ -97,11 +92,7 @@ impl Format {
         }
     }
 
-    /// Whether the product on a platform is packaged this way.
-    ///
-    /// The CLI ships portable archives only — it is one executable with its
-    /// documentation, and an installer would put a developer tool on a
-    /// system path nobody asked for.
+    /// Zip on Windows, tar.gz elsewhere.
     #[must_use]
     pub fn applies_to(self, product: Product, platform: &str, _arch: &str) -> bool {
         match (product, self) {
@@ -130,8 +121,6 @@ mod tests {
         assert!(!Format::Zip.applies_to(Product::Cli, "linux", "x64"));
     }
 
-    /// The workflow calls `package`, and this is where the product is tied to
-    /// the script that reads its archive back.
     #[test]
     fn the_product_builds_its_own_binary_and_smokes_its_own_archive() {
         assert_eq!(Product::Cli.package(), "colosseum-cli");

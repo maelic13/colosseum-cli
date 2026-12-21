@@ -5,9 +5,7 @@ use colosseum_core::{GameId, ParticipantId, RunId, UnitId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Portable identity of one operating-system logical processor.
-///
-/// Windows processor numbers are only unique within a processor group. Linux
+/// A logical processor. Windows numbers them within a processor group; Linux
 /// and macOS use group zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LogicalCpuId {
@@ -21,7 +19,6 @@ impl From<u32> for LogicalCpuId {
     }
 }
 
-/// A configured UCI option value at the application boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
 pub enum UciOptionValue {
@@ -44,7 +41,6 @@ impl UciOptionValue {
     }
 }
 
-/// One UCI option advertised during handshake.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum UciOptionSchema {
@@ -85,7 +81,6 @@ impl UciOptionSchema {
     }
 }
 
-/// Resolved logical CPU allocation for one engine process.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", content = "cpus", rename_all = "kebab-case")]
 pub enum CpuAllocation {
@@ -95,7 +90,6 @@ pub enum CpuAllocation {
     Enforced(Vec<LogicalCpuId>),
 }
 
-/// Minimal, resolved instructions for launching an ordinary UCI executable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineLaunchSpec {
     pub executable: PathBuf,
@@ -127,8 +121,7 @@ impl EngineLaunchSpec {
         }
     }
 
-    /// The name an engine is reported under: its label, or else its
-    /// executable's file stem, or `engine` when the path has none.
+    /// The label, or else the executable's file stem.
     #[must_use]
     pub fn display_name(&self) -> String {
         self.label.clone().unwrap_or_else(|| {
@@ -142,14 +135,14 @@ impl EngineLaunchSpec {
     }
 }
 
-/// A run-local participant; GUI library identity and UCI identity are separate.
+/// A participant of one run. Its id is unrelated to the engine's UCI name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeParticipant {
     pub id: ParticipantId,
     pub launch: EngineLaunchSpec,
 }
 
-/// Identity and schema observed through a normal UCI handshake.
+/// What the UCI handshake reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct EngineInspection {
     pub name: Option<String>,
@@ -179,7 +172,6 @@ pub struct SearchObservation {
     pub best_move: String,
     pub ponder: Option<String>,
     pub reported_nodes: Option<u64>,
-    /// The last depth the engine reported, if any.
     #[serde(default)]
     pub reported_depth: Option<u32>,
     pub reported_time_ms: Option<u64>,

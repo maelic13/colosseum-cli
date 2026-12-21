@@ -1,11 +1,6 @@
-//! UCI protocol and engine process management.
-//!
-//! - [`parse`]: pure parsers for `option`/`info`/`bestmove` lines.
-//! - [`EngineProcess`]: an async handle that spawns an engine, performs the
-//!   `uci`/`isready` handshake, sets options, runs searches to `bestmove` under a
-//!   deadline, and shuts the engine down cleanly (`kill_on_drop` guards against leaks).
-//! - [`UciPosition`] / [`GoLimits`]: the `position` and `go` command builders.
-//! - [`Score`]: engine score reporting.
+//! UCI protocol and engine process management. [`EngineProcess`] spawns an
+//! engine, does the handshake, runs searches and shuts it down. [`UciPosition`]
+//! and [`GoLimits`] build its commands, and [`parse`] reads its lines.
 
 mod cpu_time;
 pub mod error;

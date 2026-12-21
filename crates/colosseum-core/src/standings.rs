@@ -1,7 +1,5 @@
-//! Live standings aggregation: per-engine W-D-L + points, a head-to-head matrix, and
-//! average nps. Ratings live in [`crate::rating`]; engine names belong to the
-//! caller. This type only aggregates game outcomes, so it can be updated
-//! incrementally after every finished game.
+//! Live standings: each engine's W/D/L, points, speed and search depth, and the
+//! head-to-head records, updated after every game.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -11,7 +9,7 @@ use crate::{
     ids::EngineId,
 };
 
-/// One engine's record against one specific opponent (from this engine's view).
+/// One engine's record against another, from its own side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HeadToHead {
     pub wins: u32,
@@ -31,13 +29,11 @@ impl HeadToHead {
     }
 }
 
-/// One engine's overall record plus nps and search-depth accumulation.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct EngineStanding {
     pub wins: u32,
     pub draws: u32,
     pub losses: u32,
-    /// Losses by running out of time.
     pub time_losses: u32,
     /// Losses by crashing or playing an illegal move.
     pub crash_losses: u32,
@@ -55,13 +51,12 @@ impl EngineStanding {
         self.wins + self.draws + self.losses
     }
 
-    /// Tournament points (1 per win, 0.5 per draw).
     #[must_use]
     pub fn points(&self) -> f64 {
         f64::from(self.wins) + 0.5 * f64::from(self.draws)
     }
 
-    /// Average nps across sampled games, if any were sampled.
+    /// Mean over games of the engine's nps in each.
     #[must_use]
     pub fn avg_nps(&self) -> Option<u64> {
         if self.nps_samples == 0 {
@@ -71,7 +66,7 @@ impl EngineStanding {
         }
     }
 
-    /// Average search depth across sampled games, if any were sampled.
+    /// Mean over games of the engine's mean depth in each.
     #[must_use]
     pub fn avg_depth(&self) -> Option<f64> {
         if self.depth_samples == 0 {
@@ -81,7 +76,7 @@ impl EngineStanding {
         }
     }
 
-    /// Average wall-clock milliseconds per move across sampled games.
+    /// Mean over games of the engine's mean milliseconds per move in each.
     #[must_use]
     pub fn avg_move_ms(&self) -> Option<f64> {
         if self.move_ms_samples == 0 {
@@ -92,7 +87,6 @@ impl EngineStanding {
     }
 }
 
-/// A finished game's outcome, fed into [`Standings::record`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GameOutcome {
     pub white: EngineId,
@@ -101,15 +95,15 @@ pub struct GameOutcome {
     pub termination: Termination,
     pub white_nps: Option<u64>,
     pub black_nps: Option<u64>,
-    /// Mean search depth over each engine's moves in this game.
+    /// Mean search depth per move.
     pub white_depth: Option<f64>,
     pub black_depth: Option<f64>,
-    /// Mean wall-clock milliseconds per move for each engine in this game.
+    /// Mean wall-clock milliseconds per move.
     pub white_move_ms: Option<f64>,
     pub black_move_ms: Option<f64>,
 }
 
-/// One game's result from a specific engine's perspective, in played order.
+/// A game's result from one engine's side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairGameResult {
     Win,
@@ -118,7 +112,6 @@ pub enum PairGameResult {
 }
 
 impl PairGameResult {
-    /// A game's result from White's perspective.
     #[must_use]
     pub const fn for_white(result: crate::GameResult) -> Self {
         match result {
@@ -128,7 +121,7 @@ impl PairGameResult {
         }
     }
 
-    /// The same game from the other engine's perspective.
+    /// The same game from the opponent's side.
     #[must_use]
     pub const fn reversed(self) -> Self {
         match self {
@@ -138,7 +131,7 @@ impl PairGameResult {
         }
     }
 
-    /// This game's score in half-points from the recorded engine's perspective.
+    /// The score in half-points.
     #[must_use]
     pub const fn points_twice(self) -> u8 {
         match self {
@@ -149,14 +142,12 @@ impl PairGameResult {
     }
 }
 
-/// Aggregated standings for a tournament.
 #[derive(Debug, Clone, Default)]
 pub struct Standings {
     per_engine: HashMap<EngineId, EngineStanding>,
-    /// Keyed by `(engine, opponent)`; record is from `engine`'s perspective.
+    /// Keyed by `(engine, opponent)`, from `engine`'s side.
     head_to_head: HashMap<(EngineId, EngineId), HeadToHead>,
-    /// Per-pair individual results in played order, from the first id's
-    /// perspective (drives the per-game crosstable display).
+    /// Every game of a pair in played order, keyed the same way.
     pair_results: HashMap<(EngineId, EngineId), Vec<PairGameResult>>,
 }
 
@@ -166,7 +157,8 @@ impl Standings {
         Self::default()
     }
 
-    /// Pre-register engines so they appear (with a zero record) before playing.
+    /// Engines listed here appear, with an empty record, before their first
+    /// game.
     #[must_use]
     pub fn with_engines(engines: &[EngineId]) -> Self {
         let mut standings = Self::default();
@@ -176,7 +168,6 @@ impl Standings {
         standings
     }
 
-    /// Incorporate one finished game.
     pub fn record(&mut self, outcome: GameOutcome) {
         {
             let white = self.per_engine.entry(outcome.white).or_default();
@@ -219,7 +210,6 @@ impl Standings {
             }
         }
 
-        // Attribute forfeit-style terminations to the losing engine.
         let loser = match outcome.result {
             GameResult::WhiteWin => Some(outcome.black),
             GameResult::BlackWin => Some(outcome.white),
@@ -234,7 +224,6 @@ impl Standings {
             }
         }
 
-        // Head-to-head, both directions.
         record_h2h(
             self.head_to_head
                 .entry((outcome.white, outcome.black))
@@ -250,7 +239,6 @@ impl Standings {
             false,
         );
 
-        // Per-pair result sequences, both perspectives.
         let (white_res, black_res) = match outcome.result {
             GameResult::WhiteWin => (PairGameResult::Win, PairGameResult::Loss),
             GameResult::BlackWin => (PairGameResult::Loss, PairGameResult::Win),
@@ -266,13 +254,12 @@ impl Standings {
             .push(black_res);
     }
 
-    /// Overall standing for an engine (zeroed if it has not played).
+    /// Zero for an engine that has not played.
     #[must_use]
     pub fn standing(&self, engine: EngineId) -> EngineStanding {
         self.per_engine.get(&engine).copied().unwrap_or_default()
     }
 
-    /// `engine`'s record against `opponent`.
     #[must_use]
     pub fn head_to_head(&self, engine: EngineId, opponent: EngineId) -> HeadToHead {
         self.head_to_head
@@ -281,9 +268,8 @@ impl Standings {
             .unwrap_or_default()
     }
 
-    /// Sonneborn–Berger tiebreak score: every win contributes the opponent's
-    /// total points, every draw half of them — the standard round-robin
-    /// tiebreaker, rewarding scores against strong opposition.
+    /// Sonneborn–Berger tiebreak: each win adds the opponent's total points and
+    /// each draw half of them.
     #[must_use]
     pub fn sonneborn_berger(&self, engine: EngineId) -> f64 {
         self.per_engine
@@ -306,12 +292,12 @@ impl Standings {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// All engines currently tracked.
     pub fn engines(&self) -> impl Iterator<Item = EngineId> + '_ {
         self.per_engine.keys().copied()
     }
 
-    /// Engines ordered by points (descending), breaking ties deterministically by id.
+    /// Engines by points, highest first; ties go by identifier, so the order is
+    /// deterministic.
     #[must_use]
     pub fn ranked_by_points(&self) -> Vec<EngineId> {
         let mut rows: Vec<(EngineId, f64)> = self
@@ -432,13 +418,11 @@ mod tests {
         let mut s = Standings::new();
         s.record(outcome(a, b, GameResult::Draw)); // a:1.0M, b:2.0M
         s.record(outcome(b, a, GameResult::Draw)); // b:1.0M, a:2.0M
-        // a sampled 1.0M then 2.0M -> 1.5M; b sampled 2.0M then 1.0M -> 1.5M.
+        // Each engine samples 1.0M once and 2.0M once.
         assert_eq!(s.standing(a).avg_nps(), Some(1_500_000));
         assert_eq!(s.standing(b).avg_nps(), Some(1_500_000));
-        // Depth mirrors the same per-color sampling: both average 15.
         assert_eq!(s.standing(a).avg_depth(), Some(15.0));
         assert_eq!(s.standing(b).avg_depth(), Some(15.0));
-        // Time/move likewise: both average 200 ms.
         assert_eq!(s.standing(a).avg_move_ms(), Some(200.0));
         assert_eq!(s.standing(b).avg_move_ms(), Some(200.0));
     }
@@ -449,7 +433,6 @@ mod tests {
         let b = EngineId::new();
         let c = EngineId::new();
         let mut s = Standings::with_engines(&[a, b, c]);
-        // a beats b and c; b beats c.
         s.record(outcome(a, b, GameResult::WhiteWin));
         s.record(outcome(a, c, GameResult::WhiteWin));
         s.record(outcome(b, c, GameResult::WhiteWin));
@@ -463,7 +446,7 @@ mod tests {
         let a = EngineId::new();
         let b = EngineId::new();
         let mut s = Standings::with_engines(&[a, b]);
-        // b loses on time as black, then a crashes as white.
+        // b loses on time as Black, then a crashes as White.
         s.record(GameOutcome {
             termination: Termination::TimeForfeit,
             ..outcome(a, b, GameResult::WhiteWin)

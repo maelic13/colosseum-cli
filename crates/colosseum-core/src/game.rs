@@ -1,10 +1,9 @@
-//! Game results, how a game ended, per-game stats, and a single pairing.
+//! Game results, terminations, per-game statistics and pairings.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ids::EngineId;
 
-/// The outcome of a finished game, from White's perspective.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameResult {
     WhiteWin,
@@ -13,7 +12,7 @@ pub enum GameResult {
 }
 
 impl GameResult {
-    /// PGN result tag string.
+    /// The value of the PGN `Result` tag.
     #[must_use]
     pub fn pgn(self) -> &'static str {
         match self {
@@ -24,7 +23,6 @@ impl GameResult {
     }
 }
 
-/// Why a game ended. Natural endings plus adjudication and error terminations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Termination {
     Checkmate,
@@ -38,27 +36,26 @@ pub enum Termination {
     TimeForfeit,
     EngineCrash,
     IllegalMove,
-    /// Game was force-stopped/aborted; not counted as a result.
+    /// Stopped before its end; not counted as a result.
     Aborted,
 }
 
-/// Per-game statistics surfaced in the results table (extensible).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct GameStats {
     pub plies: u32,
     pub white_nps: Option<u64>,
     pub black_nps: Option<u64>,
-    /// Mean search depth across this engine's moves in the game.
+    /// Mean search depth per move.
     pub white_depth: Option<f64>,
     pub black_depth: Option<f64>,
-    /// Mean wall-clock milliseconds this engine spent per move in the game.
+    /// Mean wall-clock milliseconds per move.
     pub white_move_ms: Option<f64>,
     pub black_move_ms: Option<f64>,
-    /// Wall-clock duration of the game in milliseconds (None for aborted/setup-failure games).
+    /// Wall-clock milliseconds, the engines' start and exit included.
     pub duration_ms: Option<u64>,
 }
 
-/// A single scheduled game: who plays which color, in which round.
+/// One scheduled game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pairing {
     pub white: EngineId,

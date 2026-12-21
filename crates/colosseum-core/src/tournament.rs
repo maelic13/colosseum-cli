@@ -1,17 +1,16 @@
-//! Tournament building blocks: the schedule format and the opening book.
+//! Tournament format and opening book.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Tournament format: how the schedule of encounters is generated. Both variants
-/// produce a *static* schedule known upfront (result-independent pairing).
+/// How encounters are scheduled. The schedule is fixed before the first game
+/// and does not depend on results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Format {
-    /// Every engine plays every other; `cycles` repeats the whole schedule.
+    /// Every engine meets every other, `cycles` times.
     RoundRobin { cycles: u32 },
-    /// The first `seeds` engines (in selection order) each play every *other*
-    /// engine; seeds do not play each other and non-seeds do not play each other.
-    /// `cycles` repeats the whole gauntlet.
+    /// Each of the first `seeds` engines meets every engine that is not a seed,
+    /// `cycles` times.
     Gauntlet { seeds: u32, cycles: u32 },
 }
 
@@ -21,17 +20,16 @@ impl Default for Format {
     }
 }
 
-/// File format of an opening book.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpeningFormat {
-    /// One position per line in EPD (`<board> <stm> <castling> <ep> [opcodes]`).
+    /// One position per line: `<board> <stm> <castling> <ep> [opcodes]`.
     Epd,
-    /// One or more games in PGN; the first `plies` half-moves form the opening.
+    /// Games, whose first `plies` half-moves are the openings.
     Pgn,
 }
 
 impl OpeningFormat {
-    /// Guess a format from a file extension (defaults to EPD).
+    /// EPD unless the extension is `pgn`.
     #[must_use]
     pub fn from_extension(ext: &str) -> Self {
         if ext.eq_ignore_ascii_case("pgn") {
@@ -50,35 +48,32 @@ impl OpeningFormat {
     }
 }
 
-/// The order in which openings are drawn from the book.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum OpeningOrder {
-    /// Use openings in file order.
+    /// In file order.
     #[default]
     Sequential,
-    /// Shuffle deterministically using `OpeningBook::seed`.
+    /// Shuffled by [`OpeningBook::seed`].
     Random,
 }
 
-/// An opening book: a file of starting positions plus how to consume it. Each
-/// *encounter* (an engine pair) draws one opening, so both colours are played
-/// from the same position; the book cycles if there are more encounters than
-/// openings.
+/// A file of starting positions. Each encounter draws one opening and plays it
+/// with both colours; the book repeats when it runs out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpeningBook {
     pub path: PathBuf,
     pub format: OpeningFormat,
     pub order: OpeningOrder,
-    /// Half-moves to play out from each PGN game (ignored for EPD).
+    /// Half-moves to play from each PGN game; ignored for EPD.
     pub plies: u32,
-    /// Cap on how many openings to use (`None` = all in the file).
+    /// Openings to use at most; `None` uses all.
     pub count: Option<u32>,
-    /// Seed for `OpeningOrder::Random` (kept for reproducible resume).
+    /// Seed of [`OpeningOrder::Random`], stored so a resumed run keeps its
+    /// order.
     pub seed: u64,
 }
 
 impl OpeningBook {
-    /// A book over `path`, format guessed from its extension, with defaults.
     #[must_use]
     pub fn new(path: PathBuf) -> Self {
         let format = path

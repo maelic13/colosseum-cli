@@ -1,19 +1,7 @@
-//! Progress blocks: what a long run tells the operator, and when.
-//!
-//! A progress report is counted in the run's own unit — games, or iterations
-//! for a tune — because that is what the operator is waiting for and what a
-//! decision is made of. A wall-clock schedule reports a different amount of
-//! evidence every time and tells a fast run the same thing as a slow one.
-//!
-//! A paired command still reports games: that its games are played and
-//! scored as colour-reversed pairs is how it is configured, not what an
-//! operator counts, and a count in pairs beside a rate in games reads as two
-//! numbers that do not agree.
-//!
-//! A time floor is still needed in one direction only: a fixed-node run can
-//! finish a unit in milliseconds, and printing every boundary would bury the
-//! console. The floor coalesces those blocks and never delays one past the
-//! next boundary once it has elapsed.
+//! Progress blocks: what a long run tells the operator, and when. A block is
+//! due after a number of the run's own units (games, or iterations of a tune),
+//! so every block covers the same amount of evidence. A time floor merges
+//! blocks when units take only milliseconds.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -21,15 +9,14 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The unit a command counts its own progress in.
+/// The unit a command counts progress in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProgressUnit {
-    /// Colour-reversed pairs, as CLI 0.4.0 and earlier recorded `sprt` and
-    /// `calibrate` progress. No command reports in it now; it is kept so
-    /// `status` still reads those run records.
+    /// Colour-reversed pairs. No command reports in them; `status` still reads
+    /// run records that do.
     Pairs,
-    /// Games: what every match-playing command reports in.
+    /// What every match-playing command reports in.
     Games,
     /// SPSA iterations, each one complete mini-match.
     Iterations,
@@ -53,26 +40,21 @@ pub struct ProgressField {
     pub value: String,
 }
 
-/// One progress report: the same content on standard error, in `run.log` and
-/// from `status`, so a console and an audit never disagree.
+/// One progress report, the same on standard error, in `run.log` and from
+/// `status`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressBlock {
     pub command: String,
     pub unit: ProgressUnit,
     /// Units completed and counted.
     pub done: u64,
-    /// Units the run is allowed to reach, where the command has a cap.
+    /// The run's cap in units, where the command has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<u64>,
     pub elapsed_seconds: f64,
     pub fields: Vec<ProgressField>,
-    /// Lines the block records but does not print.
-    ///
-    /// A console has to stay readable, and some of what a run knows is only
-    /// useful afterwards: one iteration's mini-match, the gain and
-    /// perturbation scale it used, what moved since the previous block. The
-    /// trajectory belongs in `run.log` and in the command's own status view,
-    /// not in every block on the terminal.
+    /// Lines that are recorded but not printed, to keep the console readable:
+    /// one iteration's mini-match, for example.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detail: Vec<ProgressField>,
 }
@@ -115,7 +97,7 @@ impl ProgressBlock {
         self
     }
 
-    /// The headline: where the run stands in its own unit.
+    /// Where the run stands in its own unit, and its elapsed time.
     #[must_use]
     pub fn headline(&self) -> String {
         let unit = self.unit.plural();
@@ -130,7 +112,7 @@ impl ProgressBlock {
         }
     }
 
-    /// The block as an operator reads it, newline-terminated.
+    /// The block as printed, newline-terminated.
     #[must_use]
     pub fn render(&self) -> String {
         let mut text = format!("progress [{}]: {}\n", self.command, self.headline());
@@ -157,10 +139,8 @@ impl ProgressBlock {
     }
 }
 
-/// `text` as plain ASCII, for a console that is not UTF-8: what an earlier
-/// version stored with an em dash, a plus-or-minus or a multiplication sign
-/// is printed as this version prints it. Any other non-ASCII character is a
-/// `?`.
+/// `text` as plain ASCII, for a console that is not UTF-8. The symbols stored
+/// text may hold get an ASCII form; any other character becomes `?`.
 #[must_use]
 pub fn ascii(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -198,12 +178,9 @@ pub fn format_duration(seconds: f64) -> String {
     }
 }
 
-/// How long a run has been running, across every invocation that worked on it.
-///
-/// A resumed run carries the time its earlier invocations spent, recorded in
-/// its checkpoint, and adds this invocation's. The total is what the operator
-/// reads as the run's elapsed time; only this invocation's share may be used
-/// for a rate, because only its units were played in it.
+/// Elapsed time of a run across every invocation: what earlier ones spent, from
+/// the checkpoint, plus this one's. A rate divides by this invocation's share
+/// only, because only its units were played in it.
 #[derive(Debug, Clone, Copy)]
 pub struct RunClock {
     prior: Duration,
@@ -211,14 +188,13 @@ pub struct RunClock {
 }
 
 impl RunClock {
-    /// A clock for an invocation starting now, after `prior` spent by earlier
-    /// ones; zero for a fresh run.
+    /// A clock for an invocation starting now, after earlier ones spent
+    /// `prior`; zero for a fresh run.
     #[must_use]
     pub fn resumed_after(prior: Duration) -> Self {
         Self::resumed_at(prior, Instant::now())
     }
 
-    /// The same clock, started at `started` rather than now.
     #[must_use]
     pub fn resumed_at(prior: Duration, started: Instant) -> Self {
         Self { prior, started }
@@ -230,7 +206,6 @@ impl RunClock {
         self.total_at(Instant::now())
     }
 
-    /// [`Self::total`], asked at `now`.
     #[must_use]
     pub fn total_at(&self, now: Instant) -> Duration {
         self.prior + now.saturating_duration_since(self.started)
@@ -243,12 +218,9 @@ impl RunClock {
     }
 }
 
-/// Decides when the next block is due.
-///
-/// Due means "at least `every` units since the last block, and at least
-/// `floor` since it was printed". The unit condition is what schedules a
-/// block; the floor only ever withholds one, and withholds it no longer than
-/// until the next poll after it expires.
+/// Decides when the next block is due: at least `every` units after the last
+/// one, and at least `floor` after it was printed. A block the floor withholds
+/// is printed by the first poll after it expires.
 #[derive(Debug)]
 pub struct ProgressSchedule {
     every: u64,
@@ -256,28 +228,25 @@ pub struct ProgressSchedule {
     clock: RunClock,
     last_at: Instant,
     last_units: u64,
-    /// Units of the last block actually published, so a final block that would
-    /// repeat one is not printed twice.
+    /// Units of the last published block, so the final block does not repeat
+    /// it.
     published: Option<u64>,
-    /// Units this invocation inherited from a resumed run. They are progress,
-    /// but this invocation did not spend time on them, so no rate may claim
-    /// them.
+    /// Units inherited from earlier invocations. This one spent no time on
+    /// them, so no rate counts them.
     resumed: u64,
 }
 
 impl ProgressSchedule {
-    /// `every` is in the command's own unit and `min_secs` is the floor, which
-    /// is at least one second so that it, and never the polling a run does to
-    /// notice a boundary, is what decides how close two blocks may be.
-    /// `resumed_units` are units this run already had before it started, so a
-    /// resumed run does not print a block for work it did not just do.
+    /// `every` is in the command's own unit and `min_secs` is the floor.
+    /// `resumed_units` are units the run already had, so a resume prints no
+    /// block for them.
     #[must_use]
     pub fn new(every: u64, min_secs: u64, resumed_units: u64) -> Self {
         Self::started_at(every, min_secs, resumed_units, Instant::now())
     }
 
-    /// The same schedule, started at `started` rather than now, so the floor
-    /// can be driven by instants a caller chooses.
+    /// [`Self::new`] started at `started`, so a caller can choose the instants
+    /// that drive the floor.
     #[must_use]
     pub fn started_at(every: u64, min_secs: u64, resumed_units: u64, started: Instant) -> Self {
         Self {
@@ -291,8 +260,8 @@ impl ProgressSchedule {
         }
     }
 
-    /// The same schedule on the run's own clock, so its blocks report the
-    /// time every invocation of the run spent, not only this one's.
+    /// The same schedule on the run's clock, so its blocks show the time of
+    /// every invocation.
     #[must_use]
     pub fn on_clock(mut self, clock: RunClock) -> Self {
         self.clock = clock;
@@ -306,13 +275,12 @@ impl ProgressSchedule {
         done.saturating_sub(self.resumed)
     }
 
-    /// True when `done` units mean a block is due now. Records the emission,
-    /// so a caller that asks is a caller that prints.
+    /// True when a block is due at `done` units. This also records it as
+    /// printed, so the caller must print it.
     pub fn due(&mut self, done: u64) -> bool {
         self.due_at(done, Instant::now())
     }
 
-    /// [`Self::due`], asked at `now` instead of the current instant.
     pub fn due_at(&mut self, done: u64, now: Instant) -> bool {
         if done < self.last_units.saturating_add(self.every)
             || now.duration_since(self.last_at) < self.floor
@@ -325,15 +293,14 @@ impl ProgressSchedule {
         true
     }
 
-    /// True when a final block at termination would say something the last
-    /// published block did not.
+    /// True when a final block would say something the last published one did
+    /// not.
     #[must_use]
     pub fn needs_final(&self, done: u64) -> bool {
         self.published != Some(done)
     }
 
-    /// Record a block the caller printed for its own reason, such as the final
-    /// one at termination.
+    /// Record a block printed outside the schedule, such as the final one.
     pub fn mark(&mut self, done: u64) {
         self.last_at = Instant::now();
         self.last_units = done;
@@ -346,8 +313,8 @@ impl ProgressSchedule {
         self.clock.total()
     }
 
-    /// How long this invocation has been running: the time its own units took,
-    /// and so the only time a rate or an estimate may divide by.
+    /// This invocation's time, and so the only time a rate or an estimate may
+    /// divide by.
     #[must_use]
     pub fn session_elapsed(&self) -> Duration {
         self.clock.session()
@@ -366,26 +333,23 @@ pub fn rate_per_hour(units: u64, hours: f64) -> Option<f64> {
     (hours > 0.0 && units > 0).then(|| units as f64 / hours)
 }
 
-/// A signed value with an explicit sign, as an Elo estimate is read.
+/// A value with an explicit sign, as Elo is written.
 #[must_use]
 pub fn signed(value: f64) -> String {
-    // A negative zero is arithmetic, not a measurement, and reads as a claim.
+    // Negative zero would print as `-0.0`.
     let value = if value == 0.0 { 0.0 } else { value };
     format!("{value:+.1}")
 }
 
-/// A point estimate with the half-width of its 95% interval.
-///
-/// An operator reads an Elo estimate as "this much, give or take that much",
-/// so the margin is what the block shows. The bounds are the same fact and
-/// are what the final report and the JSON carry.
+/// A point estimate with the half-width of its 95% interval. The final report
+/// and the JSON carry the bounds.
 #[must_use]
 pub fn estimate(point: f64, lower: f64, upper: f64) -> String {
     let margin = (upper - lower) / 2.0;
     format!("{} +/- {margin:.1}", signed(point))
 }
 
-/// A count with its noun, so a block never reports "1 games".
+/// A count with its noun, singular for one.
 #[must_use]
 pub fn plural(count: u64, singular: &str) -> String {
     if count == 1 {
@@ -395,14 +359,11 @@ pub fn plural(count: u64, singular: &str) -> String {
     }
 }
 
-/// The rule between two blocks, so a long console reads as a sequence of
-/// reports rather than one wall of lines.
+/// The rule between two blocks on the console.
 pub const BLOCK_SEPARATOR: &str = "--------------------------------------------------";
 
-/// How long `remaining` more units take at the rate observed so far.
-///
-/// `done` counts only the units this invocation played, because a resumed run
-/// did not spend time on the ones it inherited.
+/// How long `remaining` more units take at the rate observed so far. `done`
+/// counts only this invocation's units, as it spent no time on inherited ones.
 #[must_use]
 pub fn time_for_units(done: u64, elapsed: Duration, remaining: u64) -> Option<Duration> {
     if done == 0 {
@@ -421,7 +382,6 @@ pub fn time_for_units(done: u64, elapsed: Duration, remaining: u64) -> Option<Du
 mod tests {
     use super::*;
 
-    /// What 0.3.0 stored is printed as this version prints it.
     #[test]
     fn stored_symbols_are_printed_as_ascii() {
         let stored = [0x2014_u32, 0x00B1, 0x00D7, 0x2026]
@@ -459,8 +419,7 @@ mod tests {
         let mut schedule = ProgressSchedule::new(10, 0, 0);
         assert!(!schedule.due(9));
         assert!(schedule.due(10));
-        // The next boundary is ten units after the block that was printed,
-        // not after the boundary it was scheduled on.
+        // The next boundary is ten units after the printed block.
         assert!(!schedule.due(19));
         assert!(schedule.due(21));
     }
@@ -487,12 +446,12 @@ mod tests {
         let started = Instant::now();
         let at = |millis| started + Duration::from_millis(millis);
         let mut schedule = ProgressSchedule::started_at(2, 1, 0, started);
-        // A boundary inside the floor is withheld, and the next poll after
-        // the floor expires prints it.
+        // A boundary inside the floor is withheld and printed by the first poll
+        // after it.
         assert!(!schedule.due_at(2, at(500)));
         assert!(schedule.due_at(2, at(1_000)));
-        // The floor counts from the block just printed: two more boundaries
-        // inside it are one block once it has elapsed, not two.
+        // The floor counts from the printed block, and two boundaries inside it
+        // become one block.
         assert!(!schedule.due_at(4, at(1_500)));
         assert!(!schedule.due_at(6, at(1_900)));
         assert!(schedule.due_at(6, at(2_000)));

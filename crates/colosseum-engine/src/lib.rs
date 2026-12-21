@@ -1,7 +1,6 @@
-//! Engine-facing adapters for the CLI: the one-game UCI runner with PGN
-//! rendering, openings and incident forensics (feature `runner`), the OS
-//! topology, allowed-CPU and affinity adapters behind CPU placement (feature
-//! `platform`), and the host-load sampler.
+//! The one-game UCI runner with PGN, openings and incident reports (feature
+//! `runner`), and the operating-system adapters for CPU topology, placement,
+//! affinity and host load.
 
 pub mod affinity;
 pub mod allowed_cpus;
