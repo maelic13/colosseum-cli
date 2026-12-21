@@ -197,7 +197,8 @@ mod tests {
             allocated_cpus: CpuAllocation::Enforced(vec![1.into()]),
             ..EngineLaunchSpec::path_only("engine".into())
         };
-        let plan = plan_execution(
+        let plan = plan_execution_on(
+            || panic!("CPUs given by hand need no reading of the host"),
             &engine_a,
             &engine_b,
             1,
