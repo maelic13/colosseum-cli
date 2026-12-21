@@ -23,7 +23,7 @@ use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, paired_path_pointers};
 use crate::composition::durable::{
     DurableSession, ResultsFailure, ResumeFacts, announce_resume, begin_host_load, log_stop,
-    open_run, publish_final, record_run_results, settle, with_progress,
+    note_thread_warnings, open_run, publish_final, record_run_results, settle, with_progress,
 };
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
@@ -133,6 +133,7 @@ pub(crate) async fn run_calibration(
                 wave_shape: None,
                 overlap_shape: None,
                 rail_warnings: None,
+                thread_warnings: &prepared.execution.threads_over_cpus,
                 run_directory: preview_run_directory(
                     command.conditions.run_directory.as_deref(),
                     &prepared.resolved,
@@ -236,6 +237,9 @@ pub(crate) async fn run_calibration(
             "calibration run directory: {}",
             directory.paths().root.display()
         );
+    }
+    if let Err(failure) = note_thread_warnings(&request.execution, &mut recorder) {
+        return failure.exit();
     }
     let host_load = match begin_host_load(
         &command.conditions.host_load,

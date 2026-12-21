@@ -17,8 +17,8 @@ use crate::cancellation::Cancellation;
 use crate::composition::CANCELLED_EXIT_CODE;
 use crate::composition::conditions::{current_directory, shared_flags};
 use crate::composition::durable::{
-    OpenedJournal, ResumeFacts, announce_resume, begin_host_load, open_journal, publish_final,
-    settle, with_progress,
+    OpenedJournal, ResumeFacts, announce_resume, begin_host_load, note_thread_warnings,
+    open_journal, publish_final, settle, with_progress,
 };
 use crate::composition::shared::{
     MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, preview_run_directory,
@@ -107,6 +107,7 @@ pub(crate) async fn run_spsa_command(
                     )
                 }),
                 rail_warnings: Some(rail_warnings),
+                thread_warnings: &execution.threads_over_cpus,
                 run_directory: preview_run_directory(
                     conditions.run_directory.as_deref(),
                     &resolved,
@@ -297,6 +298,9 @@ pub(crate) async fn run_spsa_command(
     })) {
         eprintln!("run record failed: {error}");
         return ExitCode::from(3);
+    }
+    if let Err(failure) = note_thread_warnings(&execution, &mut recorder) {
+        return failure.exit();
     }
     let host_load =
         match begin_host_load(&conditions.host_load, &execution, &mut recorder, machine).await {

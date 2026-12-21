@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 27** (`I1`): A warning when an engine's threads outnumber its CPUs.
+**Now: 23** (`R2`, then `I2`): How many cores an engine kept busy.
 
 ## History — CLOSED
 
@@ -20,7 +20,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [ ] **24** NPS reads with more than two arms — **I2**
 - [ ] **25** A loaded NPS read, and process CPU time — **R2, then I2**
 - [ ] **26** Engine processes at a raised priority — **R2**
-- [ ] **27** A warning when an engine's threads outnumber its CPUs — **I1**
+- [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [ ] **28** A bestmove sent while pondering — **I1**
 - [ ] **29** How soon a ponderhit came after `go ponder` — **I1**
 <!-- end of generated board -->

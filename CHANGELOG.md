@@ -9,6 +9,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **A warning when an engine has more threads than CPUs.** With `Threads=2`
+  and the default one core per game, `--placement auto` runs a two-thread
+  engine on one logical CPU. The dry run and the run now say so on standard
+  error, `--dry-run --json` lists each such engine in `thread_warnings`, and
+  `run-record.json` keeps it as a `threads-over-cpus` anomaly. Nothing is
+  refused, and `--placement off` and an explicit CPU list warn of nothing.
+  See [docs/cli/cpu-topology.md](docs/cli/cpu-topology.md)
+
 ## [0.6.0] — 2026-12-16
 
 SPSA tunes that keep every slot busy, more to measure, and nothing decided

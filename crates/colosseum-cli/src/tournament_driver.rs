@@ -355,6 +355,8 @@ pub async fn run_tournament(
                 placement_policy: request.execution.placement_policy.clone(),
                 slots: vec![slot],
                 hash_memory: request.execution.hash_memory.clone(),
+                // Said once for the whole run, when it starts.
+                threads_over_cpus: Vec::new(),
             };
             let (openings, opening) = request.openings.select_encounter(scheduled.encounter);
             let time_control = request.time_control;

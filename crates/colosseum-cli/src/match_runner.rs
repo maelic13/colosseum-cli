@@ -480,6 +480,101 @@ mod tests {
         );
     }
 
+    /// The plan of slots on a 32-core SMT host, hosting `engines`.
+    fn hosting(
+        allocation: SlotAllocation,
+        policy: CpuPlacementPolicy,
+        engines: &[&EngineLaunchSpec],
+    ) -> MatchExecutionPlan {
+        plan_execution_on(
+            || Ok(smt_host(32)),
+            engines[0],
+            engines[1],
+            2,
+            allocation,
+            placement_for_engines(policy, engines.iter().copied()),
+            None,
+        )
+        .unwrap()
+        .hosting(engines)
+    }
+
+    #[test]
+    fn auto_placement_names_every_engine_with_more_threads_than_its_slot_has_cpus() {
+        let shared = |cores_per_game| SlotAllocation::Shared { cores_per_game };
+        let auto = CpuPlacementPolicy::default;
+        let named = |name: &str, threads: &str| EngineLaunchSpec {
+            label: Some(name.into()),
+            ..with_threads(threads)
+        };
+        let one = named("one", "1");
+        let two = named("two", "2");
+        let four = named("four", "4");
+
+        let plan = hosting(shared(1), auto(), &[&one, &two]);
+        assert_eq!(
+            plan.threads_over_cpus,
+            [ThreadsOverCpus {
+                engine: "two".into(),
+                threads: 2,
+                logical_cpus: 1,
+            }]
+        );
+        // The configuration's hash is over the plan, so the plan says nothing.
+        assert!(
+            serde_json::to_value(&plan)
+                .unwrap()
+                .get("threads_over_cpus")
+                .is_none()
+        );
+
+        // A tournament's slots host every participant, not only the first two.
+        let plan = hosting(shared(2), auto(), &[&one, &two, &four]);
+        assert_eq!(
+            plan.threads_over_cpus,
+            [ThreadsOverCpus {
+                engine: "four".into(),
+                threads: 4,
+                logical_cpus: 2,
+            }]
+        );
+
+        // Disjoint slots are judged by each engine's own cores, and a tune's
+        // one engine on both sides is named once.
+        let own = |cores_per_engine| SlotAllocation::PerEngine { cores_per_engine };
+        let plan = hosting(own(2), auto(), &[&four, &four]);
+        assert_eq!(plan.threads_over_cpus.len(), 1);
+        assert_eq!(plan.threads_over_cpus[0].logical_cpus, 2);
+        let plan = hosting(own(4), auto(), &[&four, &four]);
+        assert!(plan.threads_over_cpus.is_empty());
+    }
+
+    #[test]
+    fn threads_within_the_slot_placement_off_and_an_explicit_list_warn_of_nothing() {
+        let shared = |cores_per_game| SlotAllocation::Shared { cores_per_game };
+        let one = with_threads("1");
+        let four = with_threads("4");
+        let unset = EngineLaunchSpec::path_only("engine".into());
+        let explicit = CpuPlacementPolicy::Explicit {
+            cpus: (0..4).map(Into::into).collect(),
+        };
+        for (cores, policy, engine) in [
+            (4, CpuPlacementPolicy::default(), &four),
+            (6, CpuPlacementPolicy::default(), &four),
+            (1, CpuPlacementPolicy::default(), &one),
+            (1, CpuPlacementPolicy::default(), &unset),
+            (1, CpuPlacementPolicy::Off, &four),
+            (1, explicit, &four),
+        ] {
+            let plan = hosting(shared(cores), policy.clone(), &[engine, engine]);
+            assert!(
+                plan.threads_over_cpus.is_empty(),
+                "{policy:?}, {cores} cores: {:?}",
+                plan.threads_over_cpus
+            );
+        }
+    }
+
     #[test]
     fn a_tournament_follows_any_participant_that_runs_several_threads() {
         let one = with_threads("1");

@@ -19,9 +19,78 @@ pub struct MatchExecutionPlan {
     pub placement_policy: CpuPlacementPolicy,
     pub slots: Vec<GameSlotCpuAllocation>,
     pub hash_memory: HashMemoryReport,
+    /// The hosted engines `auto` placement gives fewer logical CPUs than
+    /// they have threads. Said beside the plan, never inside it: a resolved
+    /// configuration holds the plan, and its hash must not change.
+    #[serde(skip)]
+    pub threads_over_cpus: Vec<ThreadsOverCpus>,
+}
+
+/// One engine whose configured threads outnumber the logical CPUs of its
+/// slot. A warning, never a refusal: it can be the user's choice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadsOverCpus {
+    pub engine: String,
+    pub threads: u64,
+    pub logical_cpus: usize,
+}
+
+impl ThreadsOverCpus {
+    /// The code of the anomaly a run record keeps it under.
+    pub const ANOMALY_CODE: &'static str = "threads-over-cpus";
+
+    #[must_use]
+    pub fn message(&self) -> String {
+        let cpus = match self.logical_cpus {
+            1 => "1 logical CPU".to_owned(),
+            count => format!("{count} logical CPUs"),
+        };
+        format!(
+            "{} has {} threads but its game slot gives it {cpus}; --cores-per-game or --cores-per-engine gives it more",
+            self.engine, self.threads
+        )
+    }
 }
 
 impl MatchExecutionPlan {
+    /// Note which of the engines these slots host have more threads than
+    /// logical CPUs. Only `auto` placement is judged: `off` confines nothing,
+    /// and an explicit CPU list is the user's own statement.
+    #[must_use]
+    pub fn hosting(mut self, engines: &[&EngineLaunchSpec]) -> Self {
+        self.threads_over_cpus.clear();
+        if !matches!(self.placement_policy, CpuPlacementPolicy::Auto { .. }) {
+            return self;
+        }
+        let Some(logical_cpus) = self
+            .slots
+            .iter()
+            .flat_map(|slot| [&slot.engine_a, &slot.engine_b])
+            .filter_map(|placement| match &placement.allocation {
+                CpuAllocation::Unrestricted => None,
+                CpuAllocation::Advisory(cpus) | CpuAllocation::Enforced(cpus) => Some(cpus.len()),
+            })
+            .min()
+        else {
+            return self;
+        };
+        for engine in engines {
+            let Some(threads) = configured_threads(engine) else {
+                continue;
+            };
+            let warning = ThreadsOverCpus {
+                engine: engine.display_name(),
+                threads,
+                logical_cpus,
+            };
+            // An SPSA tune hosts one engine on both sides.
+            if threads > logical_cpus as u64 && !self.threads_over_cpus.contains(&warning) {
+                self.threads_over_cpus.push(warning);
+            }
+        }
+        self
+    }
+
     /// The free-slot pool of one run of this plan. A plan whose slots do not
     /// match its concurrency is refused: sharing a slot is the defect the
     /// pool exists to prevent.
@@ -170,6 +239,7 @@ pub fn plan_execution_on(
             formula: "concurrency x (engine-a Hash + engine-b Hash)".into(),
             trusted_budget_mb: trusted_memory_budget_mb,
         },
+        threads_over_cpus: Vec::new(),
     })
 }
 
@@ -202,18 +272,23 @@ pub fn placement_for_engines<'a>(
     }
 }
 
-/// Whether an engine is configured to search with more than one thread: its
-/// thread-count option, recognised by name, is set above one. An engine whose
-/// thread option is left unset runs at its own default, which the harness
-/// cannot know and counts as one thread.
+/// Whether an engine is configured to search with more than one thread. An
+/// engine whose thread option is left unset counts as one thread.
 pub(crate) fn runs_several_threads(engine: &EngineLaunchSpec) -> bool {
+    configured_threads(engine).is_some_and(|threads| threads > 1)
+}
+
+/// The threads an engine is configured to search with: its thread-count
+/// option, recognised by name. `None` when that is left unset, since the
+/// engine then runs at its own default, which the harness cannot know.
+fn configured_threads(engine: &EngineLaunchSpec) -> Option<u64> {
     engine
         .options
         .iter()
         .filter(|(name, _)| is_thread_option(name))
         .filter_map(|(_, value)| value.command_value())
         .filter_map(|value| value.trim().parse::<u64>().ok())
-        .any(|threads| threads > 1)
+        .max()
 }
 
 pub(super) fn configured_hash_mb(engine: &EngineLaunchSpec) -> Option<u64> {
