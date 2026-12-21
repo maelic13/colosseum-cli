@@ -219,6 +219,16 @@ them. At most as many can run as the host has fast cores
 need some of those too, so use fewer. The arms then exchange no real cores,
 only their places in the schedule.
 
+**Leave two fast cores free where you can.** On an Apple M4, which has four, two
+copies of one engine read within 0.05% of each other either way. With two
+engines at once every cycle of an arm stayed within 0.7% of its median. With
+four, each engine was 14 to 17% slower and slowed further during the read, so
+that cycles 25 seconds apart differed by 7 to 9%. Both arms slowed alike, so their
+difference held, but a rule that drops cycles by their deviation would drop good
+ones, and the rates themselves are not comparable between reads. An arm has at
+most N/2 builds, so two engines allow one build in each arm and give no
+t-interval: on a Mac with four fast cores, an interval needs all four.
+
 The summary says `not pinned`, `design.loaded.pinned` is `false`, and `cpus` is
 empty for every engine. Where the system tells how much CPU time ran on
 efficiency cores, as macOS 13 and later do, each engine has it as `efficiency_cpu_ns` and

@@ -596,7 +596,6 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
-| 35 | a Mac |
 | 36 | a Windows Arm64 PC |
 | 37 | a run of the checks |
 
@@ -884,7 +883,7 @@ it is, because Windows decides which real core a WSL process runs on.
   capacities, lists that miss a core, differing capacities, one type with and
   without evidence, a mixed processor the kernel does not split, a virtual
   machine; on the host itself every core is counted once. The macOS counts
-  compile and have not run (step 35). No Linux host outside WSL has been read.
+  were read on a Mac in step 35. No Linux host outside WSL has been read.
 - **33 Loaded and scaling reads without pinning — `R2`, then `I2`, DONE
   2026-12-21.** Apple
   offers no hard pinning, so both reads are refused on macOS. They can run
@@ -938,23 +937,60 @@ it is, because Windows decides which real core a WSL process runs on.
   closing, no engine and no guard was left, and a pipe reading the CLI's output
   closed, within 1 ms of the kill. While the match ran, the guard held its own
   pipe open and nothing else, and had used 0.01 s of CPU time.
-- **35 The readings of macOS — `V`, then `I2`.** The CPU time, page faults
-  and efficiency-core time of a process, and the counts of performance and
-  efficiency cores, written from Apple's published headers and not yet run.
+- **35 The readings of macOS — `V`, then `I2`, DONE 2026-12-21.** The CPU
+  time, page faults and efficiency-core time of a process, and the counts of
+  performance and efficiency cores, written from Apple's published headers.
   **Exit:** on an Apple Silicon Mac the CPU time of a spinning process agrees
   with wall time at 5 ms and 50 ms, the efficiency-core time is right for a
   process kept there, the suite passes, and a loaded null read is recorded
   with its spread.
 
-  **Written, not run on a Mac.** `cpu_time/macos.rs` reads `proc_pid_rusage`,
-  version 6 with the time on performance cores and version 4 before macOS 13,
-  and the page faults of `proc_pidinfo`; `core_types.rs` reads
-  `hw.perflevel*`. The layouts and names were compared with Apple's published
-  headers (xnu `main`, 2026-12-21), which call level 0 the fastest. All of it
-  compiles for both Mac targets. Open: whether the times are in Mach units, as
-  assumed and as the host load already assumes, and what Rosetta makes of
-  them; whether a search of 5 ms is resolved; how the system spreads the
-  engines, and how many fast cores a loaded read can really use.
+  **Done.** `cpu_time/macos.rs` reads `proc_pid_rusage`, version 6 with the
+  time on performance cores and version 4 before macOS 13, and the page faults of
+  `proc_pidinfo`; `core_types.rs` reads `hw.perflevel*`. Measured on an Apple M4
+  with four performance and six efficiency cores, macOS 27.3:
+
+  - *Core types:* `capabilities` gives 4 performance, then 6 efficiency, as
+    `sysctl` does.
+  - *The clock:* the times are in Mach units, as assumed. CPU over wall time of a
+    spinning fixture is 0.997 to 0.999 at 50 ms and 0.989 to 0.995 at 5 ms, with
+    no steps, so one search is resolved.
+  - *Efficiency cores:* a fixture under `taskpolicy -b` has a share of 1.0 in
+    all 16 engine cycles, and without it of 0.0023 at most.
+  - *Rosetta:* the whole suite runs as an Intel build. The new tests failed there:
+    a translated process is told that a Mach unit is 1 ns while the kernel still
+    counts 24 MHz units, so every CPU time was 41.7 times too small, in the host
+    load as well, which has been so since it was added. Such a process now takes
+    the rate from `hw.tbfrequency`, and Intel and Arm builds of the CLI read
+    Intel and Arm engines alike. Native processes convert as before. This says
+    nothing of a real Intel Mac, which was not read.
+
+  Tests: the CPU time against `getrusage`, which counts in microseconds, in both
+  places that convert it, and a background process whose time is on efficiency
+  cores (`cpu_time/macos.rs`, `host_load/os.rs`). Each fails with its bug planted:
+  no conversion, and the performance-core time taken as the share.
+
+  *Loaded null reads:* Basilisk 1.11.0, copies that differ in appended bytes, 120
+  positions at 150,000 nodes, 64 MB, six cycles in 26 to 31 s. The reads ran in
+  the order of the columns 1, 3, 2, 4, with only the desktop running beside them.
+  A cycle's rate here is the mean over all its engines.
+
+  | | 2 engines | 2 again | 4 engines | 4 again |
+  |---|---|---|---|---|
+  | B against A | −0.049% | −0.025% | +0.005% | −0.037% |
+  | Welch 95% | one build an arm | one build an arm | −0.14% to +0.15% | −0.17% to +0.10% |
+  | median cycle rate, MNPS | 4.14 | 4.13 | 3.55 | 3.43 |
+  | cycles from their median | −0.45% to +0.35% | −0.05% to +0.03% | −2.0% to +6.3% | −2.1% to +4.8% |
+  | CPU over wall, median | 0.9988 | 0.9987 | 0.9972 | 0.9970 |
+  | CPU over wall, lowest | 0.9973 | 0.9986 | 0.9970 | 0.9930 |
+  | efficiency share, mean | 0.14% | 0.03% | 0.85% | 1.45% |
+  | efficiency share, highest | 0.75% | 0.06% | 1.78% | 3.50% |
+
+  No search differed. With all four fast cores the engines stayed on them, but
+  each was 14 to 17% slower and its rate fell in every cycle of both reads. Shared
+  cache and a falling processor clock are both possible causes; neither was
+  measured. Both arms slowed alike, so the difference held. `docs/cli/nps.md`
+  advises to leave two fast cores free; the limit stays at their number.
 - **36 The readings of Windows Arm64 — `V`, then `I2`.** `held_ns` and
   `nps --loaded` need a CPU clock that resolves a search. Windows x64 counts
   a process's cycles against the time-stamp counter; whether the same call

@@ -28,7 +28,8 @@ pub(crate) use platform::ProcessCpu;
 pub struct ProcessSample {
     /// User and kernel CPU time in nanoseconds, exact enough for one search.
     pub cpu_ns: u64,
-    /// Kernel CPU time in nanoseconds, in steps of the system's clock tick.
+    /// Kernel CPU time in nanoseconds, in steps of the clock tick on Windows and
+    /// Linux.
     pub kernel_ns: u64,
     /// Soft and hard faults.
     pub page_faults: u64,

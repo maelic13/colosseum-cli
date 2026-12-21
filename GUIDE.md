@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now: 35** (`V`, then `I2`): The readings of macOS. Waits for a Mac.
+**Now: 36** (`V`, then `I2`): The readings of Windows Arm64. Waits for a Windows Arm64 PC.
 
 ## History — CLOSED
 
@@ -28,7 +28,7 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **32** Which cores are fast — DONE 2026-12-21
 - [x] **33** Loaded and scaling reads without pinning — DONE 2026-12-21
 - [x] **34** End the engines when the CLI is killed on macOS — DONE 2026-12-21
-- [ ] **35** The readings of macOS — **V, then I2**
+- [x] **35** The readings of macOS — DONE 2026-12-21
 - [ ] **36** The readings of Windows Arm64 — **V, then I2**
 - [ ] **37** Tests on the three platforms that have none — **I1**
 <!-- end of generated board -->

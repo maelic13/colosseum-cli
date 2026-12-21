@@ -65,6 +65,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Engines end when the CLI is killed on macOS.** One that did not notice that
   its input had closed could run on alone.
+- **The Intel build measures host load correctly on Apple Silicon.** Under
+  Rosetta it took an engine's CPU time as 42 times smaller than it was, so the
+  engines' own work counted as outside load.
 - **A run's `--json` output and its record hold the same host load.** The
   output could count one more half-second interval, which closed after
   `run-record.json` was finished.
