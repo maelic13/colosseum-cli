@@ -1,7 +1,7 @@
 # Colosseum CLI — development guide
 
 <!-- board: generated from PLAN.md by `python tools/guide_board.py`; edit PLAN.md, never this block -->
-**Now:** no step in the order of work.
+**Now: 30** (`I2`): Pin an engine before its first instruction on Linux.
 
 ## History — CLOSED
 
@@ -23,6 +23,14 @@ exit documents and the [ADRs](docs/architecture/adr/README.md).
 - [x] **27** A warning when an engine's threads outnumber its CPUs — DONE 2026-12-21
 - [x] **28** A bestmove sent while pondering — DONE 2026-12-21
 - [x] **29** How soon a ponderhit came after `go ponder` — DONE 2026-12-21
+- [ ] **30** Pin an engine before its first instruction on Linux — **I2**
+- [ ] **31** CPU time of an engine on Linux — **I2**
+- [ ] **32** Which cores are fast — **R2, then I2**
+- [ ] **33** Loaded and scaling reads without pinning — **R2, then I2**
+- [ ] **34** End the engines when the CLI is killed on macOS — **I2**
+- [ ] **35** The readings of macOS — **V, then I2**
+- [ ] **36** The readings of Windows Arm64 — **V, then I2**
+- [ ] **37** Tests on the three platforms that have none — **I1**
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from

@@ -595,6 +595,14 @@ row; a finished step leaves the table in the commit that finishes it.
 
 | Step | Waits for |
 |---|---|
+| 30 | — |
+| 31 | 30 |
+| 32 | — |
+| 33 | 31 |
+| 34 | a Mac |
+| 35 | 33, a Mac |
+| 36 | 33, a Windows Arm64 PC |
+| 37 | a run of the checks |
 
 ### History — CLOSED
 
@@ -808,6 +816,72 @@ qualifies and decides for itself. Step 25 is what Basilisk still lacks.
   searches without `h=`, which are the `ponderhit`s, and each is the
   opponent's charged time plus under 2 ms, but for one with 16 ms of uncharged
   time.
+
+**Platform gaps (30–37).** On 2026-12-21 the maintainer asked for the
+platform gaps to close before 0.7.0. Three rules hold for all of them.
+Windows x64, ordinary reads and games stay as they are on every platform.
+What a platform cannot do is refused with the reason, in the command and in
+`capabilities`. A figure from WSL shows that code works, never how accurate
+it is, because Windows decides which real core a WSL process runs on.
+
+- **30 Pin an engine before its first instruction on Linux — `I2`.** `nps`
+  pins an engine while it is still suspended on Windows. On Linux the engine
+  already runs when its mask is set, so its first instructions run on the
+  CLI's CPUs, and an engine that sizes itself by its CPU mask reads the wrong
+  one. The mask is set between fork and exec, and the adapter then sets and
+  verifies it as before. Games start their engines as they do today.
+  **Exit:** in WSL an engine's own first reading of its mask is the requested
+  one while the later step has done nothing, and the test fails without the
+  early mask.
+- **31 CPU time of an engine on Linux — `I2`.** `held_ns`, `kernel_ns` and
+  `page_faults` of a search, and with them `nps --loaded`, exist on Windows
+  x64 only. Linux gives the CPU time by the process's CPU clock, which
+  [`cpus-kept-busy.md`](docs/architecture/cpus-kept-busy.md) found right for
+  short searches, and the other two in `/proc/<pid>/stat`. **Exit:** the
+  loaded read's tests and the counters' tests pass in WSL as on Windows, and
+  the documents name each platform's source and resolution.
+- **32 Which cores are fast — `R2`, then `I2`.** `capabilities` reports the
+  core classes with the cores of each: on Linux also from the kernel's lists
+  of an Intel hybrid's core types, since `cpu_capacity` is missing on older
+  x86 kernels, and on macOS as counts from `hw.perflevel*`. *Open (`R2`):*
+  what a host without either source may claim, and whether `--placement auto`
+  should use the new source. **Exit:** on recorded host layouts each source
+  gives the right classes, a virtual machine and an unclear host say why they
+  have none, and no placement changes.
+- **33 Loaded and scaling reads without pinning — `R2`, then `I2`.** Apple
+  offers no hard pinning, so both reads are refused on macOS. They can run
+  unpinned, with at most as many engines or threads as the host has
+  performance cores, when the output, the JSON and the documents say that
+  nothing was pinned, and how much of the CPU time ran on efficiency cores
+  where that can be read. Everything a platform must supply sits behind one
+  description of the host, so a platform adds its readings and nothing else
+  changes. `--cores` and hard placement stay refused. **Exit:** with a
+  synthetic host both reads run unpinned on every platform with the right
+  limits, labels and figures, `--cores` is refused where pinning is missing,
+  and pinned reads and their hashes are unchanged.
+- **34 End the engines when the CLI is killed on macOS — `I2`.** Windows ends
+  them with a job object and Linux with a parent-death signal. macOS has
+  neither, so an engine lives on until it notices that its input closed.
+  **Exit:** on a Mac, a killed CLI leaves no engine behind, even one that
+  ignores the end of its input, and an ordinary stop still works.
+- **35 The readings of macOS — `V`, then `I2`.** The CPU time, page faults
+  and efficiency-core time of a process, and the counts of performance and
+  efficiency cores, written from Apple's published headers and not yet run.
+  **Exit:** on an Apple Silicon Mac the CPU time of a spinning process agrees
+  with wall time at 5 ms and 50 ms, the efficiency-core time is right for a
+  process kept there, the suite passes, and a loaded null read is recorded
+  with its spread.
+- **36 The readings of Windows Arm64 — `V`, then `I2`.** `held_ns` and
+  `nps --loaded` need a CPU clock that resolves a search. Windows x64 counts
+  a process's cycles against the time-stamp counter; whether the same call
+  has a usable, constant rate on Arm64 is not known, and it is not guessed.
+  **Exit:** the rate is measured on such a PC, on each of its core types; if
+  it is constant the reads are enabled there with that evidence, and if not
+  the refusal and the documents say what was found.
+- **37 Tests on the three platforms that have none — `I1`.** Linux Arm64,
+  Windows Arm64 and macOS Intel get an archive and a smoke test but no test
+  run. **Exit:** the suite runs on all three in every pull request within the
+  8 minutes of S6, or the cheapest useful form does, with its cost recorded.
 
 ### Deferred
 
