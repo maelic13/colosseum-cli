@@ -53,9 +53,9 @@ To check a download arrived intact, compare its SHA-256 with the digest GitHub
 shows beside that asset on the release page:
 
 ```text
-Get-FileHash colosseum-cli-0.6.0-windows-x64.zip
-sha256sum colosseum-cli-0.6.0-linux-x64.tar.gz
-shasum -a 256 colosseum-cli-0.6.0-macos-arm64.tar.gz
+Get-FileHash colosseum-cli-0.7.0-windows-x64.zip
+sha256sum colosseum-cli-0.7.0-linux-x64.tar.gz
+shasum -a 256 colosseum-cli-0.7.0-macos-arm64.tar.gz
 ```
 
 The three lines are Windows, Linux and macOS respectively. If you pin a version

@@ -50,10 +50,12 @@ fn stub_pair(command: &mut Command) {
     command.args([
         "--a-engine-arg=__uci-stub",
         "--b-engine-arg=__uci-stub",
+        // The engine answers at once. A tight limit would let a slow host
+        // decide a game, and the resumed run would differ from the other.
         "--a-movetime-ms",
-        "5",
+        "5000",
         "--b-movetime-ms",
-        "5",
+        "5000",
         "--max-moves",
         "2",
         "--seed",
@@ -305,7 +307,7 @@ fn a_tournament_stops_cleanly_and_resumes_to_the_uninterrupted_standings() {
                 "c",
                 "--engine-arg=__uci-stub",
                 "--movetime-ms",
-                "5",
+                "5000",
                 "--max-moves",
                 "2",
                 "--games-per-pair",
@@ -389,7 +391,7 @@ fn a_position_suite_stops_cleanly_and_resumes_without_repeating_a_position() {
             .arg(engine())
             .arg("--engine-arg=__uci-stub")
             .arg(&input)
-            .args(["--movetime-ms", "5", "--dir"])
+            .args(["--movetime-ms", "5000", "--dir"])
             .arg(directory);
         command
     };
