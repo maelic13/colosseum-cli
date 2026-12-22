@@ -13,7 +13,7 @@ colosseum-cli capabilities
 
 `--version` names the version and the commit the binary was built from,
 with `dirty` when its sources differed from that commit (a release archive's
-never do): `colosseum-cli 0.6.0 (<40-character commit>)`. `self-test` uses an
+never do): `colosseum-cli 0.7.0 (<40-character commit>)`. `self-test` uses an
 internal deterministic UCI fixture; it needs no engine or network.
 `capabilities` reports the same build identity, topology, process
 restrictions and whether hard CPU affinity can be enforced on this host.

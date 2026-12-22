@@ -9,6 +9,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-22
+
+Speed reads under the load of a real test, and most of what only Windows on
+x64 could measure now on Linux, macOS and Windows on Arm too. `--placement
+auto` changes on processors with fast and slow cores: it refuses there and
+lists the cores to choose from. Runs interrupted under 0.6.0 resume, except
+those with `--placement auto` on such a processor.
+
+### Highlights
+- **Speed under load**: `nps --loaded N` runs many engines at once and times
+  each by its own CPU time.
+- **The same diagnostics everywhere**: how long an engine was kept off its
+  processors is now read on Linux, macOS and Windows on Arm too.
+- **`--placement auto` no longer chooses between fast and slow cores.** On a
+  hybrid processor it prints the CPUs of each type for you to pick;
+  `capabilities` lists them as well.
+- **Speed and depth by side**, over a run and over each fifth of it, in `stats`
+  and the results.
+- **Pondering checked**: a `bestmove` sent too early is counted, and so is how
+  soon each `ponderhit` came.
+- **A warning when an engine has more threads than CPUs** in its game slot.
+- **macOS**: thread-scaling reads run, without pinning and saying so, and no
+  engine outlives a CLI that was killed.
+
 ### Added
 - **A warning when an engine has more threads than CPUs.** With `Threads=2`
   and the default one core per game, `--placement auto` runs a two-thread
@@ -31,22 +55,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `results.txt`, `result.json` and `stats` give each engine's number of
   `ponderhit`s with the smallest and the median gap.
   See [docs/cli/stats.md](docs/cli/stats.md)
-
 - **Speed under load.** `nps --loaded N` runs N one-thread engines at once,
   half for each arm, each on a physical core of its own, so both arms meet the
   memory traffic and shared cache of a real test. Each engine is timed by its
   process's CPU time. The arms exchange cores every cycle, `--count-positions`
   says how many positions count, and an engine that is done keeps searching
   until the last one is. Everything else works as in other reads, `--dir`
-  included. It needs Windows, Linux or macOS, and
-  `--state session`; macOS cannot pin, and its reads say so.
+  included. It needs `--state session`. macOS cannot pin, and its reads say so.
   See [docs/cli/nps.md](docs/cli/nps.md#a-loaded-read)
-
 - **On Windows Arm64, Linux and macOS, how long an engine was kept off its
-  processors.**
-  `games.jsonl` and the report of a lost game give `held_ns`, `kernel_ns` and `page_faults`
-  of each side's searches there too, as on x86-64 Windows. `capabilities` says
-  which clock reads an engine's CPU time, or why there is none.
+  processors.** `games.jsonl` and the report of a lost game give `held_ns`,
+  `kernel_ns` and `page_faults` of each side's searches there too, as on x86-64
+  Windows. `capabilities` says which clock reads an engine's CPU time, or why
+  there is none.
   See [docs/cli/run-directories.md](docs/cli/run-directories.md)
 - **Which cores are fast.** `capabilities` lists the host's core types with
   their cores, the fastest first (`core_types`), or says why they are not known.
@@ -57,7 +78,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   process and refused the sweep before. It uses at most as many threads as there
   are fast cores, and its output says that nothing was pinned.
   See [docs/cli/nps.md](docs/cli/nps.md#without-pinning)
-
 - **Speed and depth by side.** `stats`, `result.json` and `results.txt` give
   each engine's nodes per second over its own time, without the harness's
   round trip, and for a two-engine run the ratio of the sides, and each side's

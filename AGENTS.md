@@ -178,7 +178,8 @@ consistency validation; they do not require rerunning unchanged Rust tests.
   work is summarised in a `— CLOSED` group, which the board shows, and a
   finished step's text moves to its release's record under
   `docs/architecture/` when the release is prepared
-  (`cli-0.6.0-record.md` holds steps 1–22). The command specifications the
+  (`cli-0.6.0-record.md` holds steps 1–22, `cli-0.7.0-record.md` steps
+  23–39). The command specifications the
   CLI was built against are `docs/architecture/specification.md`; each
   command's current contract is its page in `docs/cli/`.
 - Each guide's board is generated from its plan by `python

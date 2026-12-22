@@ -84,7 +84,7 @@ reads the portable archive back with its smoke script unless `--no-smoke`.
 
 ```bash
 cargo xtask package cli                       # this host's portable archive
-cargo xtask release-check v0.6.0
+cargo xtask release-check v0.7.0
 ```
 
 The CLI's build script (`crates/colosseum-cli/build.rs`) records the commit
@@ -205,7 +205,7 @@ notes in [`CHANGELOG.md`](../CHANGELOG.md). Releases are plain `vX.Y.Z` tags
 (ADR-0012); validate a prepared tag locally with:
 
 ```bash
-cargo xtask release-check v0.6.0
+cargo xtask release-check v0.7.0
 ```
 
 `release-check` validates the tag's shape, that the manifest carries exactly
@@ -328,7 +328,7 @@ declaring one supported is a recurring procedure in `PLAN.md` §S8.
 4. **Repair.** A failed tag run publishes nothing. Delete the tag locally and
    on `origin`, fix `master` through a pull request, and tag again.
 5. **Reopen.** The next pull request into `master` that changes the product
-   bumps its version to the next one with `-dev` (`0.7.0-dev`), so a build
+   bumps its version to the next one with `-dev` (`0.8.0-dev`), so a build
    between releases never reports a released version. A `-dev` candidate
    proposes nothing and skips the release check, and no tag can publish one.
    The changelog's `[Unreleased]` grows as user-facing changes land, so step

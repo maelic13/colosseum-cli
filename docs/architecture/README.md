@@ -33,6 +33,7 @@ repository's history at `56cbd00`, and their decisions are in the ADRs.
 | [`phase-10-qualification.md`](phase-10-qualification.md) | Real-engine qualification: scale, verdict, ratings, tuning recovery and symmetry figures |
 | [`requests-record.md`](requests-record.md) | The engine projects' first requests, 12.1–12.11, with their evidence |
 | [`cli-0.6.0-record.md`](cli-0.6.0-record.md) | The requests plan's steps 1–22, released as CLI 0.6.0, with the projects' adoption review |
+| [`cli-0.7.0-record.md`](cli-0.7.0-record.md) | The requests plan's steps 23–39, released as CLI 0.7.0: the loaded read, the platform gaps and placement on hybrid processors |
 | [`cpus-kept-busy.md`](cpus-kept-busy.md) | How well each platform counts a process's CPU time, and why the CPUs an engine kept busy are not reported |
 | `cli-0.3.0-record.md` … `cli-0.5.0-record.md` | What each CLI release changed and why |
 | [`phase-0-review.md`](phase-0-review.md) | Phase 0 review of the architecture and release design |
