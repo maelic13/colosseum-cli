@@ -67,7 +67,7 @@ fn an_aborted_game_is_outside_the_sample_in_the_checkpoint_and_in_the_pgn() {
             "2",
             "--engine-arg=__uci-stub",
             "--movetime-ms",
-            "10",
+            "5000",
             "--max-moves",
             "2",
             "--max-engine-faults",

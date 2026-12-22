@@ -132,6 +132,9 @@ How the suite is laid out:
 - No test asserts a wall-clock upper bound, a throughput or a memory figure,
   or depends on which CPUs the host has; measured time is checked only from
   below.
+- A fixture engine that answers at once gets a move time far above its answer,
+  `--movetime-ms 5000`: it costs nothing, while a tight limit lets a pause on a
+  slow runner decide a game. (The stub never answers `movetime 10000`.)
 - The golden tests (`tests/cli/golden.rs`) pin what a change to how the CLI
   is put together must leave alone: each game-playing command's dry run —
   resolved configuration, what it prints, exit code, and a configuration

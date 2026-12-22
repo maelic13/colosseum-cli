@@ -40,9 +40,9 @@ fn stub_pair(command: &mut Command) {
         "--a-engine-arg=__uci-stub",
         "--b-engine-arg=__uci-stub",
         "--a-movetime-ms",
-        "5",
+        "5000",
         "--b-movetime-ms",
-        "5",
+        "5000",
         "--max-moves",
         "2",
         "--seed",
@@ -96,7 +96,7 @@ fn a_tournament_whose_last_game_was_scored_reports_completed_not_cancelled() {
         .arg("--engine")
         .arg(engine())
         .args(["--label", "a", "--label", "b"])
-        .args(["--engine-arg=__uci-stub", "--movetime-ms", "5"])
+        .args(["--engine-arg=__uci-stub", "--movetime-ms", "5000"])
         .args(["--max-moves", "2", "--games-per-pair", "2", "--seed", "5"])
         .args(["--max-engine-faults", "999", "--dir"])
         .arg(&run)
