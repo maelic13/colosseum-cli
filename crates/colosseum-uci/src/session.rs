@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use colosseum_application::{
-    ApplicationError, CpuAllocation, EngineInspection, EngineSession, EngineSessionFactory,
-    PortFuture, ProcessCpuTime, RuntimeParticipant, SearchLimit, SearchObservation, SearchRequest,
-    UciOptionSchema,
+    ApplicationError, CpuAllocation, EngineInspection, EngineLaunchSpec, EngineSession,
+    EngineSessionFactory, PortFuture, ProcessCpuTime, RuntimeParticipant, SearchLimit,
+    SearchObservation, SearchRequest, UciOptionSchema,
 };
 use colosseum_core::{ParticipantId, UciOption};
 
@@ -79,7 +79,7 @@ impl EngineSessionFactory for AffinityUciSessionFactory {
 
 fn open_session(
     id: ParticipantId,
-    launch: colosseum_application::EngineLaunchSpec,
+    launch: EngineLaunchSpec,
     apply_affinity: Option<ProcessAffinityFn>,
     observer: Option<SpawnObserver>,
 ) -> PortFuture<'static, Result<Box<dyn EngineSession>, ApplicationError>> {
@@ -143,12 +143,7 @@ impl EngineSession for UciSession {
                 .handshake(Duration::from_secs(10))
                 .await
                 .map_err(|error| engine_error(id, error))?;
-            Ok(EngineInspection {
-                name: process.name().map(str::to_owned),
-                author: process.author().map(str::to_owned),
-                options: process.options().iter().map(option_schema).collect(),
-                diagnostics: process.transcript(),
-            })
+            Ok(inspection(process))
         })
     }
 
@@ -263,6 +258,35 @@ impl EngineSession for UciSession {
 
     fn cpu_time(&mut self) -> Option<ProcessCpuTime> {
         self.process.as_ref()?.cpu_time()
+    }
+}
+
+/// Starts the engine, reads what its `uci` handshake advertises within
+/// `deadline`, and quits it. No option is sent.
+pub async fn inspect_engine(
+    launch: &EngineLaunchSpec,
+    deadline: Duration,
+) -> Result<EngineInspection, UciError> {
+    let mut process = EngineProcess::spawn(SpawnOptions {
+        path: launch.executable.clone(),
+        args: launch.arguments.clone(),
+        working_dir: launch.working_directory.clone(),
+        env: launch.environment.clone(),
+    })
+    .await?;
+    let handshake = process.handshake(deadline).await;
+    let inspection = inspection(&process);
+    // How the engine exits says nothing about its options.
+    let _ = process.quit(Duration::from_secs(2)).await;
+    handshake.map(|()| inspection)
+}
+
+fn inspection(process: &EngineProcess) -> EngineInspection {
+    EngineInspection {
+        name: process.name().map(str::to_owned),
+        author: process.author().map(str::to_owned),
+        options: process.options().iter().map(option_schema).collect(),
+        diagnostics: process.transcript(),
     }
 }
 

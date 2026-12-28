@@ -3,11 +3,11 @@
     "tournament",
     "run",
     "--engine",
-    "cand",
+    "<cli>",
     "--engine",
-    "base",
+    "<cli>",
     "--engine",
-    "twin",
+    "<cli>",
     "--label",
     "Alpha",
     "--label",
@@ -36,7 +36,8 @@
     "2:Threads=1",
     "--engine-env",
     "1:RUST_LOG=warn",
-    "--engine-arg-at=2:--uci",
+    "--engine-arg=__uci-stub",
+    "--engine-arg-at=2:--sleep-ms=0",
     "--engine-cwd",
     "3:sub",
     "--book",
@@ -63,16 +64,58 @@
   "stdout": {
     "command": "tournament",
     "config_sha256": "<sha256 of resolved_configuration>",
+    "engine_options": {
+      "allow_unsupported_options": false,
+      "engines": [
+        {
+          "engine": "Alpha",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "8"
+            }
+          ]
+        },
+        {
+          "engine": "Beta",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "8"
+            },
+            {
+              "name": "Threads",
+              "status": "accepted",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "engine": "Gamma",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "8"
+            }
+          ]
+        }
+      ]
+    },
     "invocations": [
       {
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {
           "RUST_LOG": "warn"
         },
-        "executable": "cand",
+        "executable": "<cli>",
         "label": "Alpha",
         "options": {
           "Hash": {
@@ -87,10 +130,11 @@
           "mode": "unrestricted"
         },
         "arguments": [
-          "--uci"
+          "__uci-stub",
+          "--sleep-ms=0"
         ],
         "environment": {},
-        "executable": "base",
+        "executable": "<cli>",
         "label": "Beta",
         "options": {
           "Hash": {
@@ -108,9 +152,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "twin",
+        "executable": "<cli>",
         "label": "Gamma",
         "options": {
           "Hash": {
@@ -240,11 +286,13 @@
                 "allocated_cpus": {
                   "mode": "unrestricted"
                 },
-                "arguments": [],
+                "arguments": [
+                  "__uci-stub"
+                ],
                 "environment": {
                   "RUST_LOG": "warn"
                 },
-                "executable": "<root>/cand",
+                "executable": "<cli>",
                 "label": "Alpha",
                 "options": {
                   "Hash": {
@@ -265,10 +313,11 @@
                   "mode": "unrestricted"
                 },
                 "arguments": [
-                  "--uci"
+                  "__uci-stub",
+                  "--sleep-ms=0"
                 ],
                 "environment": {},
-                "executable": "<root>/base",
+                "executable": "<cli>",
                 "label": "Beta",
                 "options": {
                   "Hash": {
@@ -292,9 +341,11 @@
                 "allocated_cpus": {
                   "mode": "unrestricted"
                 },
-                "arguments": [],
+                "arguments": [
+                  "__uci-stub"
+                ],
                 "environment": {},
-                "executable": "<root>/twin",
+                "executable": "<cli>",
                 "label": "Gamma",
                 "options": {
                   "Hash": {

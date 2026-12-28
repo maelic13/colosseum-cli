@@ -84,7 +84,7 @@ reads the portable archive back with its smoke script unless `--no-smoke`.
 
 ```bash
 cargo xtask package cli                       # this host's portable archive
-cargo xtask release-check v0.7.0
+cargo xtask release-check v0.7.1
 ```
 
 The CLI's build script (`crates/colosseum-cli/build.rs`) records the commit
@@ -208,7 +208,7 @@ notes in [`CHANGELOG.md`](../CHANGELOG.md). Releases are plain `vX.Y.Z` tags
 (ADR-0012); validate a prepared tag locally with:
 
 ```bash
-cargo xtask release-check v0.7.0
+cargo xtask release-check v0.7.1
 ```
 
 `release-check` validates the tag's shape, that the manifest carries exactly

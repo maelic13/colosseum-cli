@@ -18,6 +18,7 @@ mod command_line;
 mod cpu_allocation;
 mod end_of_run_results;
 mod engine_check;
+mod engine_options;
 mod engine_processes;
 mod engine_setup_faults;
 mod game_phases;

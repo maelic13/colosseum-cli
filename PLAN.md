@@ -43,14 +43,15 @@ argumentation.
 
 ## S1. Implemented state
 
-**Published: CLI 0.1.0 (2026-09-22) to 0.7.0 (2026-12-22)**, tagged
-`v0.1.0`–`v0.7.0`. Phases 0–10 built, accepted and corrected the CLI; the
+**Published: CLI 0.1.0 (2026-09-22) to 0.7.1 (2026-12-28)**, tagged
+`v0.1.0`–`v0.7.1`. Phases 0–10 built, accepted and corrected the CLI; the
 engine projects' requests followed as 12.1–12.11 and then as this plan's
-steps 1–39. The records: [Phases 0–9](docs/architecture/phases-0-9-record.md),
+steps 1–40. The records: [Phases 0–9](docs/architecture/phases-0-9-record.md),
 [Phase 10](docs/architecture/phase-10-record.md),
 [requests 12.1–12.11](docs/architecture/requests-record.md),
 [CLI 0.6.0, requests 1–22](docs/architecture/cli-0.6.0-record.md),
-[CLI 0.7.0, requests 23–39](docs/architecture/cli-0.7.0-record.md), the
+[CLI 0.7.0, requests 23–39](docs/architecture/cli-0.7.0-record.md),
+[CLI 0.7.1, request 40](docs/architecture/cli-0.7.1-record.md), the
 release records, the phase exit documents and the
 [ADRs](docs/architecture/adr/README.md). Since the split (2026-11-14,
 [ADR-0011](docs/architecture/adr/0011-desktop-application-as-separate-cli-client.md),
@@ -601,18 +602,19 @@ row; a finished step leaves the table in the commit that finishes it.
 ### History — CLOSED
 
 Phases 0–10 built, accepted and corrected the CLI and published CLI 0.1.0;
-the engine projects' requests 12.1–12.11 and steps 1–39 followed, published
-as CLI 0.2.0–0.7.0, the last on 2026-12-22; steps 10, 11, 12, 23, 24 and 26
+the engine projects' requests 12.1–12.11 and steps 1–40 followed, published
+as CLI 0.2.0–0.7.1, the last on 2026-12-28; steps 10, 11, 12, 23, 24 and 26
 were refused. Evidence: [Phases 0–9](docs/architecture/phases-0-9-record.md),
 [Phase 10](docs/architecture/phase-10-record.md),
 [requests 12.1–12.11](docs/architecture/requests-record.md),
 [CLI 0.6.0, steps 1–22](docs/architecture/cli-0.6.0-record.md),
-[CLI 0.7.0, steps 23–39](docs/architecture/cli-0.7.0-record.md), the phase
+[CLI 0.7.0, steps 23–39](docs/architecture/cli-0.7.0-record.md),
+[CLI 0.7.1, step 40](docs/architecture/cli-0.7.1-record.md), the phase
 exit documents and the [ADRs](docs/architecture/adr/README.md).
 
 ### Requests
 
-No step is open. A new request takes the next number, 40.
+No step is open. A new request takes the next number, 41.
 
 ### Deferred
 

@@ -25,7 +25,7 @@ Side-specific direct controls use an `a-` or `b-` prefix:
 | `--a-engine-arg` / `--b-engine-arg` | Engine process argument; repeat as needed |
 | `--a-cwd` / `--b-cwd` | Engine working directory |
 | `--a-env` / `--b-env` | `KEY=VALUE` environment override |
-| `--a-option` / `--b-option` | `NAME=VALUE` UCI option |
+| `--a-option` / `--b-option` | `NAME=VALUE` UCI option, [checked against the engine](engine-controls.md#options-are-checked-before-play) before play |
 | `--a-button` / `--b-button` | UCI button option |
 
 Each side has an independent time control. Select at most one mode per side:
@@ -353,5 +353,6 @@ empty.
 `--a-cores` and `--b-cores` are direct hard-placement alternatives to the
 global placement pool.
 
-Use `--dry-run` to resolve and print both invocations without launching either
-engine. `--json` emits one match result document on stdout.
+Use `--dry-run` to resolve and print both invocations without playing a game.
+An engine that is given an option is started to
+[check it](engine-controls.md#options-are-checked-before-play). `--json` emits one match result document on stdout.

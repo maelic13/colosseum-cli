@@ -1375,6 +1375,19 @@
             },
             "margin_ms": 20
           },
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "A",
+                "options": []
+              },
+              {
+                "engine": "B",
+                "options": []
+              }
+            ]
+          },
           "engine_processes": "per-slot",
           "execution": {
             "allocation": {
@@ -3537,6 +3550,19 @@
               }
             },
             "margin_ms": 20
+          },
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "A",
+                "options": []
+              },
+              {
+                "engine": "B",
+                "options": []
+              }
+            ]
           },
           "engine_processes": "per-slot",
           "execution": {

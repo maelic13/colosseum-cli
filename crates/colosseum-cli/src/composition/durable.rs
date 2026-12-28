@@ -481,6 +481,21 @@ impl StartFailure {
         }
     }
 
+    /// An engine that cannot be started or does not answer: exit 3.
+    pub(crate) fn engine(error: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("engine check failed: {error}"),
+            code: 3,
+        }
+    }
+
+    pub(crate) fn record(error: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("run record failed: {error}"),
+            code: 3,
+        }
+    }
+
     pub(crate) fn exit(self) -> ExitCode {
         eprintln!("{}", self.message);
         ExitCode::from(self.code)

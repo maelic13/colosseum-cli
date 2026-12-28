@@ -22,5 +22,7 @@ pub use process::{
     SpawnError, SpawnOptions, install_process_tree_guard, process_is_alive,
 };
 pub use score::Score;
-pub use session::{AffinityUciSessionFactory, ProcessAffinityFn, SpawnObserver, UciSessionFactory};
+pub use session::{
+    AffinityUciSessionFactory, ProcessAffinityFn, SpawnObserver, UciSessionFactory, inspect_engine,
+};
 pub use timing::{RoundTripPhase, SearchTiming};

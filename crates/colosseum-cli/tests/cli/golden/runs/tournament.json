@@ -2153,6 +2153,23 @@
             "result.json",
             "results.txt"
           ],
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "Alpha",
+                "options": []
+              },
+              {
+                "engine": "Beta",
+                "options": []
+              },
+              {
+                "engine": "Gamma",
+                "options": []
+              }
+            ]
+          },
           "engine_processes": "per-slot",
           "fault_policy": {
             "max_engine_faults": 5,

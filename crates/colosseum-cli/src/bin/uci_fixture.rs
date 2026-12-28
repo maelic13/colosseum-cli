@@ -102,6 +102,9 @@ fn arguments() -> FixtureArgs {
             parsed.vary_on = Some(value.to_owned());
         } else if argument == "--no-info" {
             parsed.no_info = true;
+        } else if argument == "__uci-stub" {
+            // The CLI's own stub needs this argument, so a run made with the
+            // stub can start the fixture in its place.
         } else if let Some(value) = argument.strip_prefix("--log-commands=") {
             parsed.log_commands = Some(value.into());
         } else if let Some(value) = argument.strip_prefix("--uciok-after-ms=") {

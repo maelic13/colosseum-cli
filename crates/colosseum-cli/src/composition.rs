@@ -35,6 +35,7 @@ mod capabilities_command;
 mod conditions;
 mod durable;
 mod engine;
+mod engine_options;
 mod host_load_command;
 mod match_command;
 pub(crate) mod nps;

@@ -79,6 +79,61 @@ impl UciOptionSchema {
             | Self::String { name, .. } => name,
         }
     }
+
+    /// Whether the engine can take `value` for this option, or why not. Values
+    /// from the command line are text and are read by the option's type.
+    pub fn check_value(&self, value: &UciOptionValue) -> Result<(), String> {
+        let Some(text) = value.command_value() else {
+            return match self {
+                Self::Button { .. } => Ok(()),
+                _ => Err("it is not a button; give it a value".into()),
+            };
+        };
+        match self {
+            Self::Check { .. } => match text.as_str() {
+                "true" | "false" => Ok(()),
+                _ => Err(format!("{text:?} is neither true nor false")),
+            },
+            Self::Spin { min, max, .. } => match text.parse::<i64>() {
+                Err(_) => Err(format!("{text:?} is not a whole number")),
+                Ok(number) if number < *min => Err(format!("{number} is below its minimum {min}")),
+                Ok(number) if number > *max => Err(format!("{number} is above its maximum {max}")),
+                Ok(_) => Ok(()),
+            },
+            // An engine that lists no values gives nothing to check against.
+            Self::Combo { values, .. } if values.is_empty() || values.contains(&text) => Ok(()),
+            Self::Combo { values, .. } => Err(format!(
+                "{text:?} is not one of its values: {}",
+                values.join(", ")
+            )),
+            Self::Button { .. } => Err("it is a button and takes no value".into()),
+            Self::String { .. } => Ok(()),
+        }
+    }
+}
+
+/// Checks one requested option against those an engine advertised. The name
+/// must match exactly, because an engine may compare it by case.
+pub fn check_requested_option(
+    name: &str,
+    value: &UciOptionValue,
+    advertised: &[UciOptionSchema],
+) -> Result<(), String> {
+    if let Some(schema) = advertised.iter().find(|schema| schema.name() == name) {
+        return schema
+            .check_value(value)
+            .map_err(|problem| format!("UCI option {name:?}: {problem}"));
+    }
+    let respelled = advertised
+        .iter()
+        .find(|schema| schema.name().eq_ignore_ascii_case(name));
+    Err(match respelled {
+        Some(schema) => format!(
+            "the engine has no UCI option {name:?}; it spells it {:?}",
+            schema.name()
+        ),
+        None => format!("the engine has no UCI option {name:?}"),
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,4 +331,72 @@ pub enum ApplicationError {
     Cancelled,
     #[error("domain error: {0}")]
     DomainError(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_requested_option_must_be_advertised_and_its_value_must_fit() {
+        let advertised = [
+            UciOptionSchema::Check {
+                name: "Ponder".into(),
+                default: false,
+            },
+            UciOptionSchema::Spin {
+                name: "Hash".into(),
+                default: 16,
+                min: 1,
+                max: 1024,
+            },
+            UciOptionSchema::Combo {
+                name: "Style".into(),
+                default: "Solid".into(),
+                values: vec!["Solid".into(), "Very Risky".into()],
+            },
+            UciOptionSchema::Combo {
+                name: "Unlisted".into(),
+                default: String::new(),
+                values: Vec::new(),
+            },
+            UciOptionSchema::Button {
+                name: "Clear Hash".into(),
+            },
+            UciOptionSchema::String {
+                name: "EvalFile".into(),
+                default: String::new(),
+            },
+        ];
+        let text = |value: &str| UciOptionValue::String(value.into());
+        for (name, value, problem) in [
+            ("Ponder", text("true"), None),
+            ("Ponder", text("TRUE"), Some("neither true nor false")),
+            ("Ponder", UciOptionValue::Check(false), None),
+            ("Hash", text("1"), None),
+            ("Hash", UciOptionValue::Spin(1024), None),
+            ("Hash", text("0"), Some("below its minimum 1")),
+            ("Hash", text("1025"), Some("above its maximum 1024")),
+            ("Hash", text("big"), Some("not a whole number")),
+            ("Hash", UciOptionValue::Button, Some("not a button")),
+            ("Style", text("Very Risky"), None),
+            ("Style", text("Wild"), Some("Solid, Very Risky")),
+            ("Unlisted", text("anything"), None),
+            ("Clear Hash", UciOptionValue::Button, None),
+            ("Clear Hash", text("true"), Some("takes no value")),
+            ("EvalFile", text(""), None),
+            ("SoftNodeLimit", text("8000"), Some("no UCI option")),
+            ("hash", text("32"), Some("it spells it \"Hash\"")),
+        ] {
+            let checked = check_requested_option(name, &value, &advertised);
+            match (problem, checked) {
+                (None, checked) => assert_eq!(checked, Ok(()), "{name} {value:?}"),
+                (Some(problem), Err(error)) => {
+                    assert!(error.contains(problem), "{error}");
+                    assert!(error.contains(&format!("{name:?}")), "{error}");
+                }
+                (Some(_), Ok(())) => panic!("{name} {value:?} was accepted"),
+            }
+        }
+    }
 }

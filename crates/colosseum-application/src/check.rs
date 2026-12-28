@@ -261,30 +261,7 @@ fn validate_options(
             failures.push(format!("option {name:?} was not advertised"));
             continue;
         };
-        let valid = match (value, schema) {
-            (UciOptionValue::Check(_), UciOptionSchema::Check { .. })
-            | (UciOptionValue::String(_), UciOptionSchema::String { .. })
-            | (UciOptionValue::Button, UciOptionSchema::Button { .. }) => true,
-            (UciOptionValue::Spin(value), UciOptionSchema::Spin { min, max, .. }) => {
-                value >= min && value <= max
-            }
-            (UciOptionValue::Combo(value), UciOptionSchema::Combo { values, .. }) => {
-                values.contains(value)
-            }
-            // Command-line option values arrive as strings and are parsed by
-            // the type the engine advertised.
-            (UciOptionValue::String(value), UciOptionSchema::Check { .. }) => {
-                matches!(value.as_str(), "true" | "false")
-            }
-            (UciOptionValue::String(value), UciOptionSchema::Spin { min, max, .. }) => value
-                .parse::<i64>()
-                .is_ok_and(|value| value >= *min && value <= *max),
-            (UciOptionValue::String(value), UciOptionSchema::Combo { values, .. }) => {
-                values.contains(value)
-            }
-            _ => false,
-        };
-        if !valid {
+        if schema.check_value(value).is_err() {
             failures.push(format!(
                 "value for option {name:?} does not match advertised schema"
             ));

@@ -26,6 +26,7 @@ use crate::composition::durable::{
     begin_host_load, journal_pondering, log_stop, note_thread_warnings, open_run,
     pairs_from_journal, publish_final, record_run_results, settle, with_progress,
 };
+use crate::composition::engine_options::{check_engine_options, paired_engines};
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
     fault_allowance_text, fault_counts_text, match_engine_overrides_requested, paired_game_entry,
@@ -242,6 +243,15 @@ pub(crate) async fn run_sprt(
         current_directory,
         resolved,
     } = prepared;
+    let engine_options = match Box::pin(check_engine_options(
+        paired_engines(&engine_a, &engine_b),
+        command.allow_unsupported_options,
+    ))
+    .await
+    {
+        Ok(report) => report,
+        Err(failure) => return failure.exit(),
+    };
     if dry_run {
         Players::new(&engine_a, &engine_b).note_shared_name();
         print_output(
@@ -254,6 +264,7 @@ pub(crate) async fn run_sprt(
                 overlap_shape: None,
                 rail_warnings: None,
                 thread_warnings: &execution.threads_over_cpus,
+                engine_options: engine_options.if_any(),
                 run_directory: preview_run_directory(
                     command.run_directory.as_deref(),
                     &resolved,
@@ -305,6 +316,7 @@ pub(crate) async fn run_sprt(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
+        "engine_options": &engine_options,
     });
     let session = match opened.start("sprt", "SPRT", workflow).await {
         Ok(session) => session,
@@ -321,6 +333,9 @@ pub(crate) async fn run_sprt(
     if !machine {
         eprintln!("SPRT run directory: {}", directory.paths().root.display());
         eprintln!("SPRT test: {}", sprt_test_line(design));
+    }
+    if let Err(failure) = engine_options.note(&mut recorder) {
+        return failure.exit();
     }
     if let Err(failure) = note_thread_warnings(&execution, &mut recorder) {
         return failure.exit();

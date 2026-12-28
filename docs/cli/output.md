@@ -15,7 +15,9 @@ carries the same facts as `resume`: the `unit`, `completed_units` and
 
 `--dry-run` is a global option. It resolves configuration paths and prints the
 configuration hash, the complete resolved configuration and every exact process
-invocation without starting an engine or playing a game. An invocation is
+invocation without playing a game. A command that plays games starts the
+engines that are given an option, to
+[check it](engine-controls.md#options-are-checked-before-play). An invocation is
 represented by separate executable, argument-vector, working-directory,
 environment, UCI-option and CPU-allocation fields. It is deliberately not a
 shell command string: shell quoting is neither exact nor portable. The

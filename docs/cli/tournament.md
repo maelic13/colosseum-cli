@@ -79,7 +79,12 @@ slot's next game is ended or handed to the next game's participant when its
 launch fits. `--engine-processes per-game` starts two fresh processes for
 every game instead, for engines that do not reset cleanly on `ucinewgame`.
 
-`--dry-run` resolves all invocations and settings without launching an engine.
+Every option is [checked against the engine](engine-controls.md#options-are-checked-before-play)
+before the first game: one the engine does not list, or a value it does not
+allow, is refused.
+
+`--dry-run` resolves all invocations and settings without playing a game. It
+starts only the engines that are given an option, to check it.
 Use `--label` once per engine for readable names; otherwise executable file
 stems are used.
 

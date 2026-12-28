@@ -121,15 +121,22 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
     .unwrap();
     let tune = tune.to_str().unwrap();
     let binary = env!("CARGO_BIN_EXE_colosseum-cli");
-    let paired = ["--b-label", "two", "--b-option", "Threads=2"];
+    // An engine given an option is started to be asked for its options.
+    let paired = [
+        "--b-engine-arg=__uci-stub",
+        "--b-label",
+        "two",
+        "--b-option",
+        "Threads=2",
+    ];
     let commands: [(&[&str], &[&str]); 5] = [
-        (&["match", "a", "b", "--games", "2"], &paired),
+        (&["match", "a", binary, "--games", "2"], &paired),
         (&["calibrate", binary, binary, "--games", "2"], &paired),
         (
             &[
                 "sprt",
                 "a",
-                "b",
+                binary,
                 "--max-pairs",
                 "2",
                 "--model",
@@ -146,10 +153,11 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
             &paired,
         ),
         (
-            &["spsa", "a", "--tune", tune, "--r-end", "0.05"],
+            &["spsa", binary, "--tune", tune, "--r-end", "0.05"],
             &[
                 "--iterations",
                 "2",
+                "--engine-arg=__uci-stub",
                 "--label",
                 "two",
                 "--option",
@@ -158,7 +166,19 @@ fn a_dry_run_warns_of_more_threads_than_the_slot_has_cpus() {
         ),
         (
             &["tournament", "run", "--engine", "a", "--engine", "b"],
-            &["--engine", "two", "--engine-option", "3:Threads=2"],
+            &[
+                "--engine",
+                binary,
+                "--label",
+                "a",
+                "--label",
+                "b",
+                "--label",
+                "two",
+                "--engine-arg=__uci-stub",
+                "--engine-option",
+                "3:Threads=2",
+            ],
         ),
     ];
     let several_core_types = several_core_types();
