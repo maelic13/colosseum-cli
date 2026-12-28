@@ -6,18 +6,15 @@
 ## History — CLOSED
 
 Phases 0–10 built, accepted and corrected the CLI and published CLI 0.1.0;
-the engine projects' requests 12.1–12.11 and steps 1–39 followed, published
-as CLI 0.2.0–0.7.0, the last on 2026-12-22; steps 10, 11, 12, 23, 24 and 26
+the engine projects' requests 12.1–12.11 and steps 1–40 followed, published
+as CLI 0.2.0–0.7.1, the last on 2026-12-28; steps 10, 11, 12, 23, 24 and 26
 were refused. Evidence: [Phases 0–9](docs/architecture/phases-0-9-record.md),
 [Phase 10](docs/architecture/phase-10-record.md),
 [requests 12.1–12.11](docs/architecture/requests-record.md),
 [CLI 0.6.0, steps 1–22](docs/architecture/cli-0.6.0-record.md),
-[CLI 0.7.0, steps 23–39](docs/architecture/cli-0.7.0-record.md), the phase
+[CLI 0.7.0, steps 23–39](docs/architecture/cli-0.7.0-record.md),
+[CLI 0.7.1, step 40](docs/architecture/cli-0.7.1-record.md), the phase
 exit documents and the [ADRs](docs/architecture/adr/README.md).
-
-## Requests
-
-- [x] **40** Refuse an option the engine does not have — DONE 2026-12-28
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from
@@ -32,8 +29,8 @@ application's programme is [`PLAN_GUI.md`](PLAN_GUI.md) with
 
 ## Where things stand
 
-`master` holds **CLI 0.7.0** (2026-12-22), the latest release, tagged
-`v0.7.0`; the next pull request that changes the product reopens it as
+`master` holds **CLI 0.7.1** (2026-12-28), the latest release, tagged
+`v0.7.1`; the next pull request that changes the product reopens it as
 0.8.0-dev. Releases are plain `vX.Y.Z` tags, cut
 by the maintainer ([`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) *Releases*).
 Work lands on `master` as one squash pull request per piece. The next step is the board's

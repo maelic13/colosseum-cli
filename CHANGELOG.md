@@ -9,6 +9,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-28
+
+A run whose engine lacks a requested UCI option is now refused before it plays,
+instead of playing silently without the option. Nothing else about how games
+are played changes. Runs interrupted under 0.7.0 resume; one started with an
+option its engine does not list needs `--allow-unsupported-options`.
+
+### Highlights
+- **Options are checked before play** and in the dry run: an unknown name, or a
+  value outside the engine's type and range, is refused with the engine and the
+  option named.
+- **The run record names the options** each engine was sent.
+- **`--allow-unsupported-options`** sends them regardless; off by default.
+
 ### Added
 - **`--allow-unsupported-options`** for `match`, `sprt`, `calibrate`, `spsa` and
   `tournament run` sends options the engine does not list, as 0.7.0 did. It is
