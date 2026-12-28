@@ -21,6 +21,7 @@ use crate::composition::durable::{
     OpenedJournal, ResumeFacts, announce_resume, begin_host_load, journal_pondering,
     note_thread_warnings, open_journal, publish_final, settle, with_progress,
 };
+use crate::composition::engine_options::check_engine_options;
 use crate::composition::shared::{
     MachineOutput, TimeControlFlags, configure_ponder, executable_sha256, preview_run_directory,
     print_json, print_output, resolve_time_control, validate_ponder,
@@ -77,6 +78,15 @@ pub(crate) async fn run_spsa_command(
         fault_policy,
         resolved,
     } = prepared;
+    let engine_options = match Box::pin(check_engine_options(
+        vec![("engine".to_owned(), &engine)],
+        conditions.allow_unsupported_options,
+    ))
+    .await
+    {
+        Ok(report) => report,
+        Err(failure) => return failure.exit(),
+    };
     if dry_run {
         // A knob whose first arms leave its range is a warning; the tune may
         // still run.
@@ -107,6 +117,7 @@ pub(crate) async fn run_spsa_command(
                 }),
                 rail_warnings: Some(rail_warnings),
                 thread_warnings: &execution.threads_over_cpus,
+                engine_options: engine_options.if_any(),
                 run_directory: preview_run_directory(
                     conditions.run_directory.as_deref(),
                     &resolved,
@@ -291,10 +302,14 @@ pub(crate) async fn run_spsa_command(
         "master_seed": master_seed,
         "master_seed_generated": master_seed_generated,
         "openings": openings.report(),
-        "fault_policy": fault_policy
+        "fault_policy": fault_policy,
+        "engine_options": &engine_options,
     })) {
         eprintln!("run record failed: {error}");
         return ExitCode::from(3);
+    }
+    if let Err(failure) = engine_options.note(&mut recorder) {
+        return failure.exit();
     }
     if let Err(failure) = note_thread_warnings(&execution, &mut recorder) {
         return failure.exit();

@@ -22,6 +22,7 @@ use crate::composition::durable::{
     begin_host_load, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
     settle, with_progress,
 };
+use crate::composition::engine_options::check_engine_options;
 use crate::composition::shared::{
     BookOrderArg, MachineOutput, TimeControlFlags, configure_ponder, forfeit_allowance,
     parse_indexed_values, preview_run_directory, print_json, print_output, publish_progress,
@@ -142,6 +143,10 @@ pub(crate) struct TournamentRunCommand {
     /// Both engines then search at once, so each needs its own cores.
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
+    /// Send a UCI option the engine does not advertise, or a value outside the
+    /// range it gives, instead of refusing the run. The run record names each.
+    #[arg(long)]
+    pub(crate) allow_unsupported_options: bool,
     /// Whether a slot keeps its engine processes from game to game
     /// (`per-slot`, restarting one after a fault or when the slot's next game
     /// needs a different engine) or starts fresh ones for every game
@@ -363,6 +368,24 @@ pub(crate) async fn run_tournament_command(
         current_directory,
         resolved,
     } = prepared;
+    let engine_options = match Box::pin(check_engine_options(
+        plan.participants
+            .iter()
+            .enumerate()
+            .map(|(index, participant)| {
+                (
+                    format!("engine {}", index + 1),
+                    &participant.participant.launch,
+                )
+            })
+            .collect(),
+        command.allow_unsupported_options,
+    ))
+    .await
+    {
+        Ok(report) => report,
+        Err(failure) => return failure.exit(),
+    };
     if dry_run {
         let invocations = plan
             .participants
@@ -379,6 +402,7 @@ pub(crate) async fn run_tournament_command(
                 overlap_shape: None,
                 rail_warnings: None,
                 thread_warnings: &execution.threads_over_cpus,
+                engine_options: engine_options.if_any(),
                 run_directory: preview_run_directory(
                     command.run_directory.as_deref(),
                     &resolved,
@@ -424,6 +448,7 @@ pub(crate) async fn run_tournament_command(
         "fixed_ratings": &fixed_ratings,
         "ponder": command.ponder,
         "engine_processes": command.engine_processes,
+        "engine_options": &engine_options,
         "fault_policy": {
             "mode": if command.max_engine_faults.is_some() { "explicit-limit" } else { "default-allowance" },
             "max_engine_faults": max_engine_faults,
@@ -455,6 +480,9 @@ pub(crate) async fn run_tournament_command(
         Some(scheduled_games),
     );
     announce_resume(&writer, resume);
+    if let Err(failure) = engine_options.note(&mut recorder) {
+        return failure.exit();
+    }
     if let Err(failure) = note_thread_warnings(&execution, &mut recorder) {
         return failure.exit();
     }

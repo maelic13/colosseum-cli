@@ -258,6 +258,9 @@ Options:
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
 
+      --allow-unsupported-options
+          Send a UCI option the engine does not advertise, or a value outside the range it gives, instead of refusing the run. The run record names each
+
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
@@ -521,6 +524,9 @@ Options:
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
 
+      --allow-unsupported-options
+          Send a UCI option the engine does not advertise, or a value outside the range it gives, instead of refusing the run. The run record names each
+
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
 
@@ -734,6 +740,9 @@ Options:
 
       --ponder
           Let both perturbation arms think on the opponent's clock. Both then search at once, so each needs its own cores
+
+      --allow-unsupported-options
+          Send a UCI option the engine does not advertise, or a value outside the range it gives, instead of refusing the run. The run record names each
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault or an option set that changes by name) or starts fresh ones for every game (`per-game`)
@@ -1345,6 +1354,9 @@ Options:
 
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
+
+      --allow-unsupported-options
+          Send a UCI option the engine does not advertise, or a value outside the range it gives, instead of refusing the run. The run record names each
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its two engine processes from game to game (`per-slot`, restarting one after a fault) or starts fresh ones for every game (`per-game`)
@@ -2285,6 +2297,9 @@ Options:
 
       --ponder
           Let engines think on the opponent's clock through the UCI ponder protocol. Both engines then search at once, so each needs its own cores
+
+      --allow-unsupported-options
+          Send a UCI option the engine does not advertise, or a value outside the range it gives, instead of refusing the run. The run record names each
 
       --engine-processes <ENGINE_PROCESSES>
           Whether a slot keeps its engine processes from game to game (`per-slot`, restarting one after a fault or when the slot's next game needs a different engine) or starts fresh ones for every game (`per-game`)

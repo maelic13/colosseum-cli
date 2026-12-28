@@ -1,7 +1,7 @@
 {
   "args": [
     "spsa",
-    "cand",
+    "<cli>",
     "--tune",
     "tune.toml",
     "--r-end",
@@ -20,7 +20,7 @@
     "Tuned",
     "--cwd",
     "sub",
-    "--engine-arg=--uci",
+    "--engine-arg=__uci-stub",
     "--env",
     "RUST_LOG=warn",
     "--option",
@@ -56,18 +56,33 @@
   "stdout": {
     "command": "spsa",
     "config_sha256": "<sha256 of resolved_configuration>",
+    "engine_options": {
+      "allow_unsupported_options": false,
+      "engines": [
+        {
+          "engine": "Tuned",
+          "options": [
+            {
+              "name": "Threads",
+              "status": "accepted",
+              "value": "1"
+            }
+          ]
+        }
+      ]
+    },
     "invocations": [
       {
         "allocated_cpus": {
           "mode": "unrestricted"
         },
         "arguments": [
-          "--uci"
+          "__uci-stub"
         ],
         "environment": {
           "RUST_LOG": "warn"
         },
-        "executable": "cand",
+        "executable": "<cli>",
         "label": "Tuned",
         "options": {
           "Threads": {
@@ -99,12 +114,12 @@
           "mode": "unrestricted"
         },
         "arguments": [
-          "--uci"
+          "__uci-stub"
         ],
         "environment": {
           "RUST_LOG": "warn"
         },
-        "executable": "<root>/cand",
+        "executable": "<cli>",
         "label": "Tuned",
         "options": {
           "Threads": {

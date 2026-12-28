@@ -27,6 +27,7 @@ use crate::composition::durable::{
     journal_pondering, log_stop, note_thread_warnings, open_run, publish_final, record_run_results,
     settle, with_progress,
 };
+use crate::composition::engine_options::{check_engine_options, paired_engines};
 use crate::composition::match_command::{DurableMatchOutput, MatchOutputKind};
 use crate::composition::shared::{
     MachineOutput, MatchConditions, PairedProgress, Players, executable_sha256,
@@ -125,6 +126,15 @@ pub(crate) async fn run_calibration(
             return ExitCode::from(2);
         }
     };
+    let engine_options = match Box::pin(check_engine_options(
+        paired_engines(&prepared.engine_a, &prepared.engine_b),
+        command.conditions.allow_unsupported_options,
+    ))
+    .await
+    {
+        Ok(report) => report,
+        Err(failure) => return failure.exit(),
+    };
     if dry_run {
         print_output(
             &MachineOutput::DryRun {
@@ -136,6 +146,7 @@ pub(crate) async fn run_calibration(
                 overlap_shape: None,
                 rail_warnings: None,
                 thread_warnings: &prepared.execution.threads_over_cpus,
+                engine_options: engine_options.if_any(),
                 run_directory: preview_run_directory(
                     command.conditions.run_directory.as_deref(),
                     &prepared.resolved,
@@ -183,6 +194,7 @@ pub(crate) async fn run_calibration(
         "master_seed": prepared.master_seed,
         "master_seed_generated": prepared.master_seed_generated,
         "openings": prepared.openings.report(),
+        "engine_options": &engine_options,
     });
     let session = match opened.start("calibrate", "calibration", workflow).await {
         Ok(session) => session,
@@ -238,6 +250,9 @@ pub(crate) async fn run_calibration(
             "calibration run directory: {}",
             directory.paths().root.display()
         );
+    }
+    if let Err(failure) = engine_options.note(&mut recorder) {
+        return failure.exit();
     }
     if let Err(failure) = note_thread_warnings(&request.execution, &mut recorder) {
         return failure.exit();

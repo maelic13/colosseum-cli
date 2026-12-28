@@ -103,15 +103,15 @@ fn a_slot_keeps_its_engines_for_the_whole_match_and_resends_only_changed_options
     };
 
     let (a, b) = play("kept", "per-slot");
-    // One process per side for three games, and the option sent only once.
-    assert_eq!((processes(&a), processes(&b)), (1, 1));
-    assert_eq!(count(&a, "uci"), 1);
+    // One process per side for three games, and the option sent only once. A
+    // starts once more before the games, to be asked for its options.
+    assert_eq!((processes(&a), processes(&b)), (2, 1));
     assert_eq!(count(&a, "ucinewgame"), 3);
     assert_eq!(count(&a, "setoption name Hash value 32"), 1);
     assert_eq!(count(&b, "ucinewgame"), 3);
 
     let (a, b) = play("fresh", "per-game");
-    assert_eq!((processes(&a), processes(&b)), (3, 3));
+    assert_eq!((processes(&a), processes(&b)), (4, 3));
     assert_eq!(count(&a, "setoption name Hash value 32"), 3);
 
     let resolved: Value = serde_json::from_slice(

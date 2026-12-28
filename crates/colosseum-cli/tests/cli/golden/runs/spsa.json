@@ -918,6 +918,15 @@
               }
             ]
           },
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "colosseum-cli",
+                "options": []
+              }
+            ]
+          },
           "engine_processes": "per-slot",
           "engine_sha256": "<volatile>",
           "engine_time_control": {
@@ -2340,6 +2349,15 @@
                   "min": 1,
                   "name": "Hash"
                 }
+              }
+            ]
+          },
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "colosseum-cli",
+                "options": []
               }
             ]
           },

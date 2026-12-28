@@ -14,6 +14,10 @@ were refused. Evidence: [Phases 0–9](docs/architecture/phases-0-9-record.md),
 [CLI 0.6.0, steps 1–22](docs/architecture/cli-0.6.0-record.md),
 [CLI 0.7.0, steps 23–39](docs/architecture/cli-0.7.0-record.md), the phase
 exit documents and the [ADRs](docs/architecture/adr/README.md).
+
+## Requests
+
+- [x] **40** Refuse an option the engine does not have — DONE 2026-12-28
 <!-- end of generated board -->
 
 The board of the requests plan's open steps, generated from

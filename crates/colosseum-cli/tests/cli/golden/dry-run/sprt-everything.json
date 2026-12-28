@@ -1,8 +1,10 @@
 {
   "args": [
     "sprt",
-    "cand",
-    "base",
+    "<cli>",
+    "<cli>",
+    "--a-engine-arg=__uci-stub",
+    "--b-engine-arg=__uci-stub",
     "--model",
     "logistic",
     "--elo0",
@@ -59,14 +61,51 @@
   "stdout": {
     "command": "sprt",
     "config_sha256": "<sha256 of resolved_configuration>",
+    "engine_options": {
+      "allow_unsupported_options": false,
+      "engines": [
+        {
+          "engine": "New",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "8"
+            },
+            {
+              "name": "Ponder",
+              "status": "accepted",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "engine": "Old",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "8"
+            },
+            {
+              "name": "Ponder",
+              "status": "accepted",
+              "value": "true"
+            }
+          ]
+        }
+      ]
+    },
     "invocations": [
       {
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "cand",
+        "executable": "<cli>",
         "label": "New",
         "options": {
           "Hash": {
@@ -84,9 +123,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "base",
+        "executable": "<cli>",
         "label": "Old",
         "options": {
           "Hash": {
@@ -134,9 +175,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "<root>/cand",
+        "executable": "<cli>",
         "label": "New",
         "options": {
           "Hash": {
@@ -163,9 +206,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "<root>/base",
+        "executable": "<cli>",
         "label": "Old",
         "options": {
           "Hash": {

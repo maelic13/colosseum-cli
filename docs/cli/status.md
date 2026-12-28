@@ -10,15 +10,17 @@ directory is initialized. It is the official status source and contains:
 - command, exact configuration hash and lifecycle state;
 - command-specific resolved evidence (for SPRT this includes model,
   hypotheses/error rates, cap, clocks, adjudication, resources, seed and
-  opening policy);
+  opening policy), with the
+  [options each engine was sent](engine-controls.md#options-are-checked-before-play);
 - the official durably committed sample, including paired pentanomial bins and
   any unpaired games;
 - the most recent progress block the run published;
 - the [host load](host-load.md): the game CPUs' busy share before each
   start, and each slot's share of work outside the run over the games;
 - an OS/architecture/visible-CPU and capability summary;
-- structured anomalies, including invalidation, unexpected owner loss, or an
-  engine with [more threads than its slot has CPUs](cpu-topology.md).
+- structured anomalies, including invalidation, unexpected owner loss, an
+  engine with [more threads than its slot has CPUs](cpu-topology.md), or an
+  option sent to an engine that does not list it.
 
 The workflow owns a recorder guard. Completing, cancelling or invalidating the
 run writes the explicit terminal state. If ownership ends without one, the

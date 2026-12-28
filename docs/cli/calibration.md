@@ -24,7 +24,9 @@ Colosseum does not ship one. This includes explicit `--ponder` for a
 base/increment-clock calibration; it remains off by default.
 
 `--dry-run` resolves the complete configuration and hashes the supplied
-executables without launching them. Unlike a regular match dry run, the paths
+executables without launching them, except to
+[check an option](engine-controls.md#options-are-checked-before-play) they are
+given. Unlike a regular match dry run, the paths
 must therefore name readable executable files.
 
 Every live calibration writes the standard self-contained run directory,

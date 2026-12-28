@@ -22,6 +22,7 @@ use sha2::Sha256;
 use crate::composition::book::{BookHashReport, BookSliceReport, BookStatsReport};
 use crate::composition::calibrate::CalibrationReport;
 use crate::composition::durable::ResumeFacts;
+use crate::composition::engine_options::EngineOptionsReport;
 use crate::composition::spsa::{
     SpsaHistoryReport, SpsaRailWarning, SpsaReadReport, SpsaReport, SpsaStatusOutput,
 };
@@ -104,6 +105,11 @@ pub(crate) struct MatchConditions {
     /// Both engines then search at once, so each needs its own cores.
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
+
+    /// Send a UCI option the engine does not advertise, or a value outside the
+    /// range it gives, instead of refusing the run. The run record names each.
+    #[arg(long)]
+    pub(crate) allow_unsupported_options: bool,
 
     /// Whether a slot keeps its two engine processes from game to game
     /// (`per-slot`, restarting one after a fault) or starts fresh ones for
@@ -474,6 +480,10 @@ pub(crate) enum MachineOutput<'a> {
         rail_warnings: Option<Vec<SpsaRailWarning>>,
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
         thread_warnings: &'a [ThreadsOverCpus],
+        /// The options each engine is sent and how they compare with the ones
+        /// it advertises; absent when none is sent.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        engine_options: Option<&'a EngineOptionsReport>,
         /// With `--dir`: whether the run would start, resume, extend, restart
         /// or be refused there, and which configuration fields differ.
         #[serde(skip_serializing_if = "Option::is_none")]

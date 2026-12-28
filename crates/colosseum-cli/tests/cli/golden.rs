@@ -40,8 +40,9 @@ const TUNE: &str =
     "[[parameters]]\nname = \"Hash\"\ninitial = 16\nmin = 1\nmax = 1024\nc_end = 1.0\n";
 
 /// A temporary directory with the same layout for every case. `cand`, `twin`
-/// and `base` stand in for engines a dry run never starts; the first two are
-/// byte-identical, as `calibrate` requires.
+/// and `base` stand in for engines a dry run does not start; the first two are
+/// byte-identical, as `calibrate` requires. A case that gives an engine an
+/// option uses the CLI's stub, because that engine is asked for its options.
 struct Root {
     dir: tempfile::TempDir,
     replacements: Vec<(String, &'static str)>,
@@ -587,9 +588,9 @@ fn golden_match_dry_runs() {
         ),
         (
             "match-everything",
-            "match cand base --games 6 --seed 7 --book book.epd --book-order random \
+            "match <cli> <cli> --games 6 --seed 7 --book book.epd --book-order random \
              --book-plies 4 --book-start 1 --book-wrap --a-label Cand --b-label Base \
-             --a-cwd sub --a-engine-arg=--uci --a-env RUST_LOG=warn --a-option Hash=16 \
+             --a-cwd sub --a-engine-arg=__uci-stub --b-engine-arg=__uci-stub --a-env RUST_LOG=warn --a-option Hash=16 \
              --b-option Hash=32 --b-option Threads=1 --memory-budget-mb 512 \
              --a-nodes 1000 --a-margin-ms 5 --b-base-ms 2000 --b-increment-ms 20 \
              --b-margin-ms 0 \
@@ -648,7 +649,8 @@ fn golden_sprt_dry_runs() {
         ),
         (
             "sprt-everything",
-            "sprt cand base --model logistic --elo0 -1 --elo1 4 --alpha 0.1 --beta 0.2 \
+            "sprt <cli> <cli> --a-engine-arg=__uci-stub --b-engine-arg=__uci-stub \
+             --model logistic --elo0 -1 --elo1 4 --alpha 0.1 --beta 0.2 \
              --max-pairs 50 --seed 7 --book book.epd --book-wrap --book-order random --a-base-ms 1000 \
              --a-increment-ms 10 --b-base-ms 1500 --b-increment-ms 15 --a-option Hash=8 --b-option Hash=8 \
              --memory-budget-mb 256 --draw-adjudication --resign-adjudication \
@@ -716,9 +718,9 @@ fn golden_spsa_dry_runs() {
         ),
         (
             "spsa-everything",
-            "spsa cand --tune tune.toml --r-end 0.002 --seed 7 --iterations 10 \
+            "spsa <cli> --tune tune.toml --r-end 0.002 --seed 7 --iterations 10 \
              --games-per-iteration 4 --final-window-percent 20 --movetime-ms 20 \
-             --label Tuned --cwd sub --engine-arg=--uci --env RUST_LOG=warn \
+             --label Tuned --cwd sub --engine-arg=__uci-stub --env RUST_LOG=warn \
              --option Threads=1 --book book.epd --book-wrap --book-order random --book-plies 2 \
              --draw-adjudication --resign-adjudication --max-moves 100 \
              --max-engine-faults 2 --max-time-losses 3 --memory-budget-mb 4096 \
@@ -759,11 +761,11 @@ fn golden_tournament_dry_runs() {
         ),
         (
             "tournament-everything",
-            "tournament run --engine cand --engine base --engine twin --label Alpha \
+            "tournament run --engine <cli> --engine <cli> --engine <cli> --label Alpha \
              --label Beta --label Gamma --rating 2400 --rating 2300 --rating 2200 \
              --anchor 1 --format gauntlet --seeds 1 --cycles 2 --games-per-pair 4 \
              --option Hash=8 --engine-option 2:Threads=1 --engine-env 1:RUST_LOG=warn \
-             --engine-arg-at=2:--uci --engine-cwd 3:sub --book book.epd --book-wrap \
+             --engine-arg=__uci-stub --engine-arg-at=2:--sleep-ms=0 --engine-cwd 3:sub --book book.epd --book-wrap \
              --book-order random --movetime-ms 25 --draw-adjudication --max-moves 90 \
              --max-engine-faults 2 --concurrency 2 --seed 7 --dry-run --json",
         ),

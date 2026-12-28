@@ -1387,6 +1387,19 @@
             },
             "margin_ms": 20
           },
+          "engine_options": {
+            "allow_unsupported_options": false,
+            "engines": [
+              {
+                "engine": "colosseum-uci-fixture",
+                "options": []
+              },
+              {
+                "engine": "colosseum-uci-fixture",
+                "options": []
+              }
+            ]
+          },
           "engine_processes": "per-slot",
           "execution": {
             "allocation": {

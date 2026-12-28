@@ -58,6 +58,7 @@ pub(crate) async fn run_engine(command: EngineAction, machine: bool, dry_run: bo
             overlap_shape: None,
             rail_warnings: None,
             thread_warnings: &[],
+            engine_options: None,
             run_directory: None,
         };
         print_output(&output, machine);

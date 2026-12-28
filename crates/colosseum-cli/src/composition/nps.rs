@@ -426,6 +426,7 @@ pub(crate) async fn run_nps(
                 overlap_shape: None,
                 rail_warnings: None,
                 thread_warnings: &[],
+                engine_options: None,
                 run_directory: command.run_directory.as_deref().filter(|_| comparison).map(
                     |root| {
                         crate::nps_driver::preview_durable(
@@ -1063,6 +1064,7 @@ pub(crate) async fn run_nps_scaling(
                 overlap_shape: None,
                 rail_warnings: None,
                 thread_warnings: &[],
+                engine_options: None,
                 run_directory: None,
             },
             machine,

@@ -218,6 +218,11 @@ pub(crate) struct SpsaConditions {
     #[arg(long, requires = "cores_per_engine")]
     pub(crate) ponder: bool,
 
+    /// Send a UCI option the engine does not advertise, or a value outside the
+    /// range it gives, instead of refusing the run. The run record names each.
+    #[arg(long)]
+    pub(crate) allow_unsupported_options: bool,
+
     /// Whether a slot keeps its two engine processes from game to game
     /// (`per-slot`, restarting one after a fault or an option set that
     /// changes by name) or starts fresh ones for every game (`per-game`).

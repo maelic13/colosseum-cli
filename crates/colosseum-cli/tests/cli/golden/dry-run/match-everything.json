@@ -1,8 +1,8 @@
 {
   "args": [
     "match",
-    "cand",
-    "base",
+    "<cli>",
+    "<cli>",
     "--games",
     "6",
     "--seed",
@@ -22,7 +22,8 @@
     "Base",
     "--a-cwd",
     "sub",
-    "--a-engine-arg=--uci",
+    "--a-engine-arg=__uci-stub",
+    "--b-engine-arg=__uci-stub",
     "--a-env",
     "RUST_LOG=warn",
     "--a-option",
@@ -74,18 +75,48 @@
   "stdout": {
     "command": "match",
     "config_sha256": "<sha256 of resolved_configuration>",
+    "engine_options": {
+      "allow_unsupported_options": false,
+      "engines": [
+        {
+          "engine": "Cand",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "16"
+            }
+          ]
+        },
+        {
+          "engine": "Base",
+          "options": [
+            {
+              "name": "Hash",
+              "status": "accepted",
+              "value": "32"
+            },
+            {
+              "name": "Threads",
+              "status": "accepted",
+              "value": "1"
+            }
+          ]
+        }
+      ]
+    },
     "invocations": [
       {
         "allocated_cpus": {
           "mode": "unrestricted"
         },
         "arguments": [
-          "--uci"
+          "__uci-stub"
         ],
         "environment": {
           "RUST_LOG": "warn"
         },
-        "executable": "cand",
+        "executable": "<cli>",
         "label": "Cand",
         "options": {
           "Hash": {
@@ -99,9 +130,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "base",
+        "executable": "<cli>",
         "label": "Base",
         "options": {
           "Hash": {
@@ -136,12 +169,12 @@
           "mode": "unrestricted"
         },
         "arguments": [
-          "--uci"
+          "__uci-stub"
         ],
         "environment": {
           "RUST_LOG": "warn"
         },
-        "executable": "<root>/cand",
+        "executable": "<cli>",
         "label": "Cand",
         "options": {
           "Hash": {
@@ -163,9 +196,11 @@
         "allocated_cpus": {
           "mode": "unrestricted"
         },
-        "arguments": [],
+        "arguments": [
+          "__uci-stub"
+        ],
         "environment": {},
-        "executable": "<root>/base",
+        "executable": "<cli>",
         "label": "Base",
         "options": {
           "Hash": {

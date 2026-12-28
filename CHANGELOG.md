@@ -9,6 +9,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **`--allow-unsupported-options`** for `match`, `sprt`, `calibrate`, `spsa` and
+  `tournament run` sends options the engine does not list, as 0.7.0 did. It is
+  off by default, and the run warns of each such option and records it. An
+  interrupted run that was started with such an option resumes with the flag.
+- **The options each engine was sent** are in `run-record.json` under
+  `workflow.engine_options`, and in `--dry-run --json` as `engine_options`.
+
+### Changed
+- **`--dry-run` starts the engines that are given an option**, to check it. It
+  still plays no game, and starts no other engine.
+
+### Fixed
+- **An option the engine does not have is refused.** `match`, `sprt`,
+  `calibrate`, `spsa` and `tournament run` sent such an option without a word,
+  and the engine played without it. Before the first game and in the dry run
+  they now compare every option with those the engine lists, and refuse an
+  unknown name, or a value of the wrong type or outside the engine's range,
+  naming the engine and the option. The name must be spelled as the engine
+  spells it.
+  See [docs/cli/engine-controls.md](docs/cli/engine-controls.md)
+
 ## [0.7.0] — 2026-12-22
 
 Speed reads under the load of a real test, and most of what only Windows on
